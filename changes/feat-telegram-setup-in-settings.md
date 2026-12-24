@@ -1,0 +1,1 @@
+- You can now set up Telegram without leaving Settings: one button opens BotFather, one box checks your bot's token as you paste it, and pressing Start in its chat connects you.

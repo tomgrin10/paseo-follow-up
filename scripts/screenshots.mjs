@@ -54,6 +54,7 @@ import { seedOrder, seedClock } from "./seed-order.mjs";
 import { launchBrowser } from "./harness-browser.mjs";
 import { isNodesRead, isPageSearch, nodesReply, rememberSearch } from "./split-search-stub.mjs";
 import { loadScenes, seedConflict, traitsFor } from "./shots/index.mjs";
+import { connectorsClaude } from "./shots/connect-card.mjs";
 import { writeCodexHost } from "./codex-host.mjs";
 import { numberedLine } from "./numbered-line.mjs";
 
@@ -8546,7 +8547,7 @@ try {
   // this run's own path (the stand-in, or nothing), so the host's real CLI is never found.
   // Claude and Codex stay on (`real`) because their command is this run's own, never the host's.
   // codex-host: Codex and Pi are on in this Paseo (Follow-up asks only the agent CLIs that are).
-  const onboardingProviders = variant ? Object.keys(PROVIDER_TOOLS) : wants("codex-host") ? ["codex", "pi"] : [];
+  const onboardingProviders = variant ? Object.keys(PROVIDER_TOOLS) : wants("codex-host") ? ["codex", "pi"] : wants("claude-connectors") ? ["claude"] : [];
   await fs.writeFile(join(home, "config.json"), JSON.stringify(harnessConfig({ port, webUi: true, mcp: !!variant, real: onboardingProviders,
     providers: Object.fromEntries(onboardingProviders.map(id => [id, { command: { mode: "replace", argv: [join(!variant || variant.providers.includes(id) ? bin : join(root, "not-installed"), id)] } }])) })));
   // One pack at a time per checkout: prepack writes the shipped client entry (index.client.ts) into the checkout and
@@ -8598,7 +8599,7 @@ try {
     ...(only.includes("pr-sheet") || only.includes("gallery") ? { handle: prsDetailOnly, handleGraphql: true } : {}),
     ...(only.includes("own-repos") ? { owners: ["example", "acme", "dana-dev"], logins: ["dana-dev"] } : {}), ...(wants("fixture-owners") ? { owners: ["example", "acme", ...(only.includes("view-r") ? ["octo"] : [])] } : {}), ...(only.includes("brief-design") ? { owners: ["example", "acme"], logins: ["fixture-alice"] } : {}), ...(variant?.gh ? { handle: ({ path }) => path === "user" ? { status: 200, body: { login: "alice-example" } } : null } : {}),
     // overseer-setup: the day's GitHub read (review-requested:@me, as the active account) answers, with nothing asked.
-    ...(only.includes("overseer-setup") ? { active: "fixture-example", handle: ({ path }) => path.startsWith("search/issues") ? { status: 200, body: { total_count: 0, items: [] } } : path === "user" ? { status: 200, body: { login: "alice-example" } } : null } : {}),
+    ...(only.includes("overseer-setup") || wants("claude-connectors") ? { active: "fixture-example", handle: ({ path }) => path.startsWith("search/issues") ? { status: 200, body: { total_count: 0, items: [] } } : path === "user" ? { status: 200, body: { login: "alice-example" } } : null } : {}),
     ...(only.includes("prs-instant") ? { handle: prsSlowHandle, handleGraphql: true, logins: ["fixture-kai"] } : {}),
     ...(wants("prs-api") ? { handle: prsHandle, handleGraphql: true, logins: ["fixture-kai"] } : {}),
     ...(only.includes("prs-load") ? { handle: prsLoadHandle, handleGraphql: true, logins: ["fixture-kai"] } : {}),
@@ -8606,7 +8607,7 @@ try {
   if (variant?.gh) await fs.writeFile(join(root, "gh-auth"), `#!/bin/sh\n[ "$1" = auth ] && [ "$2" = token ] && echo fixture-token-example && exit 0\nexit 1\n`);
   // No mcpproxy for a stranger: harnessEnv's stub, which exits like a missing tool. overseer-setup: a teammate's host,
   // where mcpproxy isn't installed at all (ENOENT, below), so the agent reader is the host and the invite shows.
-  const bareHost = only.includes("overseer-setup") || wants("codex-host");
+  const bareHost = only.includes("overseer-setup") || wants("codex-host") || wants("claude-connectors");
   const noMcpproxy = !!variant || bareHost;
   await fs.writeFile(join(home, "linear-fixture.json"), JSON.stringify(linearIssues()));
   await fs.writeFile(join(home, "linear-list.json"), JSON.stringify(wants("linear-new-issues") ? newIssues() : []));
@@ -8620,6 +8621,8 @@ try {
   else if (only.includes("morning-brief")) { await fs.writeFile(join(bin, "claude"), fakeAskClaude()); await fs.chmod(join(bin, "claude"), 0o700); summariesOnClaude = true; }
   // overseer-setup: Claude Code with no MCP servers yet (`claude mcp list`), and nothing else it answers: no model runs.
   else if (only.includes("overseer-setup")) { await fs.writeFile(join(bin, "claude"), `#!/bin/sh\ncase "$1 $2" in "mcp list") echo "No MCP servers configured."; exit 0;; esac\ncase "$1" in --version|-v) echo "claude 1.0.0 (stand-in)"; exit 0;; esac\nexit 1\n`); await fs.chmod(join(bin, "claude"), 0o700); }
+  // connect-card: Claude Code with a claude.ai account, whose connectors the scene adds while it runs (a stand-in; no model runs).
+  else if (wants("claude-connectors")) { await fs.writeFile(join(bin, "claude"), connectorsClaude(join(home, "claude-world.json"))); await fs.chmod(join(bin, "claude"), 0o700); await exec(process.execPath, ["--check", join(bin, "claude")]).catch(e => fail(`connect-card's stand-in claude: ${e.message}`)); }
   // any-source: a host with Codex and Pi, each with one invented MCP server of an odd shape, and no Claude Code.
   else if (wants("codex-host")) await writeCodexHost({ bin, home, now: BASE + VIEW });
   else if (wants("compass-claude")) { await fs.writeFile(join(bin, "claude"), fakeCompassClaude()); await fs.chmod(join(bin, "claude"), 0o700); summariesOnClaude = true; }
@@ -8639,7 +8642,7 @@ try {
 
   // A scene's own environment for the daemon (merged-fold's fake production).
   const sceneEnv = Object.assign({}, ...await Promise.all(SCENES.filter(sc => sc.names.some(n => only.includes(n))).map(sc => sc.env?.({ bin }) ?? {})));
-  const env = harnessEnv(root, { home, strip: github.strip, set: { ...github.env, ...sceneEnv, FOLLOW_UP_HOOKED_PROVIDERS: FIXTURE_PROVIDER, ...(process.env.FOLLOW_SHOTS_CGROUP ? { FOLLOW_SHOTS_CGROUP: process.env.FOLLOW_SHOTS_CGROUP } : {}), ...(argv.includes("--overseer-review") || PASTE_LIKE(only) || wants("overseer-provider") ? { FOLLOW_UP_OVERSEER_PROVIDER: "followup-fixture/fixture" } : {}), ...(PASTE_LIKE(only) || only.includes("your-questions") ? { FOLLOW_UP_HARNESS_IMAGE_PROVIDERS: "followup-fixture" } : {}), ...(only.includes("whats-new") ? { FOLLOW_UP_UPDATES_DEMO: "1" } : {}), ...(only.includes("send-setup") || only.includes("approvals") ? { FOLLOW_UP_SEND_TO_PASEO_SOURCE: join(root, "send-to-paseo-stub") } : {}), ...(only.includes("gitlab") || only.includes("prs-gitlab") ? { FOLLOW_UP_GLAB_BIN: fileURLToPath(new URL("../tests/fixtures/fake-glab.mjs", import.meta.url)), FAKE_GLAB_FIXTURE: join(root, "glab-fixture.json"), ...(GL_LOG ? { FAKE_GLAB_LOG: GL_LOG } : {}) } : {}), FOLLOW_SHOTS_IMAGES: join(root, "pr-images"), ...(process.env.FOLLOW_SHOTS_SLACK_API ? { FOLLOW_UP_SLACK_API: process.env.FOLLOW_SHOTS_SLACK_API } : {}), PASEO_DAEMON_URL: url, PASEO_SERVER_ID: "srv_followupshots", ...(wants("claude-labels") ? { FIXTURE_PROVIDER_LABEL: "Claude", FIXTURE_MODEL_LABEL: "Opus 5.6" } : { FIXTURE_MODEL_LABEL: "Agent" }), PASEO_RELAY_ENABLED: "false", PASEO_WEB_UI_ENABLED: "true", PATH: `${bin}:${process.env.PATH}`, ...((variant && !variant.gh) || (only.includes("prs-gitlab") && PRS_GL === "only") ? { FOLLOW_UP_GH_BIN: join(root, "no-such-dir", "gh") } : {}), FOLLOW_SHOTS_CLOCK: clockFile, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --require ${join(root, "clock.cjs")}`.trim(), TZ: "UTC" } });
+  const env = harnessEnv(root, { home, strip: github.strip, set: { ...github.env, ...sceneEnv, FOLLOW_UP_HOOKED_PROVIDERS: FIXTURE_PROVIDER, ...(process.env.FOLLOW_SHOTS_CGROUP ? { FOLLOW_SHOTS_CGROUP: process.env.FOLLOW_SHOTS_CGROUP } : {}), ...(argv.includes("--overseer-review") || PASTE_LIKE(only) || wants("overseer-provider") ? { FOLLOW_UP_OVERSEER_PROVIDER: "followup-fixture/fixture" } : {}), ...(PASTE_LIKE(only) || only.includes("your-questions") ? { FOLLOW_UP_HARNESS_IMAGE_PROVIDERS: "followup-fixture" } : {}), ...(only.includes("whats-new") ? { FOLLOW_UP_UPDATES_DEMO: "1" } : {}), ...(only.includes("send-setup") || only.includes("approvals") ? { FOLLOW_UP_SEND_TO_PASEO_SOURCE: join(root, "send-to-paseo-stub") } : {}), ...(only.includes("gitlab") || only.includes("prs-gitlab") ? { FOLLOW_UP_GLAB_BIN: fileURLToPath(new URL("../tests/fixtures/fake-glab.mjs", import.meta.url)), FAKE_GLAB_FIXTURE: join(root, "glab-fixture.json"), ...(GL_LOG ? { FAKE_GLAB_LOG: GL_LOG } : {}) } : {}), FOLLOW_SHOTS_IMAGES: join(root, "pr-images"), ...(process.env.FOLLOW_SHOTS_TELEGRAM_API ? { FOLLOW_UP_TELEGRAM_API: process.env.FOLLOW_SHOTS_TELEGRAM_API } : {}), ...(process.env.FOLLOW_SHOTS_SLACK_API ? { FOLLOW_UP_SLACK_API: process.env.FOLLOW_SHOTS_SLACK_API } : {}), PASEO_DAEMON_URL: url, PASEO_SERVER_ID: "srv_followupshots", ...(wants("claude-labels") ? { FIXTURE_PROVIDER_LABEL: "Claude", FIXTURE_MODEL_LABEL: "Opus 5.6" } : { FIXTURE_MODEL_LABEL: "Agent" }), PASEO_RELAY_ENABLED: "false", PASEO_WEB_UI_ENABLED: "true", PATH: `${bin}:${process.env.PATH}`, ...((variant && !variant.gh) || (only.includes("prs-gitlab") && PRS_GL === "only") ? { FOLLOW_UP_GH_BIN: join(root, "no-such-dir", "gh") } : {}), FOLLOW_SHOTS_CLOCK: clockFile, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --require ${join(root, "clock.cjs")}`.trim(), TZ: "UTC" } });
   // No gh at all: harnessEnv stubs it with an exit-127 script, and a stranger's host has none.
   if (variant && !variant.gh) await fs.rm(join(root, ".harness-stubs", "gh"), { force: true });
   // overseer-setup: no mcpproxy anywhere on PATH (spawning it is ENOENT, as on a host that never installed it): the stub

@@ -180,8 +180,6 @@ const actionTools = [
   // Setup by conversation (the Overseer's setup tools; their results render as cards in the panel).
   ["sources_scan", "Setup: what connecting gives the developer, and every server their Claude Code and Codex list (or mcpproxy has), with its kind and health (Connected, Needs sign-in, Couldn't connect). Lists only: no read, no model call." + read, "follow.agent-act", {}, []],
   ["source_test", "Setup: one read of one found server, shown to the developer as a count (\"Read 23 issues\"), never its content. Lists its tools first if nothing has." + read, "follow.agent-act", { server: string }, ["server"]],
-  ["source_connect", "Setup: add a server to the developer's Claude Code (claude mcp add). The dry run shows the exact command and scope as an Apply / Cancel card; the developer's Apply runs it, or your confirm when they said yes in chat. name, then url (https; transport http|sse) or command + args (stdio); scope user|local|project (default user)." + ask, "follow.agent-act", { name: string, url: string, command: string, args: { type: "array", items: string }, transport: { type: "string", enum: ["http", "sse", "stdio"] }, scope: { type: "string", enum: ["user", "local", "project"] }, ...planned }, ["name"]],
-  ["source_sign_in", "Setup: a sign-in link for a server that needs one. claude.ai connectors sign in on claude.ai (a link, no paste); a CLI server's login gets its link and a paste-back field. callback: the localhost address the browser failed to open after signing in, as the developer pasted it (once, only that login's port)." + " Changes the developer's sign-in; only when they asked.", "follow.agent-act", { server: string, callback: string }, ["server"]],
   ["regenerate_day", "Build today's message again, like Regenerate: reads the sources again (the Linear sweep included) and one fast model call for the asks; at most once per 5 minutes, answers at once (started, running or recent) and builds in the background; read it with daily_message." + ask, "follow.agent-act", { ...planned }, []],
   ["daily_brief", "Renamed: use daily_message (this name goes in the next minor). The same call: today's message." + read, "follow.agent-act", {}, []],
   ["catch_up_deck", "Read Catch up's deck: everything that needs the developer, one card per ask in Home's order. Each card carries any More context ask on it and what the developer sent its agent (sent: note or ask, queued/sent/failed). Under Display's filters only the cards they keep (filter); outsideFilter counts what waits elsewhere." + read, "follow.agent-act", {}, []],
@@ -259,7 +257,7 @@ function forAssistant(t) {
   return t;
 }
 // Setup by conversation: the Overseer lists its setup actions directly (the rest stay behind find_action/run_action).
-const SETUP_ACTIONS = ["sources_scan", "source_test", "source_connect", "source_sign_in", "set_compass"];
+const SETUP_ACTIONS = ["sources_scan", "source_test", "set_compass"];
 /** Root-agent tools the Assistant never uses: it never pushes or runs long jobs, has no workspace to claim, and has a start_workspace of its own. */
 const ASSISTANT_LACKS = ["wait_for_checks", "make_main_agent", "start_workspace"];
 /** Actions the Assistant lists directly: setup by conversation, and its answer to a Telegram or Slack message. */

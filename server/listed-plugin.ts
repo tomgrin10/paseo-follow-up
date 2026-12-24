@@ -25,40 +25,62 @@ export type ListedPluginDeps = { fetch: (url: string, init: { signal: AbortSigna
   /** Another list (tests, harness), which serves the manifests too. */
   base?: string };
 
+const fileKey = (slug: string, file: string, words: string) => `${slug} ${file} ${words}`;
+
 export class ListedPlugin {
-  private known = new Map<string, { at: number; builds: boolean | null }>();
+  /** Each question's last answer: a plugin's `builds` by its slug, a file's words by all three. */
+  private known = new Map<string, { at: number; answer: boolean | null }>();
   private reading = new Map<string, Promise<boolean | null>>();
   constructor(private deps: ListedPluginDeps) {}
   private now() { return (this.deps.now ?? Date.now)(); }
 
   /** What is known now, without a read: true, false, or null (not read yet, or the read failed). */
-  peek(slug: string): boolean | null { return this.known.get(slug)?.builds ?? null; }
+  peek(slug: string): boolean | null { return this.known.get(slug)?.answer ?? null; }
   /** Whether a read is running, so an open page looks again. */
   busy(slug: string): boolean { return this.reading.has(slug); }
 
   /** Whether the listed version of `slug` (owner/name in Paseo's list) declares what Paseo needs to install it. */
-  builds(slug: string): Promise<boolean | null> {
-    const k = this.known.get(slug);
-    if (k && (k.builds === true || cacheAge(this.now(), k.at) < (k.builds === false ? NO_MS : RETRY_MS))) return Promise.resolve(k.builds);
-    const running = this.reading.get(slug);
-    if (running) return running;
-    const read = this.read(slug)
-      .catch((e: unknown) => { this.deps.log?.(`listed-plugin: ${slug} couldn't be read: ${String((e as Error)?.message ?? e).slice(0, 200)}`); return null; })
-      .then(builds => { this.known.set(slug, { at: this.now(), builds }); return builds; })
-      .finally(() => { this.reading.delete(slug); });
-    this.reading.set(slug, read);
-    return read;
+  builds(slug: string): Promise<boolean | null> { return this.ask(slug, slug, () => this.read(slug)); }
+
+  /** Whether a file of the listed version has these words (an RPC's name): null while it can't be read. */
+  has(slug: string, file: string, words: string): Promise<boolean | null> {
+    return this.ask(fileKey(slug, file, words), `${slug}'s ${file}`, async () => (await this.text(`${await this.at(slug)}/${file}`)).includes(words));
+  }
+  /** `has` as far as it is known now, and whether its read is running: starts one when it is due, never waits for it. */
+  hasNow(slug: string, file: string, words: string): { has: boolean | null; busy: boolean } {
+    void this.has(slug, file, words);
+    const key = fileKey(slug, file, words);
+    return { has: this.peek(key), busy: this.busy(key) };
   }
 
-  private async read(slug: string): Promise<boolean> {
+  /** One answer, kept as long as NO_MS and RETRY_MS say; askers at once share the read. */
+  private ask(key: string, what: string, read: () => Promise<boolean>): Promise<boolean | null> {
+    const k = this.known.get(key);
+    if (k && (k.answer === true || cacheAge(this.now(), k.at) < (k.answer === false ? NO_MS : RETRY_MS))) return Promise.resolve(k.answer);
+    const running = this.reading.get(key);
+    if (running) return running;
+    const next = read()
+      .catch((e: unknown) => { this.deps.log?.(`listed-plugin: ${what} couldn't be read: ${String((e as Error)?.message ?? e).slice(0, 200)}`); return null; })
+      .then(answer => { this.known.set(key, { at: this.now(), answer }); return answer; })
+      .finally(() => { this.reading.delete(key); });
+    this.reading.set(key, next);
+    return next;
+  }
+
+  /** Where the listed commit's files are read. */
+  private async at(slug: string): Promise<string> {
     const base = this.deps.base ?? process.env.FOLLOW_UP_PLUGIN_LIST;
     const { artifact } = entrySchema.parse(await this.json(`${base ?? LIST_URL}/${slug}.json`));
     const repo = githubRepoOf(artifact.remote);
     if (!repo) throw new Error("its listed source isn't a GitHub repository");
-    return !!manifestSchema.parse(await this.json(`${base ? `${base}/manifests` : "https://raw.githubusercontent.com"}/${repo}/${artifact.commit}/paseo-plugin.json`)).build;
+    return `${base ? `${base}/manifests` : "https://raw.githubusercontent.com"}/${repo}/${artifact.commit}`;
+  }
+  private async read(slug: string): Promise<boolean> {
+    return !!manifestSchema.parse(await this.json(`${await this.at(slug)}/paseo-plugin.json`)).build;
   }
 
-  private async json(url: string): Promise<unknown> {
+  private async json(url: string): Promise<unknown> { return JSON.parse(await this.text(url)); }
+  private async text(url: string): Promise<string> {
     const abort = new AbortController();
     const timer = setTimeout(() => abort.abort(), TIMEOUT_MS);
     let body: string;
@@ -68,6 +90,6 @@ export class ListedPlugin {
       body = await res.text();
     } finally { clearTimeout(timer); }
     if (body.length > MAX_CHARS) throw new Error(`${new URL(url).host} answered too much`);
-    return JSON.parse(body);
+    return body;
   }
 }

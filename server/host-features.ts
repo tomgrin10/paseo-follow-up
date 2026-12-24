@@ -23,19 +23,28 @@ export function hostFeature(feature: string, read: () => Promise<ServerInfo>): (
 
 /**
  * Whether the host's version is at least `min` (a release: a prerelease of `min` answers false), for what server_info
- * names no feature for. Paseo 0.17.1 draws plugin badges on sidebar workspace rows (`addWorkspaceRowBadgeItem`) and
- * says so only by its version. Kept like `hostFeature`: an unknown version answers false and is asked again.
+ * names no feature for. Undefined while the version is unknown (a failed or empty read); a known answer is kept.
  */
-export function hostAtLeast(min: string, read: () => Promise<ServerInfo>): () => Promise<boolean> {
+export function hostVersionAtLeast(min: string, read: () => Promise<ServerInfo>): () => Promise<boolean | undefined> {
   let known: boolean | undefined;
   return async () => {
     if (known !== undefined) return known;
     let info: ServerInfo;
-    try { info = await read(); } catch { return false; }
+    try { info = await read(); } catch { return undefined; }
     const version = typeof info?.version === "string" ? info.version : "";
-    if (!parseVersion(version)) return false;
+    if (!parseVersion(version)) return undefined;
     return known = compareVersions(version, min) >= 0;
   };
 }
+/**
+ * `hostVersionAtLeast` for a caller that asks each time it needs the answer: unknown answers false. Paseo 0.17.1 draws
+ * plugin badges on sidebar workspace rows (`addWorkspaceRowBadgeItem`) and says so only by its version.
+ */
+export function hostAtLeast(min: string, read: () => Promise<ServerInfo>): () => Promise<boolean> {
+  const ask = hostVersionAtLeast(min, read);
+  return async () => await ask() === true;
+}
+/** The first Paseo that gives an open session a reloaded plugin's tools at its next tool request (getpaseo/paseo#10106). */
+export const TOOLS_REATTACH_SINCE = "0.17.5";
 /** The first Paseo that draws plugin workspace-row badges. */
 export const ROW_BADGES_SINCE = "0.17.1";

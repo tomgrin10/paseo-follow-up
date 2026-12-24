@@ -22,6 +22,8 @@ export type BriefSourcesDeps = {
   ranker: () => Promise<{ lastRunAt: string | null; health: Record<string, string>; errors: Record<string, string> }>;
   /** The queue's last sweep (each Linear source's read). */
   sweep: () => Promise<LastSweep | null>;
+  /** Each server's last test read (setup, the connect card). */
+  tested?: () => Promise<Record<string, { at: string; ok: boolean }>>;
   /** Every github.com account `gh` is logged in to. */
   githubAccounts: () => Promise<string[]>;
   /** Retry: one read of a source now (`server`: the row's own). Throws its error. */
@@ -103,11 +105,11 @@ export class BriefSources {
     return this.checking = run;
   }
 
-  /** The rows, with each source's last read: the newest of the ranker's run, the sweep and a Retry. */
+  /** The rows, with each source's last read: the newest of the ranker's run, the sweep, a Retry and a good test read. */
   private async rows(): Promise<BriefSource[]> {
     this.countingAccounts ??= this.d.githubAccounts().then(a => { this.accounts = a.length; this.githubOff = null; }, e => { this.accounts = 0; this.githubOff = isGithubOff(e) ? e.off : null; }).finally(() => { this.countingAccounts = null; });
     const accounts = this.accounts;
-    const [file, rank, sweep] = await Promise.all([this.d.store.read(), this.d.ranker().catch(() => null), this.d.sweep().catch(() => null)]);
+    const [file, rank, sweep, tested] = await Promise.all([this.d.store.read(), this.d.ranker().catch(() => null), this.d.sweep().catch(() => null), this.d.tested?.().catch(() => null)]);
     const discovery = this.d.tools.cached();
     const matched = discovery?.matched ?? [];
     const reads: Record<string, SourceRead | undefined> = {};
@@ -131,6 +133,8 @@ export class BriefSources {
       if (own) { const { ok, error } = own; newer(sourceId(server), { at: sweep.at, ok, error }); }
     }
     for (const [id, r] of Object.entries(file.sources.reads)) newer(id, r);
+    // A tool that was gone and is connected again: its good test read is newer than the sweep that failed meanwhile.
+    for (const [server, t] of Object.entries(tested ?? {})) if (t.ok) newer(sourceId(server), { at: t.at, ok: true, error: null });
     // The MCP endpoint's servers are the ones its discovery named, so its list is never older than what it matched.
     const upstreams = discovery?.host === "http" ? endpointUpstreams(discovery.tools) : this.upstreamList ?? [];
     return briefSources({ upstreams, listedAt: discovery?.host === "http" ? null : this.listedAt, matched, on: file.sources.on, reads, github: { accounts, off: this.githubOff }, asked: file.sources.asked, now: this.now(), defaultsOff });

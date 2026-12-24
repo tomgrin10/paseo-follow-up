@@ -80,7 +80,7 @@ export function parseReadTools(text: string, own = false): ReadTool[] {
 // ---------- recipes ----------
 
 type Matcher = {
-  /** The tool's bare name. */
+  /** The tool's bare name, as `toolWords` spells it: lower case, words joined by "_". */
   name: RegExp;
   /** Never these names (a message search isn't a user search). */
   not?: RegExp;
@@ -93,8 +93,9 @@ type Matcher = {
   /**
    * The inputs its reader sends: a tool that says it needs any other one could never be read (another tracker's
    * list_issues that wants a repository). `key`: the one it can't do without, checked when the tool lists its inputs.
+   * One entry per form of the tool the reader knows (Linear's older and newer server, server/linear-agent.ts).
    */
-  sends?: { key: string; also?: string[] };
+  sends?: { key: string; also?: string[] }[];
   /** The tool's description. */
   description?: RegExp;
   /** Among several that fit, the one whose name says it reaches further (private channels and DMs too). */
@@ -126,10 +127,10 @@ export const RECIPES: readonly Recipe[] = [
   {
     id: "linear", label: "Linear", adds: "Your issue queue, swept each workday morning", cost: "about 7 lookups a morning", defaultOn: true,
     roles: {
-      list_issues: { name: /^list_issues$/, sends: { key: "assignee", also: ["state", "orderBy", "limit", "fields"] } },
-      get_issue: { name: /^get_issue$/, sends: { key: "id", also: ["fields"] } },
-      get_user: { name: /^get_user$/ },
-      list_teams: { name: /^list_teams$/ },
+      list_issues: { name: /^list_?issues$/, sends: [{ key: "assignee", also: ["state", "orderBy", "limit", "fields"] }, { key: "view", also: ["filter", "select", "orderBy", "limit", "skip"] }] },
+      get_issue: { name: /^(get_?issue|retrieve_?entities)$/, sends: [{ key: "id", also: ["fields"] }, { key: "entities", also: ["selectByType"] }] },
+      get_user: { name: /^get_?(current_?)?user$/ },
+      list_teams: { name: /^list_?teams$/ },
     },
     required: ["list_issues", "get_issue"],
   },
@@ -171,9 +172,13 @@ export const RECIPES: readonly Recipe[] = [
 ];
 export const recipe = (id: RecipeId): Recipe => RECIPES.find(r => r.id === id)!;
 
-const fits = (t: ReadTool, m: Matcher) => m.name.test(t.name) && !(m.not?.test(t.name)) && (m.props ?? []).every(p => t.props.includes(p))
+/** A tool's name as the recipes read it: its words in lower case, joined by "_" (ListIssues, list-issues and list_issues are one). */
+export const toolWords = (name: string): string => name.replace(/([a-z0-9])([A-Z])/g, "$1_$2").replace(/([A-Z])([A-Z][a-z])/g, "$1_$2").replace(/[^A-Za-z0-9]+/g, "_").toLowerCase();
+
+const named = (t: ReadTool, m: Matcher) => { const n = toolWords(t.name); return m.name.test(n) && !m.not?.test(n); };
+const fits = (t: ReadTool, m: Matcher) => named(t, m) && (m.props ?? []).every(p => t.props.includes(p))
   && (!m.anyProps || m.anyProps.some(p => t.props.includes(p))) && (!m.propSets || m.propSets.some(set => set.every(p => t.props.includes(p))))
-  && (!m.sends || (!t.props.length || t.props.includes(m.sends.key)) && t.required.every(r => r === m.sends!.key || !!m.sends!.also?.includes(r)))
+  && (!m.sends || m.sends.some(s => (!t.props.length || t.props.includes(s.key)) && t.required.every(r => r === s.key || !!s.also?.includes(r))))
   && (!m.description || m.description.test(t.description));
 
 /** The recipe a server's read tools match, and the tool for each role it has. Null: no recipe fits. */
@@ -184,7 +189,7 @@ export function matchRecipe(tools: readonly ReadTool[]): { recipe: RecipeId; rol
     const roles: Record<string, string> = {};
     for (const [role, m] of Object.entries(r.roles)) {
       const all = sorted.filter(x => fits(x, m));
-      const t = (m.prefer && all.find(x => m.prefer!.test(x.name))) || all[0];
+      const t = (m.prefer && all.find(x => m.prefer!.test(toolWords(x.name)))) || all[0];
       if (t) roles[role] = t.name;
     }
     if (r.required.every(role => roles[role])) return { recipe: r.id, roles };
@@ -199,6 +204,13 @@ export function matchServers(tools: readonly ReadTool[]): Matched[] {
   for (const t of tools) by.set(t.server, [...by.get(t.server) ?? [], t]);
   return [...by].map(([server, ts]) => { const m = matchRecipe(ts); return { server, recipe: m?.recipe ?? null, roles: m?.roles ?? {}, readTools: ts.length }; });
 }
+
+/** What a server's own name says it is. It only words a message or offers a server to try, never decides what is read. */
+export const LOOKS_LIKE: Partial<Record<RecipeId, RegExp>> = { linear: /\blinear\b/i, chat: /\b(slack|teams)\b/i, calendar: /calendar/i };
+/** Servers that list tools and are (`known`), or by name look like, this recipe's, but whose tools don't match it. */
+export const unrecognized = (matched: readonly Matched[], id: RecipeId, known: readonly string[] = []): string[] =>
+  matched.filter(m => m.recipe !== id && (known.includes(m.server) || LOOKS_LIKE[id]?.test(m.server))).map(m => m.server);
+export const unrecognizedLine = (id: RecipeId): string => `${recipe(id).label} is connected, but Follow-up doesn't recognize its tools. A Follow-up update may fix it.`;
 
 /** `server:tool` for a recipe's role: the first server that matches (and is allowed), else null. */
 export function toolFor(matched: readonly Matched[], id: RecipeId, role: string, allowed: (server: string) => boolean = () => true): string | null {
@@ -396,7 +408,7 @@ export function upstreamHealth(u: Upstream | undefined): { health: SourceHealthS
     return u.connected ? { health: "ok", detail: null } : { health: "failed", detail: "Pi couldn't connect to it." };
   }
   // The MCP endpoint lists only what it can reach: a listed server is connected.
-  if (u.host === "http") return { health: "ok", detail: null };
+  if (u.host === "http") return u.connected ? { health: "ok", detail: null } : { health: "failed", detail: u.summary ?? "Not connected." };
   if (u.host === "claude") {
     if (u.action === "login") return { health: "sign-in", detail: u.connector ? "Needs a sign-in: connect it in claude.ai's Connectors settings." : "Needs a sign-in: run /mcp in Claude Code and pick it." };
     if (u.action === "pending") return { health: "failed", detail: "Claude Code hasn't checked it: approve it, or trust its folder, in Claude Code." };
