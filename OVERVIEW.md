@@ -29,10 +29,10 @@ It never merges, requests reviewers, archives, answers a question for you or wak
 ## Updates
 
 Follow-up tells you when a new version is out, and you install it. It never updates on its own unless you
-turn on Install automatically, in setup or in Settings → General. Off there stops the regular checks.
+turn on Install automatically in Settings. Off there stops the regular checks.
 
-A copy from Paseo's plugin list gets only versions that list has reviewed. For betas and newer ones press **Move to npm**
-in Settings → General.
+A copy from Paseo's plugin list gets only versions that list has reviewed. For betas and newer ones press **Move to npm** in Settings.
+Copies on 2.10 or older move to npm once.
 
 Follow-up checks each version's npm provenance and hash, watches it ten minutes and goes back to the old version if
 it fails. That then comes from npm; the list no longer has it. Your data stays.
@@ -40,7 +40,7 @@ it fails. That then comes from npm; the list no longer has it. Your data stays.
 ## Requirements
 
 You need Paseo 0.15 or later and Node 22+ on the machine Paseo runs on. A signed-in GitHub CLI there is optional and
-turns on the PR features; a signed-in GitLab CLI does the same for GitLab merge requests. Then open Follow-up in Paseo's sidebar: a two-minute setup walks you through the rest.
+turns on the PR features; a signed-in GitLab CLI does the same for GitLab merge requests. Then open Follow-up in Paseo's sidebar: a two-minute setup covers the rest.
 
 The optional Send to Paseo setup installs and starts the send-to-paseo package from npm, only after you click Install
 or approve an agent's request.

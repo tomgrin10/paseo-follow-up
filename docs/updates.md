@@ -82,19 +82,22 @@ Follow-up keeps such a copy on reviewed versions (invariant 468):
   3. The settings are copied to `plugin-data/follow-up/plugin-settings.before-switch` and the copy is marked in
      `catalog-home.json`, both before the remove (Paseo deletes a removed plugin's settings, never `plugin-data`). Then
      remove, settings back, install `npm:paseo-follow-up@<old>`, and the installed hash is compared once more.
-  4. If that install fails or is another file, the list's version goes back in: never no Follow-up.
+  4. If that install fails or is another file, the list's version goes back in. If that fails too (npm and
+     the list both down), Follow-up is missing from Paseo until someone installs it again; its data stays.
 - **On npm for now.** The marked copy still asks the list. The version that failed is never offered or installed again,
   only a newer one, by itself with Install automatically or on Install now. That install (`route: "return"`) removes the
   copy and reinstalls it from the list, settings kept, under the same watch; a bad one goes back to the same old version.
   A return whose install itself failed (npm or the list down) refuses nothing: that version never ran. The old one goes
   back in, Settings shows Couldn't install with Try again, and Install automatically tries again at a check an hour or
   more later (`blocked`), because each try reinstalls Follow-up.
+  Settings that can't be put back (a full disk) don't stop the install: the next start puts them back.
   When the installed version is no longer the marked one, the developer changed it: the mark is dropped at the next start.
   Paseo's own Update button takes a marked copy to npm's newest, because to Paseo it is an npm install.
 - **Move to npm** (Settings → General; `install_update` with `npm: true`) is the only way off the list. It
   says that versions will come before the review, then reinstalls from npm at the saved channel's newest version, or the
   same version when npm has nothing newer (`route: "npm"`, `switch: "registry-to-npm"` in the log). A failed move goes
-  back to the list when it still has the old version, else through npm as above. It is not the Channel setting, which
+  back to the list when what the list installs is the old version (its version and hash are checked), else through npm
+  as above. It is not the Channel setting, which
   is the same on every host (invariant 481).
 - **The way back** (`reviewedOnly`, `set_updates` with `reviewed_only: true`; Settings → General, **Reviewed versions only**
   on an npm copy, in the same row): nothing installs then, so it's never a downgrade. It writes the same mark, with

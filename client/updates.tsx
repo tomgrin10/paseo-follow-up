@@ -19,7 +19,7 @@ import { moveLine } from "../shared/plugin-move";
 import { MODE_HINT, MODE_LABEL, REINSTALL_COMMAND, UPDATE_MODES, WHATS_NEW_LABEL, channelHint, checkedText, copyCommand, REVIEWED_LINE, npmMoveConfirm, selfUpdates, statusCopy, updatesDisabledHint, versionMark, whatsNewHint, type StatusAction, type UpdateMode, type UpdatesChange, type UpdatesView } from "../shared/updates";
 import type { SettingsCategory } from "../shared/settings-nav";
 import type { Channel } from "../shared/version";
-import { Button, errorText, space, text, useNow, type Theme } from "./kit";
+import { Button, errorText, space, SubmitScope, text, useNow, type Theme } from "./kit";
 import { Spinner } from "./motion";
 import { Disclosure } from "./settings-shell";
 import { withAlpha } from "./theme";
@@ -220,16 +220,16 @@ function NpmMove({ view, theme, compact }: { view: UpdatesView; theme: Theme; co
   const [confirm, setConfirm] = useState(false);
   const run = useMutation({ mutationFn: () => install({ npm: true }), onSuccess: v => { setConfirm(false); cache.setQueryData(updatesKey, v); }, onError: e => toast.error(errorText(e)) });
   if (!confirm) return <SettingsAction label={tr("settings.pluginList.label")} hint={tr("settings.pluginList.hint")} actionLabel={tr("settings.pluginList.move")} onPress={() => setConfirm(true)} />;
-  return <View testID="follow-up-npm-move" style={{ paddingHorizontal: 16, paddingVertical: 12, gap: 10 }}>
+  return <View testID="follow-up-npm-move"><SubmitScope enabled={!run.isPending} onSubmit={() => run.mutate()} style={{ paddingHorizontal: 16, paddingVertical: 12, gap: 10 }}>
     <View style={{ gap: 2 }}>
       <Text style={t.label}>{tr("settings.pluginList.moveTitle")}</Text>
       <Text style={t.meta}>{npmMoveConfirm(view)}</Text>
     </View>
     <View style={{ flexDirection: compact ? "column" : "row", gap: 8 }}>
-      <Button title={tr("settings.pluginList.move")} kind="primary" theme={theme} compact={compact} loading={run.isPending} onPress={() => run.mutate()} />
+      <Button title={tr("settings.pluginList.move")} kind="primary" shortcut theme={theme} compact={compact} loading={run.isPending} onPress={() => run.mutate()} />
       <Button title={tr("settings.pluginList.cancel")} kind="ghost" theme={theme} compact={compact} onPress={() => setConfirm(false)} />
     </View>
-  </View>;
+  </SubmitScope></View>;
 }
 
 const HISTORY_RESULT: Record<string, string> = { updated: "Updated", "rolled-back": "Rolled back", failed: "Failed", skipped: "Skipped" };

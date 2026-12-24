@@ -8,7 +8,7 @@ import { Button, errorText, text, useNow, type Theme } from "./kit";
 import { useText } from "./i18n";
 import { SkeletonText, skeletonColor } from "./motion";
 import { hostsSeenRpc, installUpdateRpc, updatesRpc } from "../shared/contracts";
-import { canUpdate, goalOf, hostRow, hostsSeen, lastSeenOf, seenKey, targetVersion, updateAllHosts, type HostFacts, type HostRow } from "../shared/hosts-card";
+import { canUpdate, goalOf, hostRow, hostsSeen, lastSeenOf, seenKey, sharedGoal, targetVersion, updateAllHosts, type HostFacts, type HostRow } from "../shared/hosts-card";
 import type { UpdatesView } from "../shared/updates";
 import { updatesKey } from "./release-notes";
 
@@ -82,12 +82,13 @@ export function HostsCard({ hosts, ownId, assistantId, title, lines, notice, the
       .then(() => toast.show(tr("settings.hosts.sent", { host: h.label, target: version }), { variant: "success" }))
       .catch(e => toast.error(errorText(e))).finally(() => setBusy(null));
   };
+  const one = sharedGoal(behind, target);
   const updateAll = () => {
     if (!target) return;
     setBusy("all");
     Promise.allSettled(behind.map(f => install(hosts.find(h => h.hostId === f.hostId)!, goalOf(f, target) ?? target, false))).then(out => {
       const failed = out.find(o => o.status === "rejected") as PromiseRejectedResult | undefined;
-      if (failed) toast.error(errorText(failed.reason)); else toast.show(tr("settings.hosts.sentAll", { count: behind.length, target }), { variant: "success" });
+      if (failed) toast.error(errorText(failed.reason)); else toast.show(one ? tr("settings.hosts.sentAll", { count: behind.length, target: one }) : tr("settings.hosts.sentAllOwn", { count: behind.length }), { variant: "success" });
     }).finally(() => setBusy(null));
   };
   const actionTitle = (a: HostRow["action"]) => a === "update" ? tr("settings.hosts.update") : a === "update-anyway" ? tr("settings.hosts.anyway") : tr("settings.hosts.retry");
@@ -120,7 +121,7 @@ export function HostsCard({ hosts, ownId, assistantId, title, lines, notice, the
       </View>)}
     </SettingsCard>
     {behind.length >= 2 && target && <View style={{ flexDirection: compact ? "column" : "row", alignItems: compact ? "stretch" : "center", gap: compact ? 6 : 12, paddingHorizontal: compact ? 0 : 5 }}>
-      <Button testID="follow-up-hosts-update-all" theme={theme} compact={compact} kind="primary" title={tr("settings.hosts.updateAll", { target })} loading={busy === "all"} disabled={!!busy} onPress={updateAll} />
+      <Button testID="follow-up-hosts-update-all" theme={theme} compact={compact} kind="primary" title={one ? tr("settings.hosts.updateAll", { target: one }) : tr("settings.hosts.updateAllOwn")} loading={busy === "all"} disabled={!!busy} onPress={updateAll} />
       <Text style={[t.meta, { flexShrink: 1 }]}>{tr("settings.hosts.updateAllHint", { count: behind.length })}</Text>
     </View>}
     <Text style={[t.small, { paddingHorizontal: compact ? 0 : 5, maxWidth: 680 }]}>{tr("settings.hosts.footer")}</Text>

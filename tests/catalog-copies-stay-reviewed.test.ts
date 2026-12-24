@@ -21,6 +21,8 @@ type World = {
   /** Called before each daemon call: throw to refuse it, or change the world. */
   before?: (call: string) => void;
   /** The worker hasn't reported in yet. */ silent?: () => boolean;
+  /** The kept settings can't be written back (a full disk). */ diskFull?: boolean;
+  /** Paseo's remove leaves a folder in display.json's place, so putting the settings back stops halfway. */ jam?: boolean;
 };
 
 function world(o: { listed: boolean; version?: string; pin: string }): World {
@@ -52,7 +54,7 @@ function client(w: World) {
       return [{ id: "follow-up", outcome: version === w.row!.version ? "current" : "update", proposal: { id: "follow-up", target: { kind: "npm", version, integrity: hash(version), resolved: `https://r/${version}.tgz` } } }];
     },
     applyPluginUpdates: async ([p]: [{ target: { version: string } }]) => { call(`apply ${p.target.version}`); put(w, p.target.version, w.row!.listed); return [{ outcome: "updated" }]; },
-    removePlugin: async () => { call("remove"); if (!w.row) throw pretendsToFail("Plugin is not configured: follow-up"); w.row = null; rmSync(w.settings, { recursive: true, force: true }); },
+    removePlugin: async () => { call("remove"); if (!w.row) throw pretendsToFail("Plugin is not configured: follow-up"); w.row = null; rmSync(w.settings, { recursive: true, force: true }); if (w.jam) mkdirSync(join(w.settings, "display.json"), { recursive: true }); },
     installPluginSource: async ({ source }: { source: string }) => {
       call(`install ${source}`);
       if (w.row) throw pretendsToFail('Plugin ID "follow-up" is already configured; choose another ID with --id');
@@ -68,6 +70,7 @@ async function run(w: World, route: Route | null, to: string, extra: Partial<wat
   const job = { directory: w.dir, pluginId: "follow-up", from: w.row!.version, to, integrity: hash(to), tarball: `https://r/${to}.tgz`, clientEntry: "", daemon: {}, packageName: "paseo-follow-up", settingsRoot: join(w.dir, "plugin-settings"), npmRegistry: "https://npm.example.test/",
     ...(route ? { registry: REGISTRY, route, pin: w.pin } : {}), timing: { probationMs: 60, loadTimeoutMs: 1_000, watchEveryMs: 10, reconnectMs: 60_000 }, ...extra };
   const result = await watchdog.run(job, { connect: async () => client(w), now: () => now, npmIntegrity: async v => w.served.has(v) ? w.served.get(v)! : hash(v),
+    ...(w.diskFull ? { restoreSettings: async () => { throw new Error("ENOSPC: no space left on device"); } } : {}),
     sleep: async ms => { now += ms; if (w.row && !w.silent?.()) writeFileSync(join(w.dir, "heartbeat.json"), JSON.stringify({ version: w.row.version, at: now, error: w.bad.has(w.row.version) ? "Broken on purpose." : null })); } });
   const events = readFileSync(join(w.dir, "updates.jsonl"), "utf8").trim().split("\n").map(l => JSON.parse(l) as { event: string; reason?: string; stayed?: boolean; switch?: string });
   return { result, events, last: events.at(-1)! };
@@ -241,6 +244,49 @@ test("Move to npm: the same reinstall, with no mark, and back to the list when n
   const d = world({ listed: true, pin: "3.1.0" }); d.bad.add("3.4.0");
   await run(d, "npm", "3.4.0");
   assert.deepEqual([now(d), (await readCatalogHome(d.dir))?.version], [["3.0.0", "npm"], "3.0.0"]);
+});
+
+test("Move to npm: a list that moved on during the watch doesn't pass for the old version", async () => {
+  const setup = () => {
+    const w = world({ listed: true, pin: "3.0.0" }); w.bad.add("3.4.0");
+    // Reviewed after Move to npm was pressed: the job still says the list has 3.0.0.
+    w.before = c => { if (c === "install npm:paseo-follow-up@3.4.0") w.pin = "3.1.0"; };
+    return w;
+  };
+  const w = setup(), r = await run(w, "npm", "3.4.0");
+  assert.deepEqual([r.last.event, now(w), setting(w)], ["rolled-back", ["3.0.0", "npm"], "changed-by-hand"]);
+  assert.deepEqual([(await readCatalogHome(w.dir))?.version, (await readCatalogHome(w.dir))?.refused], ["3.0.0", null], "it still belongs to the list");
+  // npm can't give the old file either: the list's version stays in, and the result doesn't say it went back.
+  const none = setup(); none.served.set("3.0.0", null);
+  const n = await run(none, "npm", "3.4.0");
+  assert.deepEqual([n.last.event, now(none), setting(none)], ["rollback-failed", ["3.1.0", "list"], "changed-by-hand"]);
+  assert.match(n.last.reason!, /npm didn't answer for 3\.0\.0/);
+});
+
+test("settings that can't be put back never leave Paseo without Follow-up; its next start puts them back", async () => {
+  const runs: [Route, string, boolean, [string, string]][] = [["npm", "3.4.0", false, ["3.4.0", "npm"]], ["npm", "3.4.0", true, ["3.0.0", "list"]], ["return", "3.2.0", false, ["3.2.0", "list"]], ["catalog", "3.1.0", true, ["3.0.0", "npm"]]];
+  for (const [route, to, bad, after] of runs) {
+    const w = world({ listed: route !== "return", pin: route === "npm" ? "3.0.0" : to }); w.diskFull = true; if (bad) w.bad.add(to);
+    await run(w, route, to, route === "return" ? { fromIntegrity: hash("3.0.0") } : {});
+    assert.deepEqual([now(w), setting(w)], [after, null], `${route} ${bad}`);
+    assert.equal(await finishSwitch(w.dir, w.settings), true, `${route} ${bad}: still marked for the next start`);
+    assert.equal(setting(w), "changed-by-hand");
+  }
+});
+
+test("settings that went back only in part are put back whole at the next start, and the kept copy isn't overwritten", async () => {
+  for (const bad of [false, true]) {
+    const w = world({ listed: true, pin: "3.0.0" }); if (bad) w.bad.add("3.4.0");
+    // The first copy back stops halfway: a folder where display.json goes makes it fail after other files went in.
+    writeFileSync(join(w.settings, "a-first.json"), "{}");
+    w.before = c => { if (c === "remove") w.jam = true; else if (c.startsWith("install ")) w.jam = false; };
+    // Until its next start the new version runs without its settings and saves one of its own.
+    w.silent = () => { if (!w.jam && w.row?.version === "3.4.0" && !existsSync(w.settings)) { mkdirSync(w.settings, { recursive: true }); writeFileSync(join(w.settings, "own.json"), "{}"); } return false; };
+    await run(w, "npm", "3.4.0");
+    assert.equal(now(w)![0], bad ? "3.0.0" : "3.4.0");
+    await finishSwitch(w.dir, w.settings);
+    assert.equal(setting(w), "changed-by-hand", String(bad));
+  }
 });
 
 test("an npm install updates and rolls back in place, as before: no remove, no mark", async () => {
