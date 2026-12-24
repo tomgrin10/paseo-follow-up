@@ -1,5 +1,5 @@
 import { useText } from "./i18n";
-import { countedAlerts, isInvite } from "../shared/source-setup";
+import { drawnAlerts, isInvite } from "../shared/source-setup";
 import * as sdk from "@getpaseo/plugin/client";
 import type { PluginClientContext, PluginHostProps } from "@getpaseo/plugin/client";
 import { Component, useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from "react";
@@ -194,8 +194,10 @@ export function inboxSidebarView(own: HomeSources, openOverseer: () => void, own
         keys={{ mode: "focus", onOpen: onSelect }}
         // The open chat's row wears Paseo's own selected-item fill, so it reads like a selected native item.
         selectedBg={sidebarSelected(c)}
-        raised={<AlertRows theme={view.theme} compact={touch} stacked alerts={countedAlerts(alerts)} titleOf={id => sources.paseo.all().find(w => w.id === id)?.name ?? null} onDismissed={sources.extras.refreshQueue}
-          openAgent={id => { const ref = agentRef.get(id); if (ref) view.navigation.openAgent(ref); }} />}
+        uncounted={drawnAlerts(alerts).length > 0}
+        raised={<AlertRows theme={view.theme} compact={touch} stacked alerts={drawnAlerts(alerts)} titleOf={id => sources.paseo.all().find(w => w.id === id)?.name ?? null} onDismissed={sources.extras.refreshQueue}
+          // The archive review's agent is a background one, so Paseo's agent list leaves it out: its ref is made here.
+          openAgent={id => { const ref = agentRef.get(id) ?? (hostId ? { kind: "agent", key: JSON.stringify([hostId, id]), hostId, id } : null); if (ref) view.navigation.openAgent(ref); }} />}
         // The sources invite: last in Needs you, counted nowhere.
         suggested={alerts.some(isInvite) ? <AlertRows theme={view.theme} compact={touch} stacked alerts={alerts.filter(isInvite)} titleOf={() => null} onDismissed={sources.extras.refreshQueue} /> : undefined}
         // Phones (2.7.0): a thin bar; the filter's and badges' 44 targets give it its rhythm, and the badges' box tucks into

@@ -33,6 +33,8 @@ const SLOW_FSYNC_MS = 2_000;
 /** Inputs a schema can't spell out: which decision a card answers, the answer's id. Everything else is sample(). */
 const INPUT: Record<string, unknown> = {
   "follow.brief-action": { agentId: FIXTURE.agentId, briefId: FIXTURE.briefId, decisionId: "D1", choice: "A", answerId: "rpc-ack-answer-1" },
+  // Token-shaped and invented: anything else is refused before Telegram is asked, which would hide the wait.
+  "follow.telegram-token": { text: `4242:${"rpc-ack-".repeat(4)}` },
   "follow.answer-question": { workspaceId: FIXTURE.workspaceId, questionId: FIXTURE.questionId, choice: "A", action: "send" },
   // The queue screen's Sweep now starts the sweep and replies; the screen polls the view while it runs.
   "follow.sweep-queue": { wait: false },
@@ -68,6 +70,8 @@ const EXEMPT: Record<string, string> = {
   "follow.onboarding-checks": "Getting started's readiness checks run gh and ask Paseo; read-only.",
   "follow.updates": "Settings → General asks Paseo for this install's source and npm for a newer version; read-only.",
   "follow.set-updates": "Saves the update mode, then returns the view above.",
+  // Telegram's setup (docs/channels.md#the-token): the person waits for this very answer.
+  "follow.telegram-token": "Settings' box shows Checking… until Telegram says whether the pasted token works (15 s at most, under Paseo's 30); nothing is kept before that, and the box keeps the token when the call fails.",
   // New (docs/dispatch.md): reads while the dialog is open; the dispatch itself records and replies before any create.
   "follow.dispatch-sources": "New's list reads the developer's Linear issues through mcpproxy (one shared read a minute) and Paseo's projects; read-only.",
   "follow.dispatch-preview": "New's preview reads the source (one get_issue, or GitHub) and Paseo's projects; read-only, nothing is created.",

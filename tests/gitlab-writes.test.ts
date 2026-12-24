@@ -601,6 +601,8 @@ const RAW_ERROR_ALLOWED: [file: RegExp, receivers: string[], line: RegExp | null
   [/^server\/secret-requests\.ts$/, ["checked", "valid"], null, "a secret's name or value check (the kit's validate), in the error naming the secret, never a PR"],
   [/^server\/secret-gives\.ts$/, ["valid"], null, "a given secret's value check (the kit's validate), in the error naming the secret, never a PR"],
   [/^server\/secret-core\/store\.ts$/, ["name", "value"], null, "the vendored secret store's name and value checks (paseo-plugin-kit), never a PR"],
+  [/^server\/engine\.ts$/, ["o"], /o\.error \|\| !o\.snapshot/, "the read right before an archive (invariant 1223.2) fails closed: any error, the pause line too, means the PR was not read"],
+  [/^server\/archive-review\.ts$/, ["out", "run", "r"], null, "a review job's failure, in the run's own words: never a PR"],
   [/^server\/engine\.ts$/, ["acknowledgmentError"], null, "a batch's acknowledgment refusal, in its result text"],
   [/^server\/report-issue\/diagnostics\.ts$/, ["target"], null, "a console patch"],
   [/^server\/telegram-voice\.ts$/, ["recording"], null, "the dictation engine's recording result: a transcription's failure, never a PR"],

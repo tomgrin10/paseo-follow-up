@@ -19,7 +19,8 @@
    with no image it is theirs, kept by a failed send and by Try again (`imagesOnly` on the dispatch record). A stopped
    message counts as sent again only with the same words and the same pictures. An image for a second question on a card
    is refused on that field, with why. A field clears only the images it sent (`sentImages`), from the agent it sent
-   them to. An outside ask's answer keeps its picture too, and an answer that is refused never costs another its own.
+   them to. An outside ask's answer keeps its picture too, Send again on it takes the picture along, and our line never
+   goes without one. An answer that is refused never costs another its own.
    2026-12-22, the developer, on a question's Something else holding an image under "Your answer (required)" that
    couldn't be sent: "make it so I can send a message only with image". Guarded by
-   `tests/image-alone-is-enough.test.ts`.
+   `tests/image-alone-is-enough.test.ts` and `tests/send-again-keeps-the-picture.test.ts`.

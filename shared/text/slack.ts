@@ -78,7 +78,7 @@ export default texts(() => ({
     save: ["Save", "Button that saves the Slack member id field."],
     saveFailed: ["Couldn't save: {{why}}", "Toast when saving the member id, the app's name or a new code failed."],
     dm: ["DM link", "Label of the row with the link that opens the DM with the app."],
-    dmHint: ["On Android, a home-screen shortcut app can take this link.", "Hint under the DM link."],
+    homeScreen: ["Add to your phone's home screen", "Label under the DM link, over the steps and the line that make an Android home-screen shortcut to the DM."],
     disconnect: ["Disconnect", "Button that deletes the kept tokens and closes the connection."],
     disconnectHint: ["Deletes the kept tokens. Your member id stays.", "Hint beside Disconnect."],
     voice: ["Voice clips use your dictation engine. An older app needs files:read and a reinstall for clips and images.", "Note at the end of the Slack section: what voice clips and images need."],
