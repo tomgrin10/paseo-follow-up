@@ -114,6 +114,12 @@ stop.
 
    A failing scene blocks that beta's notes images until it is fixed (the fixture or the scene, never a longer
    timeout). It does not block merges. This is the only scheduled render: no nightly CI job or VM timer.
+
+   Before each rc, and before a beta that changes `client/` or what the worker sends to the app, also run the big-workspace
+   check (`a-big-workspace-costs-what-a-small-one-does`, about five minutes; CI has no browser):
+   `harness-slot node scripts/check-big-workspace.mjs`, with `PLAYWRIGHT_CORE`, `CHROMIUM` and
+   `HARNESS_PASEO=system` set. A FAIL names the phase and the count that grew; it is fixed before that release, and a limit in
+   `scripts/big-workspace-rules.mjs` moves only for work a person can see.
 4. In the same commit, bump the version in `package.json` and `package-lock.json` together, commit
    `chore: release paseo-follow-up vX.Y.Z`, and push an immutable `vX.Y.Z` tag. Never move a published tag.
 5. `.github/workflows/publish-npm.yml` runs on the tag. It checks:
