@@ -1,15 +1,15 @@
 # Releasing
 
-**Permission.** No agent releases outside these rules (Tom, 2026-12-08: "Please don't release minor version before
+**Permission.** No agent releases outside these rules (the maintainer, 2026-12-08: "Please don't release minor version before
 me approving the release notes in an rc" / "patch versions are fine, I trust you"). Features and fixes ship to a beta
 by default; betas need no ask.
 
 - **A minor or major stable** (`X.Y.0`) ships only after an rc (`X.Y.0-rc.N`) carried its final curated notes, was
-  installed, and Tom approved those notes. Cut the rc, install it, tell him, and wait. His OK naming the version is not
-  enough on its own. Quote his approval of the notes in the release commit body.
-- **A patch** (fixes only) needs no per-version ask: beta first, then tell Tom it shipped.
-- **A stable hotfix** is a patch too and needs no ask either (Tom, 2026-12-05: "If it's not that hard I give you perms to release a patch by yourself"). It may skip its own beta
-  when the fixed code already ran live in a beta (see [Stable hotfix](#stable-hotfix)). Tell Tom after it ships.
+  installed, and the maintainer approved those notes. Cut the rc, install it, tell them, and wait. Their OK naming the version is not
+  enough on its own. Quote their approval of the notes in the release commit body.
+- **A patch** (fixes only) needs no per-version ask: beta first, then tell the maintainer it shipped.
+- **A stable hotfix** is a patch too and needs no ask either (the maintainer, 2026-12-05: "If it's not that hard I give you perms to release a patch by yourself"). It may skip its own beta
+  when the fixed code already ran live in a beta (see [Stable hotfix](#stable-hotfix)). Tell the maintainer after it ships.
 
 ## In a feature PR
 
@@ -45,7 +45,7 @@ page and add it again), and merge once it's green.
 
 ## Cutting a release (the orchestrator's job)
 
-The orchestrator is Tom, or the coordinating agent he runs releases from. Feature agents report their PR to it and
+The orchestrator is the maintainer, or the coordinating agent they run releases from. Feature agents report their PR to it and
 stop.
 
 1. Start from a clean `main` that has every PR to ship.
@@ -65,7 +65,7 @@ stop.
    - **A beta** gets no CHANGELOG section. Its fragments stay in `changes/` for the next stable or rc, and its GitHub
      release shows them as they are.
    - **Pick the version right before releasing, and keep the notes short** (AGENTS.md, "Versioning" and "Release
-     notes"). Run `npm run release:version` to get the version; a minor or major goes to Tom as an rc with its
+     notes"). Run `npm run release:version` to get the version; a minor or major goes to the maintainer as an rc with its
      notes (see Permission). After an rc it prints the rc's own version (`2.6.0` once `v2.6.0-rc.N` is tagged and
      `v2.6.0` isn't), never one counted past the section the rc wrote. The same goes for any curated section with no tag
      yet, unless it's a patch and a feature note is pending: that makes a minor. Features ship in a minor, never a patch, and a minor or patch gets one intro line and
@@ -183,7 +183,7 @@ and `main` carries 2.6.0's betas. Before any command:
    `gh pr view <N> --json mergeCommit -q .mergeCommit.oid` (for an issue, the PR that fixes it).
 2. **Base and version:** the base is the newest stable tag (`git tag -l 'v*' --sort=-v:refname | grep -v -- - | head -1`),
    the version is its next patch. Never reuse a shipped version.
-3. **No ask: it's a patch** (see Permission). Tell Tom after it ships.
+3. **No ask: it's a patch** (see Permission). Tell the maintainer after it ships.
 
 Then, start to finish:
 

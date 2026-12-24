@@ -94,14 +94,14 @@ test("a note ends: its date plus grace, undated after a week, retracted, superse
 
 test("matching: the glossary first, then a key's workspace, then one clear title score; a hand placement stays", () => {
   const index = {
-    workspaces: [{ id: "ws-sso", title: "Okta SSO for acme", summary: "Single sign-on with Okta for the acme tenant", branch: "acme-31-okta-sso" }, { id: "ws-inv", title: "Invoice export", summary: "CSV invoice export", branch: "acme-12-invoices" }],
+    workspaces: [{ id: "ws-sso", title: "Fern catalog for acme", summary: "The Fern catalog for the acme tenant", branch: "acme-31-fern-catalog" }, { id: "ws-inv", title: "Invoice export", summary: "CSV invoice export", branch: "acme-12-invoices" }],
     issueWorkspace: (k: string) => k === "ACME-12" ? "ws-inv" : null, glossary: [{ words: "Phoenix", means: { workspace: "ws-sso" } }],
   };
   const m = (what: string, keys: string[] = [], quote = "") => placeNote({ what, keys, quote, match: { score: 0, how: "none" } }, index);
   assert.deepEqual(m("Phoenix go-live"), { workspace: "ws-sso", score: 1, how: "glossary" });
   assert.deepEqual(m("the export", ["ACME-12"]), { workspace: "ws-inv", issue: "ACME-12", score: 1, how: "key" });
   assert.deepEqual(m("x", ["ACME-77"]), { issue: "ACME-77", score: 1, how: "key" }, "a key with no workspace is about that issue");
-  assert.equal(m("Okta SSO acme tenant").workspace, "ws-sso");
+  assert.equal(m("Fern catalog acme tenant").workspace, "ws-sso");
   assert.equal(m("lunch plans").how, "none");
   assert.deepEqual(placeNote({ what: "Phoenix", keys: [], quote: "", match: { workspace: "ws-inv", score: 1, how: "hand" } }, index).workspace, "ws-inv");
 });

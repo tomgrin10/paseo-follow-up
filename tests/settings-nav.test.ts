@@ -41,13 +41,13 @@ test("category and open state persist per device; unknown or missing values fall
 });
 
 test("Reviewers summary: collapsed by default once anything is set, with a one-line summary", () => {
-  const uri = { login: "uri-h", name: "Omar" }, yuval = { login: "yuval-g", name: "Lena" }, team = { login: "acme/backend", name: null };
+  const omar = { login: "omar-example", name: "Omar" }, lena = { login: "lena-example", name: "Lena" }, team = { login: "acme/backend", name: null };
   const empty = { defaults: [], repos: {} };
   assert.equal(reviewersConfigured(empty), false);
-  const set = { defaults: [uri, yuval], repos: { "acme/app": [uri], "acme/api": [team], "acme/web": [yuval], "acme/old": [] } };
+  const set = { defaults: [omar, lena], repos: { "acme/app": [omar], "acme/api": [team], "acme/web": [lena], "acme/old": [] } };
   assert.equal(reviewersConfigured(set), true);
-  assert.equal(repoSummary([team, uri], [yuval]), "acme/backend, Omar");
-  assert.equal(repoSummary([], [uri, yuval, team]), "Uses the default (Omar, Lena +1)");
+  assert.equal(repoSummary([team, omar], [lena]), "acme/backend, Omar");
+  assert.equal(repoSummary([], [omar, lena, team]), "Uses the default (Omar, Lena +1)");
   assert.equal(repoSummary([], []), "Nobody; opens the picker");
   assert.equal(reposSummary(["acme/app", "acme/api", "acme/web", "acme/old", "acme/docs"], set), "3 own lists · 2 on the default");
   assert.equal(reposSummary(["a/b"], { repos: {} }), "1 on the default");
@@ -55,15 +55,15 @@ test("Reviewers summary: collapsed by default once anything is set, with a one-l
 
 test("Workspaces: search by title words, exceptions first, capped with the rest counted", () => {
   const w = (title: string, over: Partial<WorkspaceSetting> = {}): WorkspaceSetting => ({ id: title, title, enable_tracking: true, enable_auto_sends: true, optedOut: false, ...over });
-  const all = [w("Billing seat sync"), w("Okta SCIM sync", { optedOut: true }), w("Alert routing", { enable_auto_sends: false }), w("Audit export", { enable_auto_sends: false, parked: true }), ...Array.from({ length: 60 }, (_, i) => w(`Synthetic ${String(i).padStart(2, "0")}`))];
+  const all = [w("Billing seat sync"), w("Fern moss sync", { optedOut: true }), w("Alert routing", { enable_auto_sends: false }), w("Audit export", { enable_auto_sends: false, parked: true }), ...Array.from({ length: 60 }, (_, i) => w(`Synthetic ${String(i).padStart(2, "0")}`))];
   assert.equal(isException(all[3], true), false, "a resting pause isn't an exception");
   const r = workspaceRows(all, true, "", 10);
-  assert.deepEqual(r.rows.slice(0, 2).map(x => x.title), ["Alert routing", "Okta SCIM sync"]);
+  assert.deepEqual(r.rows.slice(0, 2).map(x => x.title), ["Alert routing", "Fern moss sync"]);
   assert.equal(r.rows.length, 10); assert.equal(r.hidden, 54); assert.equal(r.total, 64); assert.equal(r.exceptions, 2);
   assert.equal(workspaceRows(all, true, "").rows.length, 25, "25 rows by default");
   assert.equal(workspaceRows(all, true, "synthetic").rows.length, 60, "while searching, every match shows"); assert.equal(workspaceRows(all, true, "synthetic").hidden, 0);
   assert.deepEqual(workspaceRows([w("B"), w("A", { dormant: true }), w("C")], true, "").rows.map(x => x.title), ["B", "C", "A"], "resting ones last");
-  assert.deepEqual(workspaceRows(all, true, "sync").rows.map(x => x.title), ["Okta SCIM sync", "Billing seat sync"]);
+  assert.deepEqual(workspaceRows(all, true, "sync").rows.map(x => x.title), ["Fern moss sync", "Billing seat sync"]);
   assert.deepEqual(workspaceRows(all, true, "seat BILLING").rows.map(x => x.title), ["Billing seat sync"]);
   assert.equal(workspacesSummary(all, true), "64 workspaces · 2 exceptions");
   assert.equal(workspacesSummary([w("x")], true), "1 workspace · no exceptions");

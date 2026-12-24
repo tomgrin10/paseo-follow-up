@@ -149,7 +149,7 @@ test("the Assistant: workstreams name every host, a send to another host's agent
   const dir = await tempDir(t, "fleet-overseer-");
   const queued: { host: string; agentId: string; text: string }[] = [];
   let away: string | null = null;
-  const state: State = { version: 1, workspaces: [workspace({ id: "w1", title: "SCIM", mainAgentId: "a1" })] };
+  const state: State = { version: 1, workspaces: [workspace({ id: "w1", title: "Moss", mainAgentId: "a1" })] };
   const fleet = {
     elsewhere: () => away,
     merged: (rows: readonly WorkstreamRow[]) => withHostRows(rows, [{ hostId: "srv-lap", label: "laptop", at: NOW - 60_000, rows: [ws("l1", { agentId: "agent-l1" })] }], "dev-box"),
@@ -158,7 +158,7 @@ test("the Assistant: workstreams name every host, a send to another host's agent
   };
   const overseer = new Overseer({ directory: dir, store: { snapshot: async () => state }, inbox: { async list() { return { rows: [] }; }, async brief() { return null; }, async noteDelivery() {} },
     priorities: { read: async () => [] }, enabled: async () => true, now: () => NOW, tight: async () => false, provider: "demo/claude-opus-5-5", fleet,
-    workspaces: async () => [{ id: "w1", name: "SCIM", project: "acme/app", projectId: "p", activityAt: null, branch: null }] });
+    workspaces: async () => [{ id: "w1", name: "Moss", project: "acme/app", projectId: "p", activityAt: null, branch: null }] });
   const agents: Record<string, { workspaceId: string }> = { a1: { workspaceId: "w1" } };
   const paseo: OverseerPaseo = {
     workspaces: { async create() { return { id: "w-ov", agents: { async create() { agents.ov = { workspaceId: "w-ov" }; return { id: "ov" }; } } }; }, ref: () => ({ refresh: async () => ({ archivedAt: null }) }) },

@@ -84,13 +84,13 @@ export const deployConfigSchema = lazySchema(() => z.strictObject({
   /** The GCP project the production services run in. */
   gcpProject: z.string().regex(/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/, "A GCP project ID, such as acme-prod."),
   /** The label every production service carries, as key=value (gcloud --filter metadata.labels.<key>=<value>). */
-  serviceLabel: z.string().regex(/^[a-z][a-z0-9_-]*=[a-z0-9_-]+$/, "A label as key=value, such as rollout-group=app."),
+  serviceLabel: z.string().regex(/^[a-z][a-z0-9_-]*=[a-z0-9_-]+$/, "A label as key=value, such as app=shop."),
   /** Service names are <servicePrefix><role>-...; every role must have a ready service. */
-  servicePrefix: z.string().regex(/^[a-z][a-z0-9-]*-$/, "A service name prefix ending in a hyphen, such as acme-service-app-."),
+  servicePrefix: z.string().regex(/^[a-z][a-z0-9-]*-$/, "A service name prefix ending in a hyphen, such as acme-shop-."),
   roles: z.array(z.string().regex(word)).min(1).max(20),
   /** Artifact Registry host and repository path: <registry>/<imagePath>/<image>@sha256:... */
   registry: z.string().regex(/^[a-z0-9-]+-docker\.pkg\.dev$/, "An Artifact Registry host, such as us-central1-docker.pkg.dev."),
-  imagePath: z.string().regex(/^[a-z][a-z0-9-]*\/[a-z][a-z0-9_-]*$/, "project/repository, such as acme-prod/acme-docker."),
+  imagePath: z.string().regex(/^[a-z][a-z0-9-]*\/[a-z][a-z0-9_-]*$/, "project/repository, such as acme-prod/shop-images."),
   images: z.array(z.string().regex(word)).min(1).max(20),
   /** An env var the image bakes its commit into, besides the OCI revision label and GIT_SHA. */
   buildShaEnv: z.string().regex(/^[A-Z][A-Z0-9_]*$/).optional(),

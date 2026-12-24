@@ -72,12 +72,12 @@ test("a-workspace-keeps-each-repos-own-rule: registering a PR in a repository wi
   const store = testStore(PrWorkflowStore, await tempDir(t, "per-repo-"), probe);
   await store.mutate(c => applyChange(c, { repo: "example/app", workflow: "agent-merges" }));
   assert.equal(store.agentWorkflow("example/app", ["example/app"]).noReview, true, "alone, the agent merges its own PRs");
-  const repos = ["example/app", "example/vendor-sdk"];
+  const repos = ["example/app", "example/parcel-sdk"];
   for (const primary of repos) {
     const wf = store.agentWorkflow(primary, repos);
     for (const text of texts(wf)) {
       assert.match(text, /No review in example\/app: merge your own PRs there once CI is green/, `${primary} first: example/app keeps Agent merges`);
-      assert.doesNotMatch(text, /No review in [^:]*example\/vendor-sdk/, `${primary} first: the unnamed repository isn't Agent merges`);
+      assert.doesNotMatch(text, /No review in [^:]*example\/parcel-sdk/, `${primary} first: the unnamed repository isn't Agent merges`);
       assert.doesNotMatch(text, /(?:Leave merging and archiving to the developer|Merging and archiving remain the developer's actions)/, `${primary} first: never "the developer merges" for the whole workspace`);
     }
   }
