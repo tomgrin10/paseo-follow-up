@@ -353,6 +353,11 @@ export const batchSchema = lazySchema(() => z.object({
    */
   partGone: z.array(z.string().max(500)).optional(),
   /**
+   * Tasks whose wait on a person is over (a PR the answer named merged or closed, or failed checks got their one look
+   * again), so they go out once more (a-person-wait-ends-with-its-pr, shared/person-wait.ts). `why` is the message's words.
+   */
+  holdEnded: z.array(z.object({ key: z.string().max(500), at: z.string(), why: z.string().max(500) })).optional(),
+  /**
    * The agent acknowledged it in_progress: it (or its own subagent) is already working on it. Settled completed, not a
    * failure; its unchanged conditions are not sent again while that work runs (inProgressHolds, shared/send-decision.ts),
    * only once the workspace is quiet or the condition changes (invariant a-changed-review-updates-never-cancels).

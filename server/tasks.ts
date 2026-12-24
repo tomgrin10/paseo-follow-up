@@ -16,6 +16,7 @@ import { addedChecks, mergedParent, personPart, QUEUE_TASK, queueSameProblem, re
 import { prQueueState, queueProblem, queueStuck } from "../shared/merge-queue";
 import { FIX_ONLY_LINE, type ReviewComments } from "../shared/pr-workflow";
 import { fullRefOf } from "../shared/forge";
+import { parkedNote } from "../shared/person-wait";
 
 function fingerprint(value: unknown): string { return createHash("sha256").update(JSON.stringify(value)).digest("hex"); }
 /**
@@ -139,7 +140,7 @@ export function messageText(w: Workspace, batch: Pick<Batch, "tasks">): string {
     const update = taskUpdate(before, t);
     // A plugin report (invariant 470): the task's own title stays short; the message says where its record is and that it's private.
     const report = t.kind === "obligation" ? reportLine(w.obligations.find(o => o.id === t.target)) : null;
-    return `${i + 1}. ${t.title}${update ? ` (${update})` : ""}${report ? `: ${report}` : ""}${part ? `. Leave this part for a person: "${part.text.replace(/\s+/g, " ").trim()}"` : ""}`;
+    return `${i + 1}. ${t.title}${update ? ` (${update})` : ""}${report ? `: ${report}` : ""}${part ? `. Leave this part for a person: "${part.text.replace(/\s+/g, " ").trim()}"` : parkedNote(before, t)}`;
   }).join("\n");
 }
 
