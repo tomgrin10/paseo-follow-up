@@ -16,6 +16,12 @@
   and one stopping leaves the other's. Every agent launch carries `FOLLOW_UP_DATA_DIR` (the launching worker's data
   dir), and a hook gives an agent stamped by another data dir nothing, so each agent hears from its own daemon's
   Follow-up only.
+- **Only the agent's own session** (invariant 315.2). A `codex exec` or `claude -p` the agent runs inherits
+  `PASEO_AGENT_ID` and runs these hooks too. `nestedSession` tells it by the enclosing session its environment names
+  (`CODEX_THREAD_ID`, `CLAUDE_CODE_SESSION_ID`, `FOLLOW_UP_SESSION`), or by a CLI that isn't the agent's provider, and
+  the hook does nothing. Claude Code gives its hooks its own id, so SessionStart writes `FOLLOW_UP_SESSION` to
+  `CLAUDE_ENV_FILE` for the commands the session runs. Not caught: a `claude -p` that Claude Code starts another way
+  (from a hook or an MCP server), or where it has no `CLAUDE_ENV_FILE`.
 - **The same for every user.** When `plugin-data/follow-up` is under the home dir, the command spells the script
   from `$HOME`, so a settings file kept in a dotfiles repo and shared between machines reads the same everywhere
   and isn't rewritten on each one. A data dir outside the home dir keeps its absolute path.

@@ -1077,6 +1077,8 @@ reason on its row. So does a workspace Follow-up no longer follows; only an arch
 Archiving is Paseo's own request, never forced (`review-never-forces`, 1223.3), through the same `archiveOne` Archive N
 uses; a declared Done skips nothing here. A lone `.mcp.json` edit is restored only when it is the one the verdict saw,
 is kept in the report, and is put back if the workspace stays (after a crash, at the next start).
+A restart cuts it short: the stopping worker checks after each read, and again right before Paseo's archive, that it is
+still the one running; if not, it archives nothing and writes nothing on the row, and the next worker says so there.
 
 Keep, and a loose end, hold until that workspace changes. Open rows come back with the next review.
 

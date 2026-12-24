@@ -1,5 +1,5 @@
 import { isBotActor } from "../shared/bot";
-import { CHECK_COUNTS, checkVerdict, latestChecks } from "../shared/latest-checks";
+import { CHECK_COUNTS, CHECK_SOURCE, checkName, checkVerdict, latestChecks } from "../shared/latest-checks";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { Graphite } from "./graphite";
@@ -83,7 +83,7 @@ export function parsePr(pr: Node, trunk: string, observedAt: string, required: s
   const foreign = !!checksHead && checksHead !== pr.headRefOid;
   const contexts = foreign ? undefined : pr.commits.nodes[0]?.commit.statusCheckRollup?.contexts;
   const own = splitQueueCheck<Node>(contexts?.nodes ?? [], queue);
-  const queueCheck = pr.state === "OPEN" ? queueCheckOf(latestChecks<Node>(own.queue).at(-1)) : null;
+  const queueCheck = pr.state === "OPEN" ? queueCheckOf(latestChecks<Node>(own.queue, checkName).at(-1)) : null;
   const requiredSet = new Set(splitQueueCheck(required.map(name => ({ name })), queue).checks.map(c => c.name));
   // Only the newest run of each check decides it (invariant 497): a stale or superseded run on the same head is dropped.
   // Each one is then judged by the one rule (`checkVerdict`, invariant 855): a cancelled run is never a failure.
@@ -129,6 +129,7 @@ export function parsePr(pr: Node, trunk: string, observedAt: string, required: s
     if (!checksRunning) cancelledChecks.push(...new Set(optionalCancelled.filter(c => { const r = runOf(c); return !r || r.run >= newest.get(r.workflow)!; }).map(c => c.name ?? c.context)));
   }
   if (foreign) { checksPending = true; checksRunning = true; }
+  const cancelled = cancelledChecks.filter(name => !failedChecks.includes(name));
   return {
     title: pr.title, url: pr.url, state: pr.state, head: pr.headRefOid, mergeCommit: pr.mergeCommit?.oid ?? null, mergedAt: pr.mergedAt ?? null, closedAt: pr.closedAt ?? (pr.state === "OPEN" ? null : undefined), headBranch: pr.headRefName ?? "", base: pr.baseRefName, graphiteMergeStatus: null,
     trunk, draft: pr.isDraft, conflict: pr.mergeable === "CONFLICTING" || pr.mergeStateStatus === "DIRTY",
@@ -147,7 +148,8 @@ export function parsePr(pr: Node, trunk: string, observedAt: string, required: s
     ...(typeof pr.viewerDidAuthor === "boolean" ? { mine: pr.viewerDidAuthor } : {}),
     // Coordination's lanes and hot files: an open PR's changed paths (none kept once it merges or closes).
     ...(pr.state === "OPEN" && Array.isArray(pr.files?.nodes) ? { files: pr.files.nodes.map((f: Node) => String(f?.path ?? "")).filter((f: string) => f && f.length <= 500).slice(0, 100) } : {}),
-    failedChecks, otherFailedChecks, ...(cancelledChecks.length ? { cancelledChecks } : {}), ...(missing.length && !checksRunning && !foreign ? { missingChecks: missing } : {}), checksPending, checksRunning, ...(checksHead ? { checksHead } : {}), checksSeen,
+    // Names, once each: two workflows' checks of one name can both fail, or one fail and one be cancelled.
+    failedChecks: [...new Set(failedChecks)], otherFailedChecks: [...new Set(otherFailedChecks)], ...(cancelled.length ? { cancelledChecks: cancelled } : {}), ...(missing.length && !checksRunning && !foreign ? { missingChecks: missing } : {}), checksPending, checksRunning, ...(checksHead ? { checksHead } : {}), checksSeen,
     // Merged or closed is final whatever is missing (`an-unread-pr-never-spins`): nothing on it feeds a repair.
     complete: pr.state !== "OPEN" || !threads.pageInfo.hasNextPage && !contexts?.pageInfo.hasNextPage && pr.mergeable !== "UNKNOWN", observedAt,
     ...(typeof pr.mergeStateStatus === "string" ? { mergeStateStatus: pr.mergeStateStatus } : {}),
@@ -219,7 +221,7 @@ export function queueFactsOf(pr: Node): Pick<Snapshot, "queueEntry" | "labels" |
 const RULES = "rules(first:100){pageInfo{hasNextPage} nodes{type repositoryRuleset{enforcement} parameters{...on RequiredStatusChecksParameters{requiredStatusChecks{context}}}}}";
 /** One review thread and one check as every page of a full read asks for them. */
 const THREAD_NODE = "id isResolved first:comments(first:1){nodes{author{login} viewerDidAuthor}} comments(last:1){nodes{updatedAt viewerDidAuthor}}";
-const CHECK_NODE = "...on CheckRun{name status conclusion title detailsUrl databaseId startedAt checkSuite{workflowRun{databaseId workflow{databaseId}}}} ...on StatusContext{context state description targetUrl}";
+const CHECK_NODE = `...on CheckRun{name status conclusion title detailsUrl databaseId startedAt ${CHECK_SOURCE}} ...on StatusContext{context state description targetUrl}`;
 const fields = `number title url state updatedAt viewerDidAuthor headRefOid headRefName baseRefName isDraft mergeable mergeStateStatus reviewDecision mergedAt closedAt mergeCommit{oid} isInMergeQueue autoMergeRequest{enabledAt}
 author{login}
 ${QUEUE_FIELDS}
@@ -502,7 +504,7 @@ export class Github {
     // GitLab: one read of the MR, then its head pipeline's retry (Gitlab.retryPipeline), through glab.
     if (forgeOf(pr.repo) === "gitlab") return (await this.gitlabWriter()).retryPipeline(pr, head, failedNames);
     if (!/^[0-9a-f]{7,64}$/i.test(head)) throw new Error("This PR's latest commit isn't read yet. Refresh first.");
-    type Run = { id?: number; started_at?: string | null; name?: string; status?: string; conclusion?: string | null; details_url?: string | null; app?: { slug?: string } | null; check_suite?: { id?: number } | null };
+    type Run = { id?: number; started_at?: string | null; name?: string; status?: string; conclusion?: string | null; details_url?: string | null; app?: { id?: number; slug?: string } | null; check_suite?: { id?: number } | null };
     // Every page: a failed check past the first hundred reruns too.
     const all: Run[] = [];
     for (let page = 1; page <= MAX_PAGES; page++) {
@@ -511,11 +513,20 @@ export class Github {
       if ((read.check_runs?.length ?? 0) < PAGE) break;
     }
     // filter=latest is per check suite; a superseded workflow run's failure never reruns (invariant 497).
-    const failed = latestChecks(all).filter(r => r.status === "completed" && RERUN_CONCLUSIONS.has(r.conclusion ?? ""));
+    const failing = (r: Run) => r.status === "completed" && RERUN_CONCLUSIONS.has(r.conclusion ?? "");
+    const inActions = (r: Run) => r.app?.slug === "github-actions";
+    // REST doesn't say a check run's workflow: asked only when a failed job shares its name with another run's.
+    const shared = all.some(r => failing(r) && inActions(r) && all.some(o => inActions(o) && o.name === r.name && o.check_suite?.id !== r.check_suite?.id));
+    const workflows = new Map<number, number>();
+    if (shared) {
+      const read = await withGithub({ path: "pr-actions" }, () => this.api.rest(pr.repo, `repos/${pr.repo}/actions/runs?head_sha=${head}&per_page=${PAGE}`)) as { workflow_runs?: { check_suite_id?: number; workflow_id?: number }[] };
+      for (const w of read.workflow_runs ?? []) if (w.check_suite_id && w.workflow_id) workflows.set(w.check_suite_id, w.workflow_id);
+    }
+    const failed = latestChecks(all.map(r => ({ ...r, checkSuite: { app: { databaseId: r.app?.id }, workflowRun: { workflow: { databaseId: workflows.get(r.check_suite?.id ?? 0) } } } }))).filter(failing);
     const runs = new Map<string, string[]>(); const suites = new Map<number, string[]>();
     for (const r of failed) {
       const name = r.name ?? "check";
-      const run = r.app?.slug === "github-actions" ? /\/actions\/runs\/(\d+)/.exec(r.details_url ?? "")?.[1] : undefined;
+      const run = inActions(r) ? /\/actions\/runs\/(\d+)/.exec(r.details_url ?? "")?.[1] : undefined;
       if (run) runs.set(run, [...runs.get(run) ?? [], name]);
       else if (r.check_suite?.id) suites.set(r.check_suite.id, [...suites.get(r.check_suite.id) ?? [], name]);
     }
