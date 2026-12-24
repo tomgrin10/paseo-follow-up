@@ -76,6 +76,24 @@ export type Redaction = { enable_redaction: boolean; rules: RedactionRule[] };
 export const REDACTION_OFF: Redaction = { enable_redaction: false, rules: [] };
 
 
+export type TelegramCode = { state: "open" | "used-up" | "gone"; left: number | null };
+/** What became of a token pasted into Settings' box, in plain words and never the text. `retry`: Telegram couldn't be reached. */
+export const telegramPasteSchema = lazySchema(() => z.object({ ok: z.boolean(), retry: z.boolean(), problem: z.string().nullable(), fix: z.string().nullable() }));
+export type TelegramPaste = { ok: boolean; retry: boolean; problem: string | null; fix: string | null };
+/** What the channel tells Settings and agents. Never the token. */
+export type TelegramStatus = {
+  connected: boolean;
+  bot: string | null;
+  paired: { name: string; at: number }[];
+  pairing: { code: string; link: string; expiresAt: number; say: string } | null;
+  code: TelegramCode | null;
+  dropped: number;
+  transport: TransportStatus;
+  redaction: Redaction;
+  reactions: boolean;
+  questions: boolean;
+  privacy: string;
+};
 export const telegramStatusSchema = lazySchema(() => z.object({
   connected: z.boolean(),
   /** The bot's @username while connected. */
@@ -85,6 +103,8 @@ export const telegramStatusSchema = lazySchema(() => z.object({
   pairing: z.object({ code: z.string(), link: z.string(), expiresAt: z.number(),
     /** What to tell the developer, word for word: the link to tap, and the code to send if it doesn't open. */
     say: z.string() }).nullable(),
+  /** What became of the newest code (`gone`: its time ran out or a restart forgot it), and the tries left after a wrong one. */
+  code: z.object({ state: z.enum(["open", "used-up", "gone"]), left: z.number().nullable() }).nullable(),
   /** Messages from anyone not paired that didn't pair (wrong or expired codes, anything else). */
   dropped: z.number(),
   transport: z.object({ state: z.enum(["off", "polling", "backoff", "conflict", "unauthorized"]), failures: z.number(), lastError: z.string().nullable(), lastOkAt: z.number().nullable(), retryInMs: z.number().nullable() }),

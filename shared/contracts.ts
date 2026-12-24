@@ -37,7 +37,7 @@ import { CONTEXT_ANSWER_MAX, CONTEXT_TARGETS, NOTE_STATES, contextRequestSchema,
 import { HISTORY_FILTERS, QUESTION_ACTIONS } from "./your-questions";
 import { ONBOARDING_ACTIONS, stepSchema, checksSchema, onboardingViewSchema } from "./onboarding";
 import { sendToPaseoViewSchema } from "./send-to-paseo";
-import { REDACTION_RULES_MAX, redactionRuleSchema, slackPasteSchema, slackStatusSchema, telegramStatusSchema } from "./channel";
+import { REDACTION_RULES_MAX, redactionRuleSchema, slackPasteSchema, slackStatusSchema, telegramPasteSchema, telegramStatusSchema } from "./channel";
 import { WORKS_WELL_IDS, worksWellViewSchema } from "./works-well";
 import { z } from "zod";
 import { HISTORY_KINDS, pageInput } from "./paged";
@@ -621,8 +621,10 @@ export const sendToPaseoRpc = defineRpc({ name: "follow.send-to-paseo", input: l
 /** Install: Paseo installs the plugin from npm; turn-on: an installed plugin that is turned off in Paseo. */
 /** The Telegram channel (docs/channels.md#settings-and-tools): connect a bot from an attached secret, pair, disconnect. */
 export const telegramStatusRpc = defineRpc({ name: "follow.telegram-status", input: lazySchema(() => z.object({})), output: telegramStatusSchema });
-/** connect (`secret_file`: the file Attach Secrets wrote), pair (a one-time code), unpair (`who`, or everyone), disconnect, redaction (`enable_redaction`, `rules`), reactions, questions (`enable_questions`). */
+/** connect (`secret_file`: the file Attach Secrets wrote), pair (a one-time code), unpair (`who`: a name, a user id or a pairing's `at`; or everyone), disconnect, redaction (`enable_redaction`, `rules`), reactions, questions (`enable_questions`). */
 export const telegramActRpc = defineRpc({ name: "follow.telegram-act", input: lazySchema(() => z.strictObject({ action: z.enum(["connect", "pair", "unpair", "disconnect", "redaction", "reactions", "questions"]), secret_file: z.string().trim().min(1).max(4096).optional(), who: z.string().trim().min(1).max(80).optional(), enable_redaction: z.boolean().optional(), enable_reactions: z.boolean().optional(), enable_questions: z.boolean().optional(), rules: z.array(redactionRuleSchema).max(REDACTION_RULES_MAX).optional() })), output: telegramStatusSchema });
+/** A bot token from Settings' masked box, straight to the worker (docs/channels.md#the-token): checked with Telegram, never answered back. */
+export const telegramTokenRpc = defineRpc({ name: "follow.telegram-token", input: lazySchema(() => z.strictObject({ text: z.string().max(4000) })), output: lazySchema(() => z.object({ paste: telegramPasteSchema, status: telegramStatusSchema })) });
 /**
  * An agent's message to the developer on Telegram (telegram_send, docs/channels.md#outbound): HTML, once per `key`,
  * with up to 10 images (a path in the sender's folder or a card picture's hash, each with an optional caption),
