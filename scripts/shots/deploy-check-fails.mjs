@@ -9,9 +9,9 @@ import { join } from "node:path";
 let kit;
 const rpc = (name, input) => ({ rpc: name, input });
 const msg = text => ({ item: { type: "assistant_message", text } });
-const DEPLOY = { gcpProject: "acme-prod", serviceLabel: "rollout-group=app", servicePrefix: "acme-service-app-", roles: ["web", "etl", "mailer"], registry: "us-central1-docker.pkg.dev", imagePath: "acme-prod/acme-docker", images: ["prod-app-web"] };
+const DEPLOY = { gcpProject: "acme-prod", serviceLabel: "app=shop", servicePrefix: "acme-shop-", roles: ["api", "site", "jobs"], registry: "us-central1-docker.pkg.dev", imagePath: "acme-prod/shop-images", images: ["shop-api", "shop-site"] };
 const TITLE = "Nightly ledger export", PROMPT = "Export the ledger every night.", TASK = "Check the first nightly export";
-const ROW = "The deploy check isn't working", WHY = "no Cloud Run service for etl, mailer";
+const ROW = "The deploy check isn't working", WHY = "no Cloud Run service for site, jobs";
 
 export default {
   names: ["deploy-check-fails"],
@@ -25,10 +25,10 @@ export default {
   run: ctx => shots(ctx),
 };
 
-/** A fake Cloud Run where only the web role runs. */
+/** A fake Cloud Run where only the api role runs. */
 async function production({ bin }) {
   await fs.writeFile(join(bin, "gcloud"), "#!/bin/sh\necho fake-token\n"); await fs.chmod(join(bin, "gcloud"), 0o700);
-  const server = createServer((_req, res) => { res.setHeader("content-type", "application/json"); res.end(JSON.stringify({ items: [{ metadata: { name: "acme-service-app-web-x", labels: {} } }] })); });
+  const server = createServer((_req, res) => { res.setHeader("content-type", "application/json"); res.end(JSON.stringify({ items: [{ metadata: { name: "acme-shop-api-x", labels: {} } }] })); });
   await new Promise(done => server.listen(0, "127.0.0.1", done)); server.unref();
   return { FOLLOW_UP_CLOUD_RUN_API: `http://127.0.0.1:${server.address().port}` };
 }
@@ -58,6 +58,12 @@ async function shots({ shoot: shootAny, call, seeded, home }) {
     const button = see(root.getByRole("button", { name: "Open Settings", exact: true }));
     await see(root.getByText(ROW, { exact: true })).waitFor({ timeout: 60_000 }); await page.waitForTimeout(500);
     await mark(page, `${view}-${theme}`, [see(root.getByText(ROW, { exact: true })), see(root.getByText(new RegExp(WHY))), button]);
+    if (view !== "sidebar") return;
+    // The same row in Home's own list, narrow beside the sidebar view: the title whole, the button under the text.
+    const last = l => l.filter({ visible: true }).last(), title = last(page.getByText(ROW, { exact: true })), under = last(page.getByRole("button", { name: "Open Settings", exact: true }));
+    await mark(page, `narrow-home-${theme}`, [title, last(page.getByText(new RegExp(WHY))), under]);
+    const [t, b] = [await title.boundingBox(), await under.boundingBox()];
+    if (!t || !b || t.x < 330 || b.y < t.y + t.height || await title.evaluate(e => e.scrollWidth > e.clientWidth)) failures.push("deploy-check-fails: the narrow Home cuts the title or keeps the button beside it");
   });
   await shoot("deploy-check-fails-settings-1440-light", DESKTOP, "light", async page => {
     await openHome(page); await page.setViewportSize(DESKTOP);

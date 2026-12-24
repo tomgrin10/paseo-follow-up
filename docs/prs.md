@@ -1239,14 +1239,15 @@ or 403 drops it and retries once, and every read is aborted after 8 s. Tasks wit
 
 **A check that can't work says so** (invariant 438.2, `a-deploy-check-that-cant-work-says-so`, `shared/deploy-wait.ts`).
 Every configured role needs a service: one without any fails the whole check, and part of the roles never counts as
-deployed. The reason ("no Cloud Run service for web") is on each PR's deployment (`failing`, its evidence too), on the
+deployed. The reason ("no Cloud Run service for site") is on each PR's deployment (`failing`, its evidence too), on the
 repository's line in Settings and `pr_workflow`'s `deployFailing`, and in place of "After #1 deploys" on a task that
 waits for it. `update_obligation` and `set_task_trigger` add a `note` when the task they save waits for a deploy whose
 check fails, or has a deploy trigger where no check is set up (a known answer at once, a first read for up to 3 s after
 the save). `server/deploy-health.ts` keeps since when each check has failed (`deploy-check.json`, so a plugin reload
 doesn't start the count again; a good read, a changed configuration or 2 hours without a read does): after 3 hours all of
 them are one Home row, "The deploy check isn't working", whose Open Settings opens the repositories. Its x (`dismiss_item`
-for agents) hides it until the check works again and breaks again. Only Cloud Run is read: a role that runs elsewhere
+for agents) hides it until the check works again or its configuration changes, also over a gap with no reads. A PR already
+seen deployed stays deployed when a later read fails, so its tasks stay due. Only Cloud Run is read: a role that runs elsewhere
 reads as missing.
 
 **Is the merge in production** (invariant 438, `the-deploy-check-reads-no-diff`): one REST compare per (merge, serving

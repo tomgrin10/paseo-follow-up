@@ -118,8 +118,9 @@ export function taskSchedule(o: Obligation, w: Workspace, now = Date.now()): { r
   const unchecked = t.event === "deploy" ? prs.find(p => p?.snapshot?.state === "MERGED" && p.snapshot.deployment?.notSetUp) : undefined;
   if (unchecked) return { ready: false, dueAt: null, label: `Deploy check not set up for ${unchecked.repo}` };
   const closed = prs.find(p => p && !realPrError(p.error) && p.snapshot?.complete && p.snapshot.state === "CLOSED");
-  // The check itself can't be read: say so, not "After deploy", which looks like a slow deploy.
-  const failing = t.event === "deploy" && !closed ? prs.find(p => p?.snapshot?.state === "MERGED" && p.snapshot.deployment?.failing)?.snapshot?.deployment?.failing : undefined;
+  // The check itself can't be read: say so, not "After deploy", which looks like a slow deploy. A PR already seen
+  // deployed stays deployed when a later read fails, so it gives no reason.
+  const failing = t.event === "deploy" && !closed ? prs.find(p => p?.snapshot?.state === "MERGED" && p.snapshot.deployment?.failing && !deployed(p, now))?.snapshot?.deployment?.failing : undefined;
   if (failing) return { ready: false, dueAt: null, label: deployFailingLabel(failing) };
   // closed-prs-are-settled: a PR closed unmerged never merges or deploys, so the task comes due now (as taskDue says
   // for a task without a trigger) instead of reading "After merge" for good. The agent decides what it means.

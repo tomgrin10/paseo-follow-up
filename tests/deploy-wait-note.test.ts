@@ -5,8 +5,8 @@ import { chmod, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { deployNoCheckNote, deployNotWorkingNote, WAKES_DRY_RUN_NOTE } from "../shared/agent-text.mjs";
 import { compact } from "../server/mcp.mjs";
-import { ACME_DEPLOY } from "./fixtures";
 import { fakeServer, hangingHost, type Registered } from "./support/hanging-host";
+import { SHOP_DEPLOY, shopService } from "./support/shop-deploy";
 import { seed } from "./support/seed";
 import { FIXTURE } from "./support/sample-input";
 
@@ -15,13 +15,11 @@ import { FIXTURE } from "./support/sample-input";
  * that makes a task wait names what is wrong. Its own file: the host is made before anything imports the worker.
  * Every name is invented.
  */
-const service = (role: string) => ({ metadata: { name: `acme-service-app-${role}-hash`, labels: { "cloud.googleapis.com/location": "us-central1" } } });
-
 test("an agent that sets a task to wait for a deploy hears at once that the check doesn't work, and dry-run wakes say what they are about", { timeout: 120_000 }, async t => {
   const host = await hangingHost(); t.after(() => host.close());
-  // gcloud and Cloud Run are this test's own: only the backend role runs.
+  // gcloud and Cloud Run are this test's own: only the api role runs.
   await writeFile(join(host.root, "bin", "gcloud"), "#!/bin/sh\necho invented-token\n"); await chmod(join(host.root, "bin", "gcloud"), 0o755);
-  const run = createServer((_q, r) => { r.setHeader("content-type", "application/json"); r.end(JSON.stringify({ items: [service("backend")] })); });
+  const run = createServer((_q, r) => { r.setHeader("content-type", "application/json"); r.end(JSON.stringify({ items: [shopService("api")] })); });
   await new Promise<void>(r => run.listen(0, "127.0.0.1", r)); t.after(() => { run.closeAllConnections(); run.close(); });
   process.env.FOLLOW_UP_CLOUD_RUN_API = `http://127.0.0.1:${(run.address() as { port: number }).port}`;
   t.after(() => { delete process.env.FOLLOW_UP_CLOUD_RUN_API; });
@@ -37,8 +35,8 @@ test("an agent that sets a task to wait for a deploy hears at once that the chec
 
   assert.match((await update({ title: "Read the invented report", afterPrs: after, trigger: { event: "deploy", delayDays: 0 } })).note!, new RegExp(deployNoCheckNote([FIXTURE.repo]).slice(0, 30)), "a deploy trigger with no deploy check never fires");
   // Saved first; its reply then reads Paseo for the repositories' paths, and this host never answers.
-  await call("follow.set-pr-workflow", { repo: FIXTURE.repo, deploy: { ...ACME_DEPLOY, roles: ["backend", "etl"] } }).catch(e => assert.match(String(e), /can't connect to Paseo/));
-  const words = deployNotWorkingNote([{ repo: FIXTURE.repo, reason: "no Cloud Run service for etl" }]);
+  await call("follow.set-pr-workflow", { repo: FIXTURE.repo, deploy: { ...SHOP_DEPLOY, roles: ["api", "site"] } }).catch(e => assert.match(String(e), /can't connect to Paseo/));
+  const words = deployNotWorkingNote([{ repo: FIXTURE.repo, reason: "no Cloud Run service for site" }]);
   assert.ok((await update({ afterPrs: after })).note!.includes(words), "the default stage waits for the deploy");
   const byMerge = await update({ title: "Tell the invented team it merged", afterPrs: after, dependencyStage: "merged" });
   assert.ok(!byMerge.note?.includes("deploy check"), "a merge needs no deploy check");

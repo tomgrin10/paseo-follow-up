@@ -25,6 +25,8 @@ import { StillNeededRow } from "./still-needed";
 import { ArchiveReviewCard } from "./archive-review";
 import { ItemReplyForm, ItemReplyLink, type ItemReplyOf } from "./item-reply";
 
+/** Under this, a row's title, line and button don't fit beside each other. */
+const NARROW_ROW = 600;
 /**
  * Other plugins' Home-level rows (shared/alerts.ts, invariant 262): what a plugin needs the developer for with no
  * workspace Follow-up tracks. They head Needs you, critical first, shaped like Home's rows: the glyph (red for
@@ -32,9 +34,9 @@ import { ItemReplyForm, ItemReplyLink, type ItemReplyOf } from "./item-reply";
  * action, the age, and the two-click Remove of every Needs-you item (follow.dismiss `alert`). A failed button says why
  * on the row until the plugin sends the item again or clears it. Words are the plugin's; Follow-up adds none.
  */
-export function AlertRows({ theme, compact, stacked = compact, alerts, titleOf, onDismissed, openAgent, openShipping }: {
+export function AlertRows({ theme, compact, stacked: stackedList = compact, alerts, titleOf, onDismissed, openAgent, openShipping }: {
   theme: Theme; compact: boolean;
-  /** Title, line and button on their own lines (phones, and the narrow sidebar view). */
+  /** Title, line and button on their own lines (phones, the narrow sidebar view, and any list under NARROW_ROW). */
   stacked?: boolean;
   alerts: readonly Alert[];
   /** A workspace's title, for an item about a workspace Follow-up doesn't track ("In acme-web"). */
@@ -57,12 +59,15 @@ export function AlertRows({ theme, compact, stacked = compact, alerts, titleOf, 
   const items = useMemo(() => [...alerts], [alerts]);
   // The invite's Remove armed: its Set up steps aside, so the Keep/Remove pair never slides over the green button.
   const [inviteArmed, setInviteArmed] = useState(false);
+  // Home's list narrows beside the sidebar view and the Assistant: one line there cuts the title to a word.
+  const [width, setWidth] = useState(0);
+  const stacked = stackedList || (width > 0 && width < NARROW_ROW);
   if (!items.length) return null;
   return <PagedRows items={items} theme={theme} compact={compact} noun={tr("app.alertRows.items")} row={a => {
     const id = alertId(a);
     // Old tasks (shared/still-needed.ts, one-row-for-old-tasks): one row, opened to Keep or Drop each task.
-    if (isStillNeeded(a)) return <StillNeededRow key={id} theme={theme} compact={compact} stacked={stacked} alert={a} index={items.indexOf(a)} onAnswered={() => onDismissed(true)} />;
-    if (a.review) return <ArchiveReviewCard key={id} theme={theme} compact={compact} stacked={stacked} view={a.review} openAgent={openAgent}
+    if (isStillNeeded(a)) return <StillNeededRow key={id} theme={theme} compact={compact} stacked={stackedList} alert={a} index={items.indexOf(a)} onAnswered={() => onDismissed(true)} />;
+    if (a.review) return <ArchiveReviewCard key={id} theme={theme} compact={compact} stacked={stackedList} view={a.review} openAgent={openAgent}
       reply={a.canReply ? { target: { alert: id }, title: a.title, repliedAt: a.repliedAt } : null} onChanged={() => onDismissed(true)} />;
     const words = alertRowWords(a, a.workspaceId ? titleOf?.(a.workspaceId) ?? null : null);
     const critical = a.severity === "critical";
@@ -104,7 +109,8 @@ export function AlertRows({ theme, compact, stacked = compact, alerts, titleOf, 
     const replyLink = reply && <ItemReplyLink reply={reply} theme={theme} compact={compact} />;
     const failed = words.failed ? <Text numberOfLines={2} style={{ color: c.statusDanger, fontSize: compact ? 13 : 12, lineHeight: compact ? 18 : 16 }}>{words.failed}</Text> : null;
     return <RevealScope key={id} accessibilityLabel={tr("app.alertRows.needsYou", { alert: words.label })}
-      style={{ paddingLeft: compact ? 14 : stacked ? 12 : 16, paddingRight: stacked && !compact ? 12 : 16, paddingVertical: compact ? 12 : stacked ? 8 : 5,
+      onLayout={e => { const w = Math.round(e.nativeEvent.layout.width); if (w > 0) setWidth(w); }}
+      style={{ paddingLeft: compact ? 14 : stackedList ? 12 : 16, paddingRight: stackedList && !compact ? 12 : 16, paddingVertical: compact ? 12 : stacked ? 8 : 5,
         borderLeftWidth: 2, borderLeftColor: withAlpha(tone, 0.9), ...(compact ? { borderBottomWidth: 1, borderBottomColor: withAlpha(c.border, 0.6) } : {}) }}>
      <View style={{ flexDirection: "row", alignItems: stacked ? "flex-start" : "center", gap: 10, minHeight: compact ? 32 : 36 }}>
       {glyph}

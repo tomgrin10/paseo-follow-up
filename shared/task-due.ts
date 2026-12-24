@@ -103,7 +103,7 @@ export function taskDue(o: ListObligation, w: Pick<ListWorkspace, "prs" | "quest
   const states = prs.map(p => deployState(p!, now));
   if (states.some(s => s === "not-deployed" || s === "unconfirmed")) {
     // The check itself can't be read: "After #1 deploys" would look like a slow deploy for good.
-    const failing = prs.find(p => p!.snapshot!.deployment?.failing)?.snapshot!.deployment!.failing;
+    const failing = prs.find((p, i) => p!.snapshot!.deployment?.failing && (states[i] === "not-deployed" || states[i] === "unconfirmed"))?.snapshot!.deployment!.failing;
     return failing ? { ...waiting, label: deployFailingLabel(failing) } : waiting;
   }
   // No deploy target for a repository: its merge is the last fact Follow-up can see.

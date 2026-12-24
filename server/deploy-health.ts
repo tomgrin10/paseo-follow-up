@@ -23,7 +23,7 @@ const brokenSchema = z.object({
   /** A hash of the configuration that failed: a changed one is judged afresh. */
   config: z.string(),
   reason: z.string().max(400), since: z.string(), seen: z.string(),
-  /** The developer's x, until the check works again. */
+  /** The developer's x, until the check works again or its configuration changes. */
   removedAt: z.string().nullable().default(null),
 });
 const fileSchema = z.object({ version: z.literal(1), repos: z.record(z.string(), brokenSchema) });
@@ -42,10 +42,12 @@ export class DeployHealth {
   async read(repo: string, reason: string | null): Promise<void> {
     const config = this.d.configFor(repo); const now = this.now(); const had = (await this.d.store.read()).repos[repo];
     if (!reason || !config) { if (had) await this.save(f => { delete f.repos[repo]; }); return; }
-    const kept = had && had.config === print(config) && now - Date.parse(had.seen) < UNSEEN_MS ? had : null;
+    const same = had && had.config === print(config) ? had : null;
+    // A gap with no reads (a laptop asleep) starts the count again; the developer's x stays.
+    const kept = same && now - Date.parse(same.seen) < UNSEEN_MS ? same : null;
     if (kept && kept.reason === reason && now - Date.parse(kept.seen) < TOUCH_MS) return;
     const at = new Date(now).toISOString();
-    await this.save(f => { f.repos[repo] = { config: print(config), reason, since: kept?.since ?? at, seen: at, removedAt: kept?.removedAt ?? null }; });
+    await this.save(f => { f.repos[repo] = { config: print(config), reason, since: kept?.since ?? at, seen: at, removedAt: same?.removedAt ?? null }; });
   }
   /** What Home was last told: the row comes due by the clock, between two writes, so a before and after would miss it. */
   private told = "";
