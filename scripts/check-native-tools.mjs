@@ -10,7 +10,8 @@
 //
 // --stdio forces the per-agent bridge (the pre-1.4.0-beta.2 behaviour) for comparison.
 import assert from "node:assert/strict";
-import { spawn, execFile } from "node:child_process";
+import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { promisify } from "node:util";
 import { mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -25,13 +26,18 @@ import { linkRuntimeDeps } from "./plugin-deps.mjs";
 await harness();
 
 const exec = promisify(execFile);
-try { await exec("paseo", ["--version"], { timeout: 30_000 }); } catch {
+let version = "";
+try { version = (await exec("paseo", ["--version"], { timeout: 30_000 })).stdout; } catch {
   const message = "native tools check: the paseo CLI isn't on PATH (npm i -g $(node scripts/pins.mjs --npm @getpaseo/cli)).";
   if (process.env.CI) { console.error(`${message} Required in CI.`); process.exit(1); }
   console.warn(`${message} Skipping.`); process.exit(0);
 }
 const arg = (name, fallback) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : fallback; };
 const N = Number(arg("agents", "10")); const STDIO = process.argv.includes("--stdio");
+// Paseo 0.17.5 (getpaseo/paseo#10106) gives an open session a reloaded plugin's tools again at its next MCP request.
+const [major, minor, patch] = /(\d+)\.(\d+)\.(\d+)/.exec(version)?.slice(1).map(Number) ?? [];
+assert.ok(Number.isInteger(patch), `paseo --version names a version: ${version}`);
+const REATTACHES = (major - 0 || minor - 17 || patch - 5) >= 0;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const root = await mkdtemp(join(tmpdir(), "follow-native-"));
 const home = join(root, "home"); const fixture = join(root, "fixture"); const plugin = join(root, "plugin");
@@ -50,6 +56,33 @@ async function mcp(server, session, body) {
   const json = text.trim().startsWith("{") ? JSON.parse(text) : JSON.parse(text.split("\n").filter(l => l.startsWith("data:")).map(l => l.slice(5)).pop());
   if (json.error) throw new Error(`${body.method}: ${json.error.message}`);
   return json.result;
+}
+/** An agent's MCP session on the daemon, from its launch config. */
+async function openMcp(config) {
+  const server = Object.values(config.mcpServers ?? {}).find(s => s?.type === "http"); const session = {};
+  await mcp(server, session, { id: 1, method: "initialize", params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "follow-native-check", version: "1" } } });
+  await mcp(server, session, { method: "notifications/initialized" });
+  return body => mcp(server, session, body);
+}
+const statusCall = id => ({ id, method: "tools/call", params: { name: "follow_workspace_status", arguments: {} } });
+
+// Workspace instructions that changed since a session's system prompt lead its next tool result, once (docs/hooks.md).
+const headerSource = /CHANGED_INSTRUCTIONS_HEADER = (".*");/.exec(await readFile("server/session-prompt.ts", "utf8"))?.[1];
+assert.ok(headerSource, "server/session-prompt.ts names the changed-instructions header");
+const changedHeader = JSON.parse(headerSource);
+/** A tool result where no instructions changed: JSON alone. */
+function unchanged(text, where) {
+  assert.ok(!text.includes(changedHeader), `${where}: the changed-instructions header, though nothing changed`);
+  return JSON.parse(text);
+}
+/** A tool result after the instructions changed: the header, exactly the text now recorded as given, then the JSON. */
+async function changed(text, agentId, where) {
+  assert.ok(text.startsWith(`${changedHeader}\n\n`), `${where}: the new instructions lead the result; got: ${text.slice(0, 200)}`);
+  const end = text.lastIndexOf("\n\n"); // the JSON is one line
+  const given = text.slice(changedHeader.length + 2, end);
+  const { hash } = JSON.parse(await readFile(join(home, "plugin-data/follow-up/hook-state", `prompt-${agentId}.json`), "utf8"));
+  assert.equal(createHash("sha256").update(given).digest("hex").slice(0, 16), hash, `${where}: only the recorded instructions come between the header and the JSON`);
+  return JSON.parse(text.slice(end + 2));
 }
 
 try {
@@ -84,45 +117,57 @@ try {
   const server = Object.values(configs[0].mcpServers ?? {}).find(s => s?.type === "http");
   if (server) {
     await client.invokePluginRpc("follow-up", "follow.activate", { workspaceId: created[0].workspaceId });
-    const session = {};
-    await mcp(server, session, { id: 1, method: "initialize", params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "follow-native-check", version: "1" } } });
-    await mcp(server, session, { method: "notifications/initialized" });
-    const tools = (await mcp(server, session, { id: 2, method: "tools/list" })).tools.map(t => t.name);
+    const call = await openMcp(configs[0]);
+    const tools = (await call({ id: 2, method: "tools/list" })).tools.map(t => t.name);
     result.followTools = tools.filter(n => n.startsWith("follow_")).length;
     if (!STDIO) {
       assert.ok(tools.includes("follow_workspace_status") && tools.includes("follow_register_pr"), `follow_ tools listed: ${tools.join(", ")}`);
-      const reply = await mcp(server, session, { id: 3, method: "tools/call", params: { name: "follow_workspace_status", arguments: {} } });
-      const status = JSON.parse(reply.content[0].text);
+      // The session opened untracked. Where its system prompt carries the workspace's instructions (Paseo 0.17+), it had
+      // none until activate, so the first result brings them, once. An older host's session has no such prompt to change.
+      const prompted = !!configs[0].env?.FOLLOW_UP_SYSTEM_PROMPT?.split(",").includes("workspace");
+      const reply = (await call(statusCall(3))).content[0].text;
+      const status = prompted ? await changed(reply, created[0].agentId, "first call after activate") : unchanged(reply, "first call, no system prompt");
+      unchanged((await call(statusCall(4))).content[0].text, "second call after activate");
       assert.equal(status.id, created[0].workspaceId, "the daemon's caller identity resolves the agent's own workspace");
       result.call = { tool: "follow_workspace_status", workspaceId: status.id, detail: status.detail };
 
-      // A plugin reload (every update) drops request.tools from open sessions; Paseo 0.15.2 re-attaches them only when a
-      // session reopens, which it does before that agent's next prompt.
+      // A plugin reload (every update) drops request.tools from open sessions. Before Paseo 0.17.5 they come back only when
+      // the session reopens, which it does before that agent's next prompt.
       const data = join(home, "plugin-data/follow-up");
       const instanceBefore = JSON.parse(await readFile(join(data, "tools-instance.json"), "utf8")).instance;
       await cli("plugin", "reload", "follow-up");
       let instanceAfter = instanceBefore;
       for (let i = 0; i < 80 && instanceAfter === instanceBefore; i++) { await sleep(250); instanceAfter = JSON.parse(await readFile(join(data, "tools-instance.json"), "utf8").catch(() => "{}")).instance ?? instanceBefore; }
       assert.notEqual(instanceAfter, instanceBefore, "the reloaded worker records a new instance");
-      // Mid-turn: the old registration is gone, and the hook can tell (its marker names the previous worker)...
-      const stale = await mcp(server, session, { id: 4, method: "tools/call", params: { name: "follow_workspace_status", arguments: {} } }).then(r => r?.isError ? r.content?.[0]?.text ?? "error" : null, error => error.message);
-      assert.match(stale ?? "", /not found|unavailable/i, "the detached tool fails until the session reopens");
-      assert.equal(JSON.parse(await readFile(join(data, "hook-state", `native-${created[0].agentId}.json`), "utf8")).instance, instanceBefore, "the hook sees the tools as detached");
+      const attachedBy = async () => JSON.parse(await readFile(join(data, "hook-state", `native-${created[0].agentId}.json`), "utf8")).instance;
+      if (REATTACHES) {
+        // Mid-turn: the first call brings the new worker's tools, and its marker says so to the hook.
+        const midTurn = unchanged((await call(statusCall(5))).content[0].text, "mid-turn after the reload");
+        assert.equal(midTurn.id, created[0].workspaceId, "the re-attached tool answers mid-turn");
+        assert.equal(await attachedBy(), instanceAfter, "the hook sees the tools as attached by the new worker");
+      } else {
+        // Mid-turn: the old registration is gone, and the hook can tell (its marker names the previous worker)...
+        const stale = await call(statusCall(5)).then(r => r?.isError ? r.content?.[0]?.text ?? "error" : null, error => error.message);
+        assert.match(stale ?? "", /not found|unavailable/i, "the detached tool fails until the session reopens");
+        assert.equal(await attachedBy(), instanceBefore, "the hook sees the tools as detached");
+      }
       // ...and the bridge the hook points to works meanwhile, with the agent's own launch environment.
       for (let i = 0; i < 80; i++) { try { await readFile(join(data, "mcp.mjs")); if (JSON.parse(await readFile(join(data, "hooks-enabled.json"), "utf8")).expiresAt > Date.now()) break; } catch {} await sleep(250); }
-      const bridged = JSON.parse((await exec(process.execPath, [join(data, "mcp.mjs"), "call", "workspace_status", "{}", "--compact"], { env: { ...env, ...configs[0].env, PASEO_DAEMON_URL: url, PASEO_HOME: home }, timeout: 60_000 })).stdout);
+      const bridged = unchanged((await exec(process.execPath, [join(data, "mcp.mjs"), "call", "workspace_status", "{}", "--compact"], { env: { ...env, ...configs[0].env, PASEO_DAEMON_URL: url, PASEO_HOME: home }, timeout: 60_000 })).stdout, "the bridge");
       assert.equal(bridged.id, created[0].workspaceId, "the bridge serves the same tool mid-turn");
-      // The next prompt reopens the session under the new worker, and the native tools answer again.
+      // The next prompt reopens the session under the new worker, and the native tools answer again. Where the tools came
+      // back already, the reopened session is the one whose system prompt has the instructions activate brought.
       await client.sendAgentMessage(created[0].agentId, "Synthetic follow-up prompt");
       let reopened = null;
-      for (let i = 0; i < 80 && !reopened; i++) { await sleep(250); const marker = JSON.parse(await readFile(join(data, "hook-state", `native-${created[0].agentId}.json`), "utf8")); if (marker.instance === instanceAfter) reopened = JSON.parse(await readFile(join(home, `fixture-agent-config-${created[0].agentId}.json`), "utf8")); }
+      for (let i = 0; i < 80 && !reopened; i++) {
+        await sleep(250); if (await attachedBy() !== instanceAfter) continue;
+        const config = JSON.parse(await readFile(join(home, `fixture-agent-config-${created[0].agentId}.json`), "utf8"));
+        if (!REATTACHES || config.systemPrompt !== configs[0].systemPrompt) reopened = config;
+      }
       assert.ok(reopened, "the session reopened under the reloaded worker");
-      const server2 = Object.values(reopened.mcpServers ?? {}).find(s => s?.type === "http"); const session2 = {};
-      await mcp(server2, session2, { id: 1, method: "initialize", params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "follow-native-check", version: "1" } } });
-      await mcp(server2, session2, { method: "notifications/initialized" });
-      const again = JSON.parse((await mcp(server2, session2, { id: 2, method: "tools/call", params: { name: "follow_workspace_status", arguments: {} } })).content[0].text);
+      const again = unchanged((await (await openMcp(reopened))(statusCall(2))).content[0].text, "the reopened session");
       assert.equal(again.id, created[0].workspaceId, "follow_workspace_status works again after the reload");
-      result.reload = { midTurnNative: "fails (detached)", midTurnBridge: "ok", afterNextPrompt: "ok" };
+      result.reload = { midTurnNative: REATTACHES ? "ok (re-attached)" : "fails (detached)", midTurnBridge: "ok", afterNextPrompt: "ok" };
     }
   }
   // Invariant 118 (an-agent-s-first-session-gets-its-tools): Paseo opens a new agent's first session before it lists the
@@ -137,6 +182,10 @@ try {
   assert.ok(first.env?.FOLLOW_UP_CLI, "and the bridge");
   const tracked = (await client.invokePluginRpc("follow-up", "follow.get", { workspaceId: trackedWorkspace.id })).workspace;
   assert.equal(tracked?.mainAgentId, trackedAgent.id, "its workspace is tracked from that first session");
+  if (!STDIO) {
+    const own = unchanged((await (await openMcp(first))(statusCall(2))).content[0].text, "a session tracked from the start");
+    assert.equal(own.id, trackedWorkspace.id, "its first call answers for its own workspace");
+  }
   result.firstSession = { tools: first.env.FOLLOW_UP_TOOLS, tracked: true };
   const pid = Number((await readFile(join(home, "plugin-data/follow-up/worker.lock"), "utf8").catch(() => "")).split(":")[0]);
   if (pid > 0) result.workerRssMb = Math.round(Number(/VmRSS:\s+(\d+)/.exec(await readFile(`/proc/${pid}/status`, "utf8"))[1]) / 1024);
