@@ -459,6 +459,59 @@ test("a retry with other images is a new send", async () => {
   await act(async () => { r.unmount(); });
 });
 
+test("an image alone is a reply: it sends in a plain line, keeps through a failure and leaves an empty field", async () => {
+  let fail = true, landed!: () => void;
+  sentWith(() => { if (fail) throw new Error("Lost the connection"); return { agentId: "a", agentTitle: null, at: t0 }; });
+  const r = await rowOf(held({ key: "hold:image-alone" }));
+  const send = () => pressable(r, /^Send reply$/)[0]!;
+  await press(r, /^Reply about /);
+  assert.equal(send().props.disabled, true, "nothing to send yet");
+  // Still being read: nothing goes, with words or without.
+  await act(async () => { void imagesOf(r).add([{ name: "one.png", mimeType: "image/png", bytes: 70, read: () => new Promise(res => { landed = () => res(PNG); }) }]); });
+  await type(r, "Like this"); assert.equal(send().props.disabled, true, "an image still being read is never left behind");
+  await type(r, ""); await act(async () => { landed(); });
+  await until(() => imagesOf(r).images.length === 1 && !send().props.disabled, "the image");
+  await press(r, /^Send reply$/);
+  assert.match(said(r), /Lost the connection/);
+  assert.equal(imagesOf(r).images.length, 1, "a failed send keeps the image");
+  assert.equal(field(r, /^Your reply about/)!.props.value, "", "and types nothing for the developer");
+  fail = false; await press(r, /^Send reply$/);
+  const went = sentReplies();
+  assert.deepEqual(went.map(i => [i.words, i.images?.length]), [["The message is the attached image.", 1], ["The message is the attached image.", 1]]);
+  assert.equal(went[0]!.replyId, went[1]!.replyId, "the same reply, once");
+  for (const i of went) replyItemRpc.input.parse(i);
+  assert.equal(field(r, /^Your reply about/), undefined, "sent, so the field closes"); assert.match(said(r), /You replied/);
+  await press(r, /^Reply about /); assert.equal(imagesOf(r).images.length, 0);
+  await act(async () => { r.unmount(); });
+});
+
+test("Deny and reply takes an image alone, after the denial", async () => {
+  const order: string[] = [];
+  answers(name => name === "follow.image-support" ? { ok: true, provider: "Claude", reason: null } : (order.push("reply"), { agentId: "a", agentTitle: null, at: t0 }));
+  const { ItemReplyForm, ItemReplyLink } = await import("../client/item-reply");
+  const reply = { target: { agentId: "a1", permission: "Run it", request: "p-image" }, title: "Run it", deny: async () => { order.push("deny"); } } as never;
+  const r = await draw(createElement("View" as never, {}, createElement(ItemReplyLink, { reply, theme, compact: true }), createElement(ItemReplyForm, { reply, theme, compact: true })));
+  await press(r, /^Deny and reply/); await paste(r); await press(r, /^Deny and send$/);
+  assert.deepEqual(order, ["deny", "reply"]); assert.equal(sentReplies()[0]!.words, "The message is the attached image.");
+  await act(async () => { r.unmount(); });
+});
+
+test("reply_item with images and no words sends the same line; with neither it is refused", async t => {
+  const { AgentActions } = await import("../server/agent-actions");
+  const { fileTempDir, rm } = await import("./support/store-temp-dir");
+  const { writeFile } = await import("node:fs/promises"); const { join } = await import("node:path");
+  const root = fileTempDir("follow-reply-image-"); t.after(() => rm(root, { recursive: true, force: true }));
+  const path = join(root, "acme-chart.png"); await writeFile(path, Buffer.from(PNG, "base64"));
+  const went: { words: string; images?: unknown[] }[] = [];
+  const agent = new AgentActions({ store: { snapshot: async () => ({ version: 1, workspaces: [] }) }, prActions: {}, engine: {}, inbox: { list: async () => ({ enabled: true, rows: [] }), noteAction: async () => undefined },
+    rpc: { validate: async (_m: string, input: unknown) => replyItemRpc.input.parse(input), call: async (_m: string, input: { words: string }) => { went.push(input); return { agentId: "a", agentTitle: null, at: t0 }; } } } as never);
+  const args = { alert: "acme-sync/mail", images: [path] };
+  const { planId } = await agent.run("other", "reply_item" as never, args) as { planId: string };
+  await agent.run("other", "reply_item" as never, { ...args, confirm: true, planId });
+  assert.deepEqual(went.map(i => [i.words, i.images?.length]), [["The message is the attached image.", 1]]);
+  await assert.rejects(agent.run("other", "reply_item" as never, { alert: "acme-sync/mail" }), /reply_item/);
+});
+
 test("a key moved to the field while a Write runs stays there", async () => {
   const { putInField } = await import("../client/field-handoff");
   let land!: () => void;

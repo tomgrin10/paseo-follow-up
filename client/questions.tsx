@@ -14,7 +14,8 @@ import { useRoutedRpc as useRpc } from "./fleet";
 import { Icon, Modal, ScrollView, copyText, useToast } from "@getpaseo/plugin/client/ui";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { activityRpc, answerQuestionRpc } from "../shared/contracts";
-import { AttachImageButton, ImageField, PICKER_ON, useImageAttachments } from "./image-attach";
+import { AttachImageButton, ImageField, PICKER_ON, STILL_READING, useImageAttachments } from "./image-attach";
+import { AnswerImages } from "./answer-images";
 import type { Workspace } from "../shared/model";
 import type { ListQuestion, ListWorkspace } from "../shared/list";
 import { CommandRow } from "./command-row";
@@ -264,7 +265,9 @@ function QuestionBodyBody({ workspace: w, question: q, theme, compact, now = Dat
   // on a lettered pick. One rule for every surface (shared/questions.ts answerDraft).
   // one-question-block: a picked letter's note field opens inside its card at once (optional, one field on screen).
   const noteShown = noteOpen || open && !!choice && !isOther(choice) && !isDoneOnly(q);
-  const draft = answerDraft(q, { choice, words, noteOpen: noteShown });
+  const draft = answerDraft(q, { choice, words, noteOpen: noteShown, images: open ? img.images.length : 0 });
+  // Put in chat and Copy carry words only, so an image alone (or the line that names it) is nothing to them.
+  const plain = answerDraft(q, { choice, words, noteOpen: noteShown });
   const caret = useCaret();
   const other = draft.own;
   const answer = draft.answer;
@@ -311,8 +314,8 @@ function QuestionBodyBody({ workspace: w, question: q, theme, compact, now = Dat
     () => toast.show(`${lead ?? "Copied."} It counts as your ${q.id} answer once you send it to the agent.`, { variant: "success" }),
     () => toast.error("Couldn't copy here"));
   const putIn = () => {
-    if (!answer || !composer) return;
-    const message = answerTextOf(q, answer, sentWords);
+    if (!plain.answer || !composer) return;
+    const message = answerTextOf(q, plain.answer, plain.words);
     if (!message) return;
     onClose?.();
     void putInChatOrCopy(composer, message, {
@@ -322,12 +325,14 @@ function QuestionBodyBody({ workspace: w, question: q, theme, compact, now = Dat
       copy: () => copyAnswer(message, "Couldn't open the agent's chat, so your answer was copied instead."),
     });
   };
-  const copyOut = () => { const text = answer ? answerTextOf(q, answer, sentWords) : null; if (text) copyAnswer(text); };
+  const copyOut = () => { const text = plain.answer ? answerTextOf(q, plain.answer, plain.words) : null; if (text) copyAnswer(text); };
   const quick = (action: "send", pick?: { choice: string }) => {
     const chosen = pick?.choice ?? answer;
     if (!chosen) return;
     // A Done card's Done goes alone, its Retry too: what a closed Reply still holds is not on the card.
     const alone = !!pick || isDoneOnly(q) && !isOther(chosen);
+    // Every way here, Retry too: an image still being read would be left out and then cleared with the rest.
+    if (!alone && (img.blocked || img.reading)) { toast.error(img.blocked ?? STILL_READING); return; }
     const said = alone ? undefined : sentWords, images = alone ? undefined : img.uploads();
     const input = { workspaceId: w.id, questionId: q.id, choice: chosen, words: said, action, asked: q.question, askedText: q.text ?? "", ...(images ? { images } : {}) };
     // answering-is-optimistic: from this line the question reads as answered on every surface (the stores overlay the
@@ -377,8 +382,8 @@ function QuestionBodyBody({ workspace: w, question: q, theme, compact, now = Dat
   // The footer's Send calls the latest quick through a ref, so it never sends a stale choice or words.
   // On an action card the form's Send is Done (one-done-button), wherever it is pressed from.
   const quickRef = useRef(quick); quickRef.current = doneOnly ? () => done() : quick;
-  const sendable = open && (doneOnly || !!answer && !img.blocked);
-  useEffect(() => { onSendReady?.(sendable ? { send: () => quickRef.current("send"), busy: run.isPending } : null); }, [sendable, run.isPending]);
+  const canSend = open && (doneOnly || !!answer && !img.blocked && !img.reading);
+  useEffect(() => { onSendReady?.(canSend ? { send: () => quickRef.current("send"), busy: run.isPending } : null); }, [canSend, run.isPending]);
   useEffect(() => () => onSendReady?.(null), []);
   // What the agent does meanwhile, only when it isn't the usual "keeps working on the rest" (one-question-block).
   const state = open && !inline ? blockState(q) : null;
@@ -393,12 +398,12 @@ function QuestionBodyBody({ workspace: w, question: q, theme, compact, now = Dat
   const known = useAskPrs(w, q.links).changes;
   const shown = useMemo(() => questionText(q.question, q.links ?? [], titled && repeatsTitle(q.question, q.title), known), [q.question, q.links, q.title, titled, known]);
   // A disabled Send says why when hovered (desktop) or pressed (one-question-block): no hint line under the buttons.
-  const sendWhy = !open || doneOnly ? null : img.blocked ? img.blocked : !answer ? other ? "Write your answer first, then Send." : "Pick an option first, then Send." : null;
+  const sendWhy = !open || doneOnly ? null : img.blocked ? img.blocked : img.reading ? STILL_READING : !answer ? other ? "Write your answer first, then Send." : "Pick an option first, then Send." : null;
   const delivery = deliveryLine(w, q, now);
   const heading = answerHeading(q);
   const deliveryColor = delivery?.tone === "success" ? c.statusSuccess : delivery?.tone === "warning" ? c.statusWarning : c.foregroundMuted;
   // Cmd+Enter (and Enter outside the answer field) does what Send does, only when Send is enabled.
-  const submittable = !run.isPending && sendable;
+  const submittable = !run.isPending && canSend;
   // In the pill popover the answer field and actions stay pinned below a scrolling body.
   const pinned = dense && !!bodyMaxHeight;
   // The one text field (what-you-typed-is-what-gets-sent): inside Something else's card, inside the picked letter's card
@@ -507,6 +512,7 @@ function QuestionBodyBody({ workspace: w, question: q, theme, compact, now = Dat
           trail={heading.agentWords ? <TextRole role="content"><Text style={t.label}>{heading.label}</Text></TextRole> : undefined}>{heading.agentWords ? heading.lead : heading.text}</RichText>
       </View>
       {!!q.answer?.words && <RichText selectable style={[t.meta, { color: c.foreground, paddingLeft: 19 }]}>{q.answer.words}</RichText>}
+      <AnswerImages images={q.answer?.images} of={{ workspaceId: w.id }} colors={c} style={{ paddingLeft: 19 }} />
       {delivery && <View style={{ flexDirection: "row", gap: 6, paddingLeft: 19 }}>
         {delivery.tone === "spinner" ? <View style={{ paddingTop: 2 }}><Spinner color={c.foregroundMuted} size={11} /></View> : <View style={{ paddingTop: 2 }}><Icon name={delivery.icon} size={11} color={deliveryColor} /></View>}
         <Text style={[t.meta, { flex: 1, color: deliveryColor }]}>{delivery.text}</Text>
@@ -515,7 +521,7 @@ function QuestionBodyBody({ workspace: w, question: q, theme, compact, now = Dat
     {unsent && <View nativeID={notSentId(w.id, q.id)} accessibilityRole="alert" style={{ flexDirection: "row", gap: 6 }}>
       <View style={{ paddingTop: 2 }}><Icon name="CircleAlert" size={12} color={c.statusDanger} /></View>
       <Text style={[t.meta, { flex: 1, color: c.statusDanger }]}>Not sent · {unsent.error}</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel={`Retry sending your ${q.id} answer`} hitSlop={6} disabled={!answer} onPress={() => quick("send")}>
+      <Pressable accessibilityRole="button" accessibilityLabel={`Retry sending your ${q.id} answer`} hitSlop={6} disabled={!answer || !doneOnly && (!!img.blocked || img.reading)} onPress={() => quick("send")}>
         <Text style={[t.meta, { color: c.foreground, fontWeight: "600", textDecorationLine: "underline" }]}>Retry</Text>
       </Pressable>
     </View>}
@@ -536,8 +542,8 @@ function QuestionBodyBody({ workspace: w, question: q, theme, compact, now = Dat
       {dense && onDetails && <IconButton theme={theme} compact={compact} icon="Maximize2" label={`Open ${q.id} with its links and full context`} onPress={onDetails} />}
     </View>
     {open && !doneOnly && more2 && <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-      {composer && <Button theme={theme} compact={compact} kind="ghost" icon="MessageSquareText" title="Put in chat" accessibilityLabel={`Put your ${q.id} answer in the agent's chat, to read over and send there`} disabled={!answer || run.isPending} onPress={putIn} />}
-      <Button theme={theme} compact={compact} kind="ghost" icon="Copy" title="Copy" accessibilityLabel={`Copy your ${q.id} answer instead of sending it`} disabled={!answer || run.isPending} onPress={copyOut} />
+      {composer && <Button theme={theme} compact={compact} kind="ghost" icon="MessageSquareText" title="Put in chat" accessibilityLabel={`Put your ${q.id} answer in the agent's chat, to read over and send there`} disabled={!plain.answer || run.isPending} onPress={putIn} />}
+      <Button theme={theme} compact={compact} kind="ghost" icon="Copy" title="Copy" accessibilityLabel={`Copy your ${q.id} answer instead of sending it`} disabled={!plain.answer || run.isPending} onPress={copyOut} />
     </View>}
   </View>;
   // In the pill popover the question scrolls and the answer field and actions stay put, so Send is never cut off.

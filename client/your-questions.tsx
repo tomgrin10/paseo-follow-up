@@ -25,7 +25,7 @@ import { RichText } from "./rich-text";
 import { Spinner } from "./motion";
 import { PRIMARY_FORM } from "./dock";
 import { DictationField, useCaret, type FieldPad } from "./dictation";
-import { AttachImageButton, ImageField, PICKER_ON, useImageAttachments } from "./image-attach";
+import { AttachImageButton, ImageField, PICKER_ON, sendable, sentImages, wordsToSend, useImageAttachments } from "./image-attach";
 import { HintBubble, HintIcon, useHint } from "./hint";
 import type { ImageTarget, ImageUpload } from "../shared/images";
 import { useContextStore } from "./more-context";
@@ -229,16 +229,16 @@ export function ReplyForm({ r, theme, compact, onSent, onCancel }: { r: ContextR
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const send = () => {
-    if (!words.trim() || busy || img.blocked) return;
-    setBusy(true); setError(null);
-    acts.act(r.id, "reply", { text: words.trim(), images: img.uploads() }).then(() => { img.clear(); setWords(""); onSent(); }, e => setError(errorText(e))).finally(() => setBusy(false));
+    if (!sendable(words, img) || busy) return;
+    setBusy(true); setError(null); const clearSent = sentImages(img);
+    acts.act(r.id, "reply", { text: wordsToSend(words, img, "message"), images: img.uploads() }).then(() => { clearSent(); setWords(""); onSent(); }, e => setError(errorText(e))).finally(() => setBusy(false));
   };
-  return <SubmitScope message compact={compact} enabled={!!words.trim() && !busy && !img.blocked} onSubmit={send}><View {...PRIMARY_FORM} style={{ gap: 8 }}>
+  return <SubmitScope message compact={compact} enabled={sendable(words, img) && !busy} onSubmit={send}><View {...PRIMARY_FORM} style={{ gap: 8 }}>
     <AgentField theme={theme} compact={compact} label={tr("needsYou.yourQuestions.yourReply")} placeholder={tr("needsYou.yourQuestions.askAFollowUp")} value={words} onChange={setWords} disabled={busy} autoFocus lines={2} img={img} />
     {!!error && <Text accessibilityRole="alert" style={[text(c, compact).meta, { color: c.statusDanger }]}>{error}</Text>}
     <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 8 }}>
       <Button theme={theme} compact={compact} kind="ghost" title={tr("needsYou.yourQuestions.cancel")} onPress={onCancel} />
-      <Button theme={theme} compact={compact} grow={compact} kind="primary" icon="Send" title={tr("needsYou.yourQuestions.sendReply")} shortcut loading={busy} disabled={!words.trim() || busy || !!img.blocked} onPress={send} />
+      <Button theme={theme} compact={compact} grow={compact} kind="primary" icon="Send" title={tr("needsYou.yourQuestions.sendReply")} shortcut loading={busy} disabled={!sendable(words, img) || busy} onPress={send} />
     </View>
   </View></SubmitScope>;
 }
@@ -321,21 +321,21 @@ function AskField({ workspaceId, theme, compact, folded = false }: { workspaceId
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const send = () => {
-    if (!words.trim() || busy || img.blocked) return;
-    setBusy(true); setError(null);
+    if (!sendable(words, img) || busy) return;
+    setBusy(true); setError(null); const clearSent = sentImages(img);
     // The words and images stay unless the question is recorded.
-    acts.ask({ workspaceId, ask: words.trim(), via: "field", images: img.uploads() }).then(() => { setWords(""); img.clear(); }, e => setError(errorText(e))).finally(() => setBusy(false));
+    acts.ask({ workspaceId, ask: wordsToSend(words, img, "question"), via: "field", images: img.uploads() }).then(() => { setWords(""); clearSent(); }, e => setError(errorText(e))).finally(() => setBusy(false));
   };
-  const sendButton = (words.trim() || busy) ? <IconButton theme={theme} compact={compact} icon="Send" label={tr("needsYou.yourQuestions.askTheMainAgent")} spinning={busy} disabled={!words.trim() || busy || !!img.blocked} color={c.foreground} onPress={send} /> : null;
+  const sendButton = (words.trim() || img.images.length || busy) ? <IconButton theme={theme} compact={compact} icon="Send" label={tr("needsYou.yourQuestions.askTheMainAgent")} spinning={busy} disabled={!sendable(words, img) || busy} color={c.foreground} onPress={send} /> : null;
   // Folded: one quiet row, so the pane shows one text field (the dock's) until you choose to ask.
-  if (!open && !words) return <View style={{ paddingHorizontal: compact ? 14 : 12, paddingBottom: 12 }}>
+  if (!open && !words && !img.images.length) return <View style={{ paddingHorizontal: compact ? 14 : 12, paddingBottom: 12 }}>
     <Pressable accessibilityRole="button" accessibilityLabel={tr("needsYou.yourQuestions.askTheMainAgent")} accessibilityHint={tr("needsYou.yourQuestions.opensAFieldForAQuestionTo")} onPress={() => setOpen(true)}
       style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 8, minHeight: 44, paddingHorizontal: 10, borderRadius: 6, backgroundColor: pressed ? c.surface2 : c.surface1 })}>
       <Icon name="MessageSquarePlus" size={16} color={c.foregroundMuted} />
       <Text style={[t.body, { color: c.foregroundMuted, flex: 1 }]}>{tr("needsYou.yourQuestions.askTheMainAgent2")}</Text>
     </Pressable>
   </View>;
-  return <SubmitScope message compact={compact} enabled={!!words.trim() && !busy && !img.blocked} onSubmit={send}><View {...PRIMARY_FORM} style={{ gap: 6, paddingHorizontal: compact ? 14 : 12, paddingBottom: 12 }}>
+  return <SubmitScope message compact={compact} enabled={sendable(words, img) && !busy} onSubmit={send}><View {...PRIMARY_FORM} style={{ gap: 6, paddingHorizontal: compact ? 14 : 12, paddingBottom: 12 }}>
     <AgentField theme={theme} compact={compact} label={tr("needsYou.yourQuestions.askTheMainAgent")} placeholder={tr("needsYou.yourQuestions.askTheMainAgent2")} value={words} onChange={setWords} disabled={busy} autoFocus={folded} img={img} right={sendButton} />
     {!!error && <Text accessibilityRole="alert" style={[t.meta, { color: c.statusDanger }]}>{error}</Text>}
   </View></SubmitScope>;

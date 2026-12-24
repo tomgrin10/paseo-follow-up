@@ -18,6 +18,7 @@
    they weren't kept), and only a confirmed send clears them. A card with several fields and one image set draws its
    thumbnails once. Agent tools behind those actions take `images: [<local path>]`,
    each a readable regular file, an image by its first bytes, under the cap, named with its size in the dry run's plan.
+   An image with no words is enough to send (`an-image-alone-is-enough`).
    2026-11-23, the developer: "also make sure the 'New' panel can receive images pasted, and also the other
    conversations you have implemented like the overseer". Guarded by `tests/every-agent-field-takes-images.test.ts`
    (every client TextInput classified: agent-bound inside ImageField, or why not), `tests/pasted-images.test.ts`,

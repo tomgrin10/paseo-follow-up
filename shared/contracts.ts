@@ -514,6 +514,8 @@ export const settingsUseHostRpc = defineRpc({ name: "follow.settings-use-host", 
  * readAttachmentImage); every other source is refused.
  */
 export const attachmentImageRpc = defineRpc({ name: "follow.attachment-image", input: lazySchema(() => z.strictObject({ src: z.string().min(1).max(4096) })), output: lazySchema(() => z.object({ mimeType: z.enum(IMAGE_TYPES), data: z.string() })) });
+/** A recorded answer's picture (an-image-alone-is-enough), by its ref; `workspaceId` or `agentId` names the host that holds it. */
+export const answerImageRpc = defineRpc({ name: "follow.answer-image", input: lazySchema(() => z.strictObject({ workspaceId: z.string().max(200).nullable().optional(), agentId: z.string().max(200).nullable().optional(), id: z.string().uuid(), mimeType: z.enum(IMAGE_TYPES) })), output: lazySchema(() => z.object({ mimeType: z.enum(IMAGE_TYPES), data: z.string() })) });
 export const imageSupportRpc = defineRpc({ name: "follow.image-support", input: lazySchema(() => z.strictObject({ target: z.union([imageTargetSchema, replyImageTargetSchema]) })), output: imageSupportSchema });
 // Your questions and Catch up's More context (docs/needs-you.md#your-questions): ask an agent, list the questions, act
 // on one, and the asked agent's reply. The ask answers once it is recorded; the send goes through the message queue.
