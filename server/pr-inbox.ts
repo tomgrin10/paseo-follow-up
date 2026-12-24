@@ -10,7 +10,7 @@ import { z } from "zod";
 import { cacheAge } from "../shared/cache-age";
 import { isGithubOff } from "../shared/github-setup";
 import { MAX_IMAGE_BYTES } from "../shared/images";
-import { GITHUB_IMAGE_HOSTS, PrImages, SIGNED_FRESH_MS, SIGNED_HOSTS, fetchPublicImage, imageDataUrl, pairImages } from "./pr-images";
+import { GITHUB_IMAGE_HOSTS, PrImages, SIGNED_FRESH_MS, SIGNED_HOSTS, IMAGE_LIMIT_MS, fetchPublicImage, imageDataUrl, pairImages } from "./pr-images";
 import { mergedKey, samePrKey, changeNoun, forgeOf, gitlabUpload, gitlabUploadOfUrl, isGithubRepo, NOT_ARCHIVED, parsePrKey, prKeyOf, refOf, prRef } from "../shared/forge";
 import type { Pr } from "../shared/model";
 import { checkSections, filtersChanged } from "../shared/pr-sections";
@@ -20,8 +20,9 @@ import {
   needsYourReview, patchLines,
 } from "../shared/pr-inbox";
 import { AGENTS_ASK, type ReviewComments } from "../shared/pr-workflow";
-import { blockedByDesign, coveredBelow, hasLabel, inQueue, labelQueue, NO_QUEUE, queueCheckOf, queueEventsOf, queueStuck, resolveQueue, splitQueueCheck, type RepoQueue } from "../shared/merge-queue";
+import { blockedByDesign, coveredBelow, hasLabel, inQueue, labelQueue, NO_QUEUE, queueCheckOf, queueEventsOf, queueStuck, resolveQueue, splitQueueCheck, statusOnly, type RepoQueue } from "../shared/merge-queue";
 import type { QueueNext } from "./queue-next";
+import { withQueueRead, type QueuedPr, type QueueReads } from "./queue-reads";
 import { inboxQueueState, mergesStack } from "../shared/pr-inbox";
 import type { Actor } from "../shared/actor";
 import { WriteBehind } from "./write-behind";
@@ -162,8 +163,11 @@ export function factsOf(pr: Node, queue: RepoQueue | null = null): Pick<PrDetail
   }));
   const rollup = pr.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts;
   // The newest run of each check only (invariant 497); the total drops the superseded runs too.
-  const nodes = latestChecks<Node>(splitQueueCheck<Node>(rollup?.nodes ?? [], queue).checks);
-  const dropped = (rollup?.nodes?.length ?? 0) - nodes.length;
+  const split = splitQueueCheck<Node>(rollup?.nodes ?? [], queue);
+  const nodes = latestChecks<Node>(split.checks);
+  // A queued PR's head has its queue's check, listed or not: past this page it still isn't one of the PR's.
+  const past = labelQueue(queue) && queue.check && !split.queue.length && (Number(rollup?.totalCount) || 0) > (rollup?.nodes?.length ?? 0) && hasLabel((pr.labels?.nodes ?? []).map((l: Node) => String(l?.name ?? "")), queue.label) ? 1 : 0;
+  const dropped = (rollup?.nodes?.length ?? 0) - nodes.length + past;
   const checks: PrCheck[] = nodes.map((c: Node) => {
     // A cancelled run shows with the skipped ones: never failed (invariant 855).
     const verdict = checkVerdict(c);
@@ -329,6 +333,8 @@ export type PrInboxDeps = {
   /** When each PR a tracked workspace knows merged did (invariant merged-stays-merged): merged from the panel, Home or the forge's own page. */
   mergedAt?: () => Promise<ReadonlyMap<string, number>>;
   fetchImage?: typeof fetch;
+  /** One image's limit, its bytes included (IMAGE_LIMIT_MS unless a test says). */
+  imageLimitMs?: number;
   /**
    * Send fix (invariant 397): how many of a tracked PR's workspace's queued repairs are about it (`repairOf`,
    * server/pr-send-fix.ts), read from stored state at every view; and the send itself, the workspace's queued message
@@ -357,6 +363,8 @@ export type PrInboxDeps = {
   labelQueues?: { known(repo: string): RepoQueue | null; want(repo: string): void };
   /** What a label queue says to do about a PR it can't land, once read (invariant 1235). */
   queueNext?: Pick<QueueNext, "of">;
+  /** The narrow read of PRs in a label queue (invariant 1239), shared with the engine. */
+  queueReads?: Pick<QueueReads, "of" | "looked">;
   /** Whether the PR's workspace has its agent on what the queue says (`queueFixing`). */
   queueFixingOf?: (workspace: string, key: string) => boolean | Promise<boolean>;
   /** Whether an agent may add a label queue's label to this PR (`mayLabel`, invariant 1234.3). */
@@ -529,6 +537,7 @@ export class PrInbox {
     if (o.settle) await Promise.race([this.batches, new Promise<void>(r => { const t = setTimeout(r, SETTLE_MAX_MS); t.unref?.(); })]);
     if (!await this.listable()) return { ...await this.view(null), listable: false };
     await this.load();
+    await this.lookAtQueues();
     const c = this.cache;
     const due = !c || o.fresh || c.partial || c.stale || cacheAge(this.now(), c.at) >= OPEN_MS;
     if (!due) return this.view(c);
@@ -536,6 +545,13 @@ export class PrInbox {
     if (o.wait) return this.view(await search);
     search.catch(() => undefined);
     return this.view(c);
+  }
+  /** The open page's queued rows, read by the narrow read (invariant 1239) before the page answers; nothing queued: no read. */
+  private async lookAtQueues(): Promise<void> {
+    const c = this.cache; const reads = this.d.queueReads;
+    if (!c || !reads || !c.prs.some(p => { const q = this.d.labelQueues?.known(p.repo) ?? p.queue; return labelQueue(q) || statusOnly(q); })) return;
+    const rows = await this.queuesOf(c.prs);
+    await reads.looked(rows.map((p): QueuedPr => ({ repo: p.repo, number: p.number, head: p.headSha, base: p.baseRef, labels: p.labels ?? null, queue: p.queue ?? null, state: inboxQueueState(p, this.now()), check: p.state === "OPEN" ? p.queueCheck ?? null : null })));
   }
   /** The badge's read: the cache only (the saved copy after a restart), refreshed every BADGE_MS while the feature is on. */
   async badge(): Promise<PrInboxView> {
@@ -831,7 +847,8 @@ export class PrInbox {
   }
   private async queuesOf(prs: InboxPr[]): Promise<InboxPr[]> {
     const queueFor = this.d.queueFor; if (!queueFor) return prs;
-    const settled = await this.settledQueues(prs, queueFor);
+    const at = this.cache?.at ?? 0;
+    const settled = (await this.settledQueues(prs, queueFor)).map(p => (labelQueue(p.queue) || statusOnly(p.queue)) && p.state === "OPEN" ? withQueueRead(p, { head: p.headSha, base: p.baseRef }, this.d.queueReads?.of(p.repo, p.number, at) ?? null) : p);
     // The PRs in a label queue through one above them. A pane's lone PR takes its stack from the list.
     const others = settled.some(p => labelQueue(p.queue)) ? (this.cache?.prs ?? []).filter(x => !settled.some(p => p.number === x.number && p.repo === x.repo)).map(x => ({ ...x, queue: this.d.labelQueues?.known(x.repo) ?? x.queue })) : [];
     const above = coveredBelow([...settled, ...others].map(p => ({ key: prKey(p), repo: p.repo, number: p.number, open: p.state === "OPEN", head: p.headRef, base: p.baseRef, labels: p.labels, queue: p.queue })));
@@ -1091,7 +1108,8 @@ export class PrInbox {
         continue;
       }
       const stack = inbox.stacks.get(run.key)?.id ?? run.key;
-      if (failedStacks.has(stack)) {
+      // A merge needs the PRs below it. Leaving a queue needs nothing: each PR is tried, and says its own result.
+      if (action !== "dequeue" && failedStacks.has(stack)) {
         const result = "Skipped: a PR below it failed.";
         this.put(run.key, batch, { batch, action, state: "failed", result, at: this.now() });
         results.push({ key: run.key, state: "failed", result });
@@ -1127,8 +1145,10 @@ export class PrInbox {
           results.push({ key: r.key, state: "submitted", result });
           continue;
         }
-        // A label queue's label went on the top PR alone, so that one row's Undo takes the whole stack out again.
-        const undo = stacked && out.state === "submitted" && out.merge === "queued" && r === chain.at(-1) && labelQueue(inbox.rows.get(r.key)?.pr.queue);
+        // A label queue's label went on the top PR alone, so that one row's Undo takes the whole stack out again; on each
+        // PR where every one needs it (invariant 1243), so each has its own.
+        const joined = inbox.rows.get(r.key)?.pr.queue;
+        const undo = stacked && out.state === "submitted" && out.merge === "queued" && labelQueue(joined) && (r === chain.at(-1) || !!joined.every);
         this.put(r.key, batch, { batch, action, state: out.state, result: out.result, at: this.now(), ...(out.state === "submitted" && out.merge === "queued" ? { queued: true } : {}), ...(out.state === "submitted" && out.merge === "requested" ? { requested: true } : {}), ...(undo ? { undo: true } : {}), ...(action === "add_reviewers" && out.state === "submitted" && who.length ? { reviewers: who } : {}) });
         results.push({ key: r.key, state: out.state, result: out.result, ...(action === "add_reviewers" && out.state === "submitted" && who.length ? { reviewers: who } : {}), ...(undo ? { undo: true } : {}) });
         const slot = writeSlot(action);
@@ -1440,10 +1460,16 @@ export class PrInbox {
     let bytes: Uint8Array;
     if (lab) bytes = await this.d.gitlab!.image!(lab.host, lab.api, MAX_IMAGE_BYTES).catch((e: unknown) => { throw new Error(`GitLab didn't give the image: ${(e as Error).message}`); });
     else if (github || this.d.fetchImage) {
-      const response = await (this.d.fetchImage ?? fetch)(u.toString(), { redirect: "error" });
-      if (!response.ok) throw new Error(github && SIGNED_HOSTS.includes(u.hostname) && (response.status === 403 || response.status === 404)
-        ? "GitHub's link to the image expired. Read the PR again." : `${github ? "GitHub" : "The image's host"} answered ${response.status} for the image.`);
-      bytes = new Uint8Array(await response.arrayBuffer());
+      const host = github ? "GitHub" : "The image's host", abort = new AbortController();
+      const timer = setTimeout(() => abort.abort(), this.d.imageLimitMs ?? IMAGE_LIMIT_MS);
+      try {
+        const response = await (this.d.fetchImage ?? fetch)(u.toString(), { redirect: "error", signal: abort.signal });
+        if (!response.ok) throw new Error(github && SIGNED_HOSTS.includes(u.hostname) && (response.status === 403 || response.status === 404)
+          ? "GitHub's link to the image expired. Read the PR again." : `${host} answered ${response.status} for the image.`);
+        bytes = new Uint8Array(await response.arrayBuffer());
+      } catch (error) {
+        throw abort.signal.aborted ? new Error(`${host} didn't send the image in time.`) : error;
+      } finally { clearTimeout(timer); }
     } else bytes = await fetchPublicImage(u.toString());
     const dataUrl = imageDataUrl(bytes);
     this.images.keep(url, dataUrl);

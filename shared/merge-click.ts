@@ -51,8 +51,9 @@ export function mergeScope(w: Pick<Workspace, "prs">, prKey: string): MergeScope
   if (labelQueue(q)) {
     const top = numbers.at(-1)!; const under = numbers.slice(0, -1);
     // PRs under it already queued go in by themselves: the button counts what this click adds.
-    const adds = prs.filter(p => p === prs.at(-1) || !inQueue(prQueueState(p))).length;
-    const detail = under.length ? english(under.length > 1 ? "prs.queue.labelDetailMany" : "prs.queue.labelDetail", { top, under: under.length > 1 ? `${under.slice(0, -1).join(", ")} and ${under.at(-1)}` : under[0]! }) : null;
+    const joining = prs.filter(p => p === prs.at(-1) || !inQueue(prQueueState(p))).map(p => refOf(p.repo, p.number));
+    const adds = joining.length;
+    const detail = q.every ? joining.length > 1 ? english("prs.queue.labelDetailEvery", { prs: `${joining.slice(0, -1).join(", ")} and ${joining.at(-1)}` }) : null : under.length ? english(under.length > 1 ? "prs.queue.labelDetailMany" : "prs.queue.labelDetail", { top, under: under.length > 1 ? `${under.slice(0, -1).join(", ")} and ${under.at(-1)}` : under[0]! }) : null;
     return { prs: rows, queue: true, byLabel: true, label: adds > 1 ? queueButton(adds) : english("prs.queue.addPr", { pr: top }),
       a11y: `Add ${adds > 1 ? `${adds} ${noun.many}` : `${noun.one} ${top}`} to the merge queue${detail ? `. ${detail}` : ""}`, detail };
   }

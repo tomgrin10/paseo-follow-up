@@ -9,7 +9,7 @@ import { readSharedJson } from "./server/shared-file";
 import { machineCostOf, ownWindow, usageStats, type MeterWindow, type UsagePeriod, type UsageStats } from "./shared/usage-stats";
 import { FOLDED_CONTEXT_NOTE, foldedLinksNote } from "./shared/one-ask";
 import { picturesAsCards, type AskLink } from "./server/ask-pictures";
-import { needsCheck, NO_QUEUE, requeue, resolveQueue, type RepoQueue } from "./shared/merge-queue";
+import { labelQueue, needsCheck, NO_QUEUE, prQueueState, requeue, resolveQueue, statusOnly, type RepoQueue } from "./shared/merge-queue";
 import { mergeUsageStats, seenParts, type UsageHostInput, type UsageSeen } from "./shared/usage-fleet";
 import { githubUsage, ingestCommands, withGithub } from "./server/github-usage";
 import { jobRuns } from "./server/job-runs";
@@ -177,7 +177,8 @@ import { sinceBlock } from "./shared/brief-since";
 import { zoned } from "./shared/linear-queue";
 import { daemonDirectory, guardPath } from "./server/inbox-directory";
 import { fileSources } from "./server/inbox-classifier";
-import { daemonReopenGap, onBeforeSend, onDaemonReconnect, REOPEN_GAP_MS } from "./server/daemon";
+import { daemonReopenGap, onBeforeSend, onDaemonReconnect, REOPEN_GAP_MS, type OpeningAgent } from "./server/daemon";
+import { MissedOpens } from "./server/missed-opens";
 import { MessageQueue, undeliveredEntry } from "./server/message-queue";
 import { queueView } from "./shared/queue";
 import { copyFile, readFile, rename, stat } from "node:fs/promises";
@@ -190,6 +191,7 @@ import { maintainTasks, type NudgeReceipt } from "./shared/task-due";
 import { PrWorkflowStore } from "./server/pr-workflow";
 import { LabelQueues } from "./server/label-queues";
 import { QueueNext } from "./server/queue-next";
+import { QueueReads } from "./server/queue-reads";
 import { anyNoReview, commandName, handsMergeBack, mayLabel, reviewRules } from "./shared/pr-workflow";
 import { applyChange, configReviewRules, emptyPrWorkflowConfig, mergeMethodFor, noReviewRepos } from "./shared/workflows";
 import { gitProjectRepo } from "./server/daemon";
@@ -500,6 +502,18 @@ export default function contribute(host: PluginServerContext) {
   const queueNext = new QueueNext(githubApi());
   queueNext.onChanged = () => prInboxKept?.queueChanged();
   github.queueNext = queueNext;
+  // What moves while a PR waits in a label queue (invariant 1239): one read for the engine and the page.
+  const queueReads = new QueueReads(githubApi(), {
+    tracked: async () => (await store.snapshot()).workspaces.filter(w => w.enable_tracking && !w.archived).flatMap(w => w.prs).flatMap(p => p.snapshot && (labelQueue(p.snapshot.queue) || statusOnly(p.snapshot.queue)) ? [{ repo: p.repo, number: p.number, head: p.snapshot.head, base: p.snapshot.base, labels: p.snapshot.labels ?? null, queue: p.snapshot.queue, state: prQueueState(p), check: p.snapshot.state === "OPEN" ? p.snapshot.queueCheck ?? null : null }] : []),
+    waited: () => checkWatches.watched(), resting: owner => github.resting(owner), spent: (owner, rate) => github.noteBudget(owner, rate),
+  });
+  queueReads.onMoved = (keys, search) => {
+    github.readNext(keys);
+    if (search) prInboxKept?.queueChanged();
+    // The engine's own read runs right before its pass; the page's asks for one.
+    if (queueReads.looking()) void engine.nudge().catch(() => undefined);
+  };
+  github.queueReads = queueReads;
   workspaceRepos = gateway.workspaceRepos;
   prWorkflow.paths = async () => {
     const paths = new Map<string, string[]>();
@@ -991,7 +1005,7 @@ export default function contribute(host: PluginServerContext) {
     return { id: `message:${agentId}:${messageId}`, kind: "message" as const, key, ref: { agentId }, messageId, text, ...(by ? { by } : {}), ...(from ? { from } : {}), ...(images.length ? { images } : {}), priority: "now" as const, state: "queued" as const };
   };
   const enqueueMessage = (agentId: string, text: string, messageId: string, by?: string, images: ImageRef[] = [], from?: string) => { queue.enqueue(messageItem(agentId, text, messageId, by, images, from)); };
-  onDaemonReconnect(() => queue.reconnected());
+  onDaemonReconnect(() => { queue.reconnected(); missedOpens.now(); });
   // One connection try per probe while Paseo is down, on the queue's (harness-scaled) clock.
   daemonReopenGap(REOPEN_GAP_MS * queue.scale);
   // Turn-end checks for a provider without Follow-up's hook (server/turn-end.ts): the hook's checks, as one queued message.
@@ -1295,6 +1309,26 @@ export default function contribute(host: PluginServerContext) {
     })().catch(error => console.warn(`[follow-up] couldn't re-check open context asks: ${error instanceof Error ? error.message : String(error)}`));
   })().catch(() => { loadError = "Follow-up could not start. Check its saved state and worker lock."; });
   for (const file of [store, contextRequests.persist, reviewerStore.persist, agentSettings.persist, prWorkflow.persist, inbox.store.persist]) file.health = writeHealth;
+  /**
+   * Follows the workspace of an agent that opens, when it is followed by default. `asOpened`, the state at an open that
+   * couldn't be read (a-missed-open-is-followed-later), means this comes later: only what would have been followed then
+   * and still would be, and nothing already followed, archived or handed to another agent meanwhile. It answers false
+   * while Paseo doesn't list the workspace or its agent, and rejects when a read or write fails.
+   */
+  const followOpened = async (opening: OpeningAgent, asOpened?: Awaited<ReturnType<typeof store.snapshot>>): Promise<boolean> => {
+    const id = opening.workspaceId, saved = await store.snapshot();
+    if (asOpened && saved.workspaces.some(w => w.id === id && (w.archived || w.enable_tracking || w.mainAgentId !== opening.id))) return true;
+    for (const state of asOpened ? [asOpened, saved] : [saved]) {
+      const project = await gateway.projectForWorkspace(state, id);
+      if (!project && asOpened) return false;
+      if (!project?.enable_default_tracking || optedOut(state, id)) return true;
+    }
+    const rows = await gateway.discover(saved, id, undefined, asOpened ? undefined : opening);
+    if (asOpened && !rows.length) return false;
+    await store.mutate(state => applyDiscovery(state, rows.filter(row => followsByDefault(state, row)), Date.now()));
+    return true;
+  };
+  const missedOpens = new MissedOpens();
   const requireReady = async () => { if (waiting) throw new Error(waiting); await ready; if (loadError || stopped) throw new Error(loadError ?? "Follow-up is stopping"); };
   // 1.4.0-beta.2: Follow-up's tools per agent: natively through Paseo's MCP when the host serves plugin tools,
   // otherwise the stdio bridge for this launch only. FOLLOW_UP_TOOLS tells the hooks which names the agent has.
@@ -1395,6 +1429,7 @@ export default function contribute(host: PluginServerContext) {
     await ready;
     if (stopped || loadError) return;
     if (engine.paused()) jobRuns().hold("pr-check", "memory", Date.now() + TICK_MS);
+    if (!engine.paused()) await queueReads.tick().catch(() => undefined);
     await jobRuns().track("pr-check", () => engine.tick({ background: true }), () => Date.now() + TICK_MS).catch(() => undefined);
     feeds.workspaces();
     // Due PR-stats syncs ride this loop (no timer of their own) and are never awaited here.
@@ -2725,7 +2760,7 @@ export default function contribute(host: PluginServerContext) {
       known: repo => { const setting = prWorkflow.queueSetting(repo); return setting ? resolveQueue({ setting, graphite: false, found: labelQueues.known(repo) }) : labelQueues.known(repo); },
       want: repo => { const setting = prWorkflow.queueSetting(repo); if (!setting || needsCheck(setting)) labelQueues.want(repo); },
     },
-    queueNext, queueFixingOf: async (workspaceId, key) => { const w = (await store.snapshot()).workspaces.find(x => x.id === workspaceId); return !!w && queueFixing(w, key); },
+    queueNext, queueReads, queueFixingOf: async (workspaceId, key) => { const w = (await store.snapshot()).workspaces.find(x => x.id === workspaceId); return !!w && queueFixing(w, key); },
     // Invariant 1234.3: only in a No review repository, and never a PR handed back.
     agentMayMerge: async key => { const p = (await store.snapshot()).workspaces.filter(w => !w.archived).flatMap(w => w.prs).find(x => samePrKey(x.key, key)); return mayLabel(p ?? { repo: repoOfKey(key) }); },
     queueFor: async (repo, found) => {
@@ -5024,15 +5059,11 @@ export default function contribute(host: PluginServerContext) {
       const saved = await store.snapshot();
       let w = saved.workspaces.find(w => w.enable_tracking && !w.archived && (w.mainAgentId === request.agentId || w.batches.some(b => b.recipientAgentId === request.agentId && !b.settledAt && b.tasks.every(t => t.kind === "inventory") && ["sending", "sent", "uncertain", "blocked"].includes(b.state))));
       if (!w && request.workspaceId && !saved.workspaces.some(w => w.id === request.workspaceId && (w.archived || w.mainAgentId !== request.agentId))) {
-        const project = await gateway.projectForWorkspace(saved, request.workspaceId).catch(() => null);
-        if (project?.enable_default_tracking && !optedOut(saved, request.workspaceId)) {
-          // an-agent-s-first-session-gets-its-tools: Paseo doesn't list this agent until its first session is open, so
-          // discovery counts it from the request. A first session then gets what any later one would.
-          const opening = { id: request.agentId, workspaceId: request.workspaceId, provider: request.provider, cwd: request.cwd, title: request.title, labels: request.labels };
-          const rows = await gateway.discover(saved, request.workspaceId, undefined, opening).catch(() => []);
-          await store.mutate(state => applyDiscovery(state, rows.filter(row => followsByDefault(state, row)), Date.now()));
-          w = (await store.snapshot()).workspaces.find(w => w.enable_tracking && w.mainAgentId === request.agentId);
-        }
+        // an-agent-s-first-session-gets-its-tools: Paseo doesn't list this agent until its first session is open, so
+        // discovery counts it from the request. A first session then gets what any later one would.
+        const opening = { id: request.agentId, workspaceId: request.workspaceId, provider: request.provider, cwd: request.cwd, title: request.title, labels: request.labels };
+        await followOpened(opening).catch(() => missedOpens.add(opening.workspaceId, () => followOpened(opening, saved)));
+        w = (await store.snapshot()).workspaces.find(w => w.enable_tracking && w.mainAgentId === request.agentId);
       }
       const root = !!request.workspaceId && !isRecovery(request.labels) && await isWorkspaceRoot({ id: request.agentId, workspaceId: request.workspaceId, labels: request.labels }, async id => (await paseo.agents.ref(id).refresh())?.agent);
       // F2: needs_you and the Stop-hook nudge reach every root agent while the inbox is on, tracked or not.
@@ -5112,7 +5143,7 @@ export default function contribute(host: PluginServerContext) {
   const stop = () => stopping ??= (async () => {
     process.off("disconnect", hostGone);
     restoreConsole();
-    if (secretTimer) clearInterval(secretTimer);
+    if (secretTimer) clearInterval(secretTimer); missedOpens.stop();
     gateway.directory.onAgentsChanged = () => {};
     gateway.directory.onWorkspacesRead = () => {}; workspaceStates.stop();
     stopped = true; toolsInstance.stop(); wait.close(); updater.stop(); pluginMove.stop(); governor.stop(); if (timer) clearTimeout(timer); if (aboutTimer) clearTimeout(aboutTimer); if (linkedTimer) clearTimeout(linkedTimer); if (titleTimer) clearTimeout(titleTimer); if (reportTimer) clearTimeout(reportTimer); aiJobs.stop(); inboundKept?.stop(); relayKept?.stop(); void telegram.stop(); void slackKept?.stop(); slackInboundKept?.stop(); slackRelayKept?.stop(); slackVoicePool?.close(); voicePoolKept?.close(); sourceSetup?.close(); dispatcher.stop(); ranker = null; if (inboxTimer) clearTimeout(inboxTimer); inbox.stop(); fullConversations.stop(); queue.stop(); rpcTiming.stop(); if (hookTimer) clearInterval(hookTimer); clearInterval(ghCommandsTimer); if (dueTimer) clearInterval(dueTimer); if (prsWarmTimer) clearTimeout(prsWarmTimer); memoryWatch?.stop(); displayOff?.(); usageWatch?.close(); removers.forEach(remove => remove());

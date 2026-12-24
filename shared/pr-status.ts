@@ -2,7 +2,7 @@ import type { ListPr as Pr } from "./list";
 import { deployed } from "./follow-up";
 import { recordedSettled } from "./finished";
 import { refOf, fullRefOf } from "./forge";
-import { inQueue, prQueueState, queueWords } from "./merge-queue";
+import { inQueue, prQueue, prQueueState, queueWords, statusOnly } from "./merge-queue";
 import { waitingOnWords, waitsOnReviewer } from "./pr-ownership";
 
 /**
@@ -83,5 +83,7 @@ export function prRowStatus(pr: Pr): ReturnType<typeof prPresentation> {
   // Its place in the repository's merge queue, or why the queue let it go (invariant 829); else Graphite's own word.
   const queue = prQueueState(pr);
   if (queue) { const w = queueWords(queue); return { label: w.text, tone: w.tone === "danger" ? "warning" : status.tone }; }
+  // A queue Follow-up only shows (invariant 1243.2): on a PR with nothing else to say, what its check says.
+  if (status.label === "Approved" && statusOnly(prQueue(pr.snapshot)) && pr.snapshot?.queueCheck) return { label: pr.snapshot.queueCheck.title, tone: status.tone };
   return mergeQueued(pr) ? { ...status, label: "Queued to merge" } : status;
 }

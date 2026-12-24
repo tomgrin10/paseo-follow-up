@@ -146,6 +146,9 @@ export function detectQueue(repository: Node | null | undefined, before: RepoQue
     shared = (shared ?? [...on]).filter(l => on.has(l));
   }
   const exists = ((shared ?? []) as string[]).filter(l => labels.some(x => x.name === l));
+  // Every PR under another had the label itself: one label on the top may not land them (the setting says which).
+  const under = mine.filter(p => !stacks.has(p));
+  if (under.length && exists.length === 1 && under.every(p => personLabels(p).includes(exists[0]!))) return other;
   if (before?.kind === "label" && before.label && !!before.check && names.includes(before.check) && labels.some(l => l.name === before.label)) {
     const newest = [...stacks.values()].slice(0, SURE_STACKS);
     if (newest.length && newest.filter(on => on.has(before.label!)).length * 2 > newest.length) return { queue: before, likely: [], others: likelyOthers(labels) };

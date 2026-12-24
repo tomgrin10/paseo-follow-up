@@ -98,6 +98,9 @@ not a patch for one instance.
   - `tests/mcp-usage.test.ts` and `tests/mcp.test.ts`: tool schemas, the tool count, and both transports.
   - `tests/native-tools.test.ts` and `tests/hook-native.test.ts`: native attach and the hook's tool names.
 
+`tests/fetch-limit-covers-body.test.ts` keeps a request's time limit on its answer's body: `fetch` resolves once the
+headers are in, so a server file whose `finally` clears the timer before the body is read fails.
+
 ## Integration scripts (isolated daemons)
 
 | Script | npm | What it checks |

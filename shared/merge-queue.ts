@@ -17,7 +17,9 @@ import type { ListSnapshot } from "./list";
  * - A label queue (kind "label"): an app merges a PR a person puts a label on, and says how it goes in one check. Known
  *   from the developer's setting, or from the repository's own landed PRs (server/label-queues.ts) when nothing is left
  *   to guess. In a stack only the top PR has the label; the ones under it are in the queue through it (`above`).
+ *   With `every`, each PR of a stack needs the label itself, so none is in the queue through another.
  * - Main takes pushes from an app only and the rest isn't clear (kind "other"): Merge can't work, so it isn't offered.
+ *   The developer's own setting of that kind names a queue's check alone: Follow-up shows its line and never merges there.
  * - Nothing found: Merge merges as before.
  *
  * 2026-12-15, the developer: "make sure that if I have a graphite merge queue turned on, it uses that, maybe even
@@ -38,8 +40,9 @@ export const mergeQueueSettingSchema = lazySchema(() => z.discriminatedUnion("ki
   z.strictObject({ kind: z.literal("none") }),
   z.strictObject({ kind: z.literal("github") }),
   z.strictObject({ kind: z.literal("graphite"), label: labelSchema }),
-  z.strictObject({ kind: z.literal("label"), label: labelSchema, check: checkSchema.optional(), needsYou: labelSchema.optional(), fast: labelSchema.optional() })
+  z.strictObject({ kind: z.literal("label"), label: labelSchema, check: checkSchema.optional(), needsYou: labelSchema.optional(), fast: labelSchema.optional(), every: z.boolean().optional() })
     .refine(s => !labelClashes([s.label, s.needsYou, s.fast]).length, "One label can't mean two things: label, needsYou and fast each need their own."),
+  z.strictObject({ kind: z.literal("other"), check: checkSchema }),
 ]));
 export type MergeQueueSetting = z.infer<typeof mergeQueueSettingSchema>;
 /** What a repository merges through, as resolved: `from` says how it's known (Settings shows it). */
@@ -52,6 +55,8 @@ export const repoQueueSchema = lazySchema(() => z.object({
   /** A label queue's two other labels, only ever from the developer's setting: the one it puts on a PR it can't land, and the one that jumps the line. */
   needsYou: z.string().optional(),
   fast: z.string().optional(),
+  /** A label queue without stacks, only from the setting: every PR of a stack gets the label, not the top one alone (invariant 1243). */
+  every: z.literal(true).optional(),
   /**
    * setting: the developer's; github: GitHub reports its queue; label: a label found on GitHub (heuristic); history: the
    * repository's own landed PRs; rules: main takes pushes from an app only; none: nothing found.
@@ -100,8 +105,9 @@ export function resolveQueue(o: { setting?: MergeQueueSetting | null; githubQueu
   if (o.setting?.kind === "graphite") return { kind: "graphite", label: o.setting.label, from: "setting" };
   if (o.setting?.kind === "label") {
     const check = o.setting.check ?? (queueDetected(o.found) ? o.found.check : undefined);
-    return { kind: "label", label: o.setting.label, ...(check ? { check } : {}), ...(o.setting.needsYou ? { needsYou: o.setting.needsYou } : {}), ...(o.setting.fast ? { fast: o.setting.fast } : {}), from: "setting" };
+    return { kind: "label", label: o.setting.label, ...(check ? { check } : {}), ...(o.setting.needsYou ? { needsYou: o.setting.needsYou } : {}), ...(o.setting.fast ? { fast: o.setting.fast } : {}), ...(o.setting.every ? { every: true as const } : {}), from: "setting" };
   }
+  if (o.setting?.kind === "other") return { kind: "other", label: null, check: o.setting.check, from: "setting" };
   if (o.setting) return { kind: o.setting.kind, label: null, from: "setting" };
   if (o.githubQueue) return { kind: "github", label: null, from: "github" };
   if (queueDetected(o.found)) return o.found;
@@ -120,8 +126,10 @@ export function requeue(s: { queue?: RepoQueue | null; repoMerge?: { mergeQueue?
   return resolveQueue({ setting, githubQueue, found: found ?? s.queue, labels: label ? [{ name: label, description: "Graphite merge queue" }] : null, graphite: s.prWorkflow === "graphite" });
 }
 
-/** A label queue: its label on a PR merges it and every PR under it. */
+/** A label queue: its label on a PR merges it and every PR under it (with `every`, that PR alone). */
 export const labelQueue = (q: RepoQueue | null | undefined): q is RepoQueue & { label: string } => q?.kind === "label" && !!q.label;
+/** A queue Follow-up only shows (invariant 1243.2): the developer named its check, and joins it another way. */
+export const statusOnly = (q: RepoQueue | null | undefined): boolean => q?.kind === "other" && q.from === "setting";
 /** The queue is joined by a label (Graphite's own queue, or a label queue). */
 export const joinsByLabel = (q: RepoQueue | null | undefined): q is RepoQueue & { label: string } => (q?.kind === "label" || q?.kind === "graphite") && !!q.label;
 /** The labels one click puts on: the queue's, and with `fast` the one that jumps the line. Taking it out takes both off. */
@@ -129,8 +137,8 @@ export const joinLabels = (q: RepoQueue & { label: string }, fast = false): stri
 /** GitHub calls a PR blocked there whatever its state (only the app may push to main), so blocked says nothing about the PR. */
 export const blockedByDesign = (q: RepoQueue | null | undefined): boolean => q?.kind === "label" || q?.kind === "other";
 
-/** The queue's own check on a PR's head: its title as the queue wrote it, and its page. */
-export const queueCheckSchema = lazySchema(() => z.object({ title: z.string().max(200), url: z.string().max(2000).nullable() }));
+/** The queue's own check on a PR's head: its title as the queue wrote it, its page, and whether it has finished. */
+export const queueCheckSchema = lazySchema(() => z.object({ title: z.string().max(200), url: z.string().max(2000).nullable(), done: z.literal(true).optional() }));
 export type QueueCheck = z.infer<typeof queueCheckSchema>;
 const sameName = (a: unknown, b: string) => typeof a === "string" && a.trim().toLowerCase() === b.trim().toLowerCase();
 /**
@@ -146,12 +154,17 @@ export function splitQueueCheck<C extends { name?: unknown; context?: unknown }>
   return { checks: rest, queue: own };
 }
 /** What the queue's check says, from the run a read kept; null when it says nothing. */
-export function queueCheckOf(run: { title?: unknown; detailsUrl?: unknown; description?: unknown; targetUrl?: unknown } | null | undefined): QueueCheck | null {
+export function queueCheckOf(run: { title?: unknown; detailsUrl?: unknown; description?: unknown; targetUrl?: unknown; status?: unknown; state?: unknown } | null | undefined): QueueCheck | null {
   const said = [run?.title, run?.description].find((t): t is string => typeof t === "string" && !!t.trim());
   if (!said) return null;
   const url = run!.detailsUrl ?? run!.targetUrl;
-  return { title: clipText(said.replace(/\s+/g, " ").trim(), 200), url: typeof url === "string" && /^https:\/\//.test(url) && url.length <= 2000 ? url : null };
+  return { title: clipText(said.replace(/\s+/g, " ").trim(), 200), url: typeof url === "string" && /^https:\/\//.test(url) && url.length <= 2000 ? url : null, ...(run!.status === "COMPLETED" || typeof run!.state === "string" && !["PENDING", "EXPECTED"].includes(run!.state) ? { done: true as const } : {}) };
 }
+/**
+ * A queue Follow-up only shows, whose check still runs on this PR (invariant 1243.2): its line moves with nothing else on
+ * the PR, so the narrow read (server/queue-reads.ts) asks for it. It says nothing about the PR being in a queue.
+ */
+export const lineMoves = (q: RepoQueue | null | undefined, check: QueueCheck | null | undefined): boolean => statusOnly(q) && !!q!.check && !!check && !check.done;
 
 /** GitHub's merge queue entry for a PR (`PullRequest.mergeQueueEntry`). */
 export const queueEntrySchema = lazySchema(() => z.object({ position: z.number().int().nonnegative(), state: z.string() }));
@@ -227,7 +240,7 @@ export function queueState(f: QueueFacts, q: RepoQueue | null | undefined, now =
 /**
  * The PRs in a label queue through a PR above them (`QueueFacts.above`): the label goes on the top PR of a stack and
  * covers every open PR under it, so each of those reads as queued. Per covered PR, the number of the nearest labelled
- * one. One pass: a base named by a head branch of the same repository, never past a merged or closed PR.
+ * one. None where every PR needs the label itself. One pass: a base named by a head branch of the same repository, never past a merged or closed PR.
  */
 export function coveredBelow<P extends { repo: string; number: number; open: boolean; head: string; base: string; labels?: readonly string[] | null; queue?: RepoQueue | null }>(prs: readonly P[]): Map<P, number> {
   const at = (repo: string, branch: string) => `${repo.toLowerCase()}:${branch}`;
@@ -235,7 +248,7 @@ export function coveredBelow<P extends { repo: string; number: number; open: boo
   for (const p of prs) if (p.open && p.head) byHead.set(at(p.repo, p.head), p);
   const out = new Map<P, number>();
   for (const top of prs) {
-    if (!top.open || !labelQueue(top.queue) || !hasLabel(top.labels, top.queue.label)) continue;
+    if (!top.open || !labelQueue(top.queue) || top.queue.every || !hasLabel(top.labels, top.queue.label)) continue;
     const seen = new Set<P>([top]);
     for (let p = byHead.get(at(top.repo, top.base)); p && !seen.has(p); p = byHead.get(at(p.repo, p.base))) {
       // Another labelled PR covers the rest itself.
@@ -282,10 +295,17 @@ export function queueWords(s: QueueState, t: Tr = english): { text: string; tone
   return { text: reason ? t("prs.queue.removedBecause", { reason }) : t("prs.queue.removed"), tone: "danger" };
 }
 
+/** A ready PR's words where Follow-up can't merge it: its queue's own line where the developer named the check, else that it merges another way. */
+export function otherWords(q: RepoQueue | null | undefined, check: QueueCheck | null | undefined, t: Tr = english): { text: string; url?: string } {
+  return statusOnly(q) && check ? { text: check.title, ...(check.url ? { url: check.url } : {}) } : { text: t("prs.queue.other") };
+}
+
 /** Merge's words on a queued repository: "Add to merge queue", "Add 3 to merge queue" (the scope is in the label). */
 export function queueButton(count: number, t: Tr = english): string {
   return count > 1 ? t("prs.queue.addCount", { count }) : t("prs.queue.add");
 }
+/** Remove's words: how many PRs leave with it, where each has the label itself. */
+export const removeButton = (count: number, t: Tr = english): string => count > 1 ? t("prs.queue.removeCount", { count }) : t("prs.queue.remove");
 
 /**
  * Whether Settings draws a repository's Merge queue line: only where a queue was found or the developer set one, so a
@@ -296,7 +316,7 @@ export const queueLineShown = (row: { queue: RepoQueue | null; queueSetting: Mer
 
 /** The Settings line for a repository: "Merge queue: Graphite, label merge-queue", with how it's known. */
 export function queueSettingsLine(q: RepoQueue, t: Tr = english): { text: string; from: string } {
-  const text = q.kind === "label" ? t("prs.queue.settings.byLabel", { label: q.label ?? "" }) : q.kind === "other" ? t("prs.queue.settings.other") : q.kind === "graphite" ? t("prs.queue.settings.graphite", { label: q.label ?? GRAPHITE_DEFAULT_LABEL }) : q.kind === "github" ? t("prs.queue.settings.github") : t("prs.queue.settings.none");
+  const text = q.kind === "label" ? t(q.every ? "prs.queue.settings.byLabelEvery" : "prs.queue.settings.byLabel", { label: q.label ?? "" }) : q.kind === "other" ? statusOnly(q) && q.check ? t("prs.queue.settings.byCheck", { check: q.check }) : t("prs.queue.settings.other") : q.kind === "graphite" ? t("prs.queue.settings.graphite", { label: q.label ?? GRAPHITE_DEFAULT_LABEL }) : q.kind === "github" ? t("prs.queue.settings.github") : t("prs.queue.settings.none");
   const from = q.from === "setting" ? t("prs.queue.settings.fromSetting") : q.from === "github" ? t("prs.queue.settings.fromGithub") : q.from === "label" ? t("prs.queue.settings.fromLabel") : q.from === "history" ? t("prs.queue.settings.fromHistory") : q.from === "rules" ? t("prs.queue.settings.fromRules") : t("prs.queue.settings.fromNone");
   return { text, from };
 }

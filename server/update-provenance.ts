@@ -45,16 +45,20 @@ export function judgeStatement(statement: Statement, input: { name: string; vers
 export async function checkProvenance(input: { fetch: Fetch; registry: string; name: string; version: string; repository?: string; timeoutMs?: number }): Promise<Provenance> {
   const { fetch, registry, name, version } = input;
   const fail = (reason: string, retry = false): Provenance => ({ ok: false, version, reason, retry });
-  const get = async (url: string) => {
+  /** The status, and a 200's body: read inside the limit, so an answer that stalls after its headers ends too. */
+  const get = async (url: string): Promise<{ status: number; body: unknown }> => {
     const abort = new AbortController();
     const timer = setTimeout(() => abort.abort(), input.timeoutMs ?? 20_000);
-    try { return await fetch(url, { headers: { accept: "application/json" }, signal: abort.signal }); } finally { clearTimeout(timer); }
+    try {
+      const res = await fetch(url, { headers: { accept: "application/json" }, signal: abort.signal });
+      return { status: res.status, body: res.status === 200 ? await res.json() : null };
+    } finally { clearTimeout(timer); }
   };
   let meta: { dist?: { integrity?: string; tarball?: string; attestations?: { url?: string; provenance?: { predicateType?: string } } } };
   try {
     const res = await get(`${packageUrl(registry, name)}/${encodeURIComponent(version)}`);
     if (res.status !== 200) return fail(`npm answered ${res.status} for ${version}.`, res.status >= 500);
-    meta = await res.json() as typeof meta;
+    meta = res.body as typeof meta;
   } catch { return fail("Couldn't reach npm to check where it came from.", true); }
   const integrity = meta.dist?.integrity, tarball = meta.dist?.tarball, url = meta.dist?.attestations?.url;
   if (!integrity || !tarball) return fail("npm doesn't list its file and checksum.");
@@ -63,7 +67,7 @@ export async function checkProvenance(input: { fetch: Fetch; registry: string; n
   try {
     const res = await get(url);
     if (res.status !== 200) return fail(`npm answered ${res.status} for its provenance.`, res.status >= 500);
-    bundle = await res.json() as typeof bundle;
+    bundle = res.body as typeof bundle;
   } catch { return fail("Couldn't reach npm to check where it came from.", true); }
   const slsa = bundle.attestations?.find(a => SLSA.test(a.predicateType ?? ""));
   const payload = slsa?.bundle?.dsseEnvelope?.payload;

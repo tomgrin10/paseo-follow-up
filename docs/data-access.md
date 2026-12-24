@@ -26,7 +26,7 @@ Images in a PR's words (its description, sent reviews and review threads) are re
 or a workspace's PR sheet shows that PR, and handed to the app as image data, so the app never fetches them and never
 holds a token: GitHub's signed attachment links and its camo image proxy (the addresses GitHub's own page draws, from
 the PR read the pane already makes), a GitLab project's uploads through glab, and an image on another https host only
-when a PR it read names it, only from a public internet address, with no cookies or tokens. Image bytes only, at most
+when a PR it read names it, only from a public internet address, with no cookies or tokens. An image from GitHub has 15 s to arrive. Image bytes only, at most
 5 MB each and 40 a PR, kept in the worker's memory (at most 16 MB in all) and never stored.
 
 GitLab merge requests go through the GitLab CLI, `glab`, signed in on the daemon host (`glab auth login`, or

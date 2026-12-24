@@ -389,5 +389,10 @@ it lists the agent it is creating, so when the workspace is followed by default,
 from the request (`discover(..., opening)`) and tracks the workspace with it as the main agent in that session
 (invariant 118).
 
+Paseo starts its plugins before it answers connections, so an agent can open while the worker can't read Paseo at all.
+`server/missed-opens.ts` remembers that workspace and asks again until Paseo answers, then follows it if it would have
+been followed at its open and still would be (`a-missed-open-is-followed-later`). It doesn't wait for the engine's
+tick, which the governor holds on a busy machine.
+
 `withTools` then attaches the matching tool set natively, or through the per-launch stdio bridge, and sets the
 `FOLLOW_UP_*` env flags that the hook reads. The full list is in [hooks.md](hooks.md#env-flags). `withWait` adds Wait's tools to every interactive Claude session on top ([wait.md](wait.md)).
