@@ -104,7 +104,12 @@ export class Store {
   private state: State | null = null;
   /** What state.json holds now, as length + SHA-1 (not the 1-2 MB text itself), to skip identical writes. */
   private written: string | null = null;
-  private saved: State | null = null;
+  /**
+   * The state state.json holds, only to tell it from another by identity. Weak (the-saved-state-is-not-kept): after a
+   * tick that only refreshed read timestamps the write waits up to volatileMs, and a strong reference kept a second
+   * whole state alive until then. The state in memory is `state`.
+   */
+  private saved: WeakRef<State> | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   /** Pending read timestamps only (store-writes-only-real-changes): written by VOLATILE_WRITE_MS, a real change or close. */
   private volatileTimer: ReturnType<typeof setTimeout> | null = null;
@@ -167,7 +172,7 @@ export class Store {
     const state = await this.parsed();
     // Begun before the lock was taken, landed after: the previous worker may have saved in between.
     if (era !== this.era || this.unowned) return this.load();
-    if (!this.state) { this.state = state; this.saved = state; for (const w of state.workspaces) this.owned.add(w); }
+    if (!this.state) { this.state = state; this.saved = new WeakRef(state); for (const w of state.workspaces) this.owned.add(w); }
     return this.state;
   }
   private async parsed(): Promise<State> {
@@ -369,11 +374,11 @@ export class Store {
   }
   /** Validates (applying schema defaults), writes when changed and returns the saved state, frozen. */
   private async write(state: State): Promise<State> {
-    if (state === this.saved) return state;
+    if (state === this.saved?.deref()) return state;
     const parsed = this.validate(state);
     const text = JSON.stringify(parsed);
     const print = `${text.length}:${createHash("sha1").update(text).digest("base64")}`;
-    if (print === this.written) { this.saved = parsed; return parsed; }
+    if (print === this.written) { this.saved = new WeakRef(parsed); return parsed; }
     await mkdir(this.directory, { recursive: true, mode: 0o700 });
     const temporary = join(this.directory, `state.${randomUUID()}.tmp`);
     try {
@@ -381,7 +386,7 @@ export class Store {
       try { await file.writeFile(text); await file.sync(); }
       finally { await file.close(); }
       await rename(temporary, join(this.directory, "state.json"));
-      this.written = print; this.saved = parsed; this.writes++;
+      this.written = print; this.saved = new WeakRef(parsed); this.writes++;
     } finally { await unlink(temporary).catch(() => undefined); }
     return parsed;
   }
