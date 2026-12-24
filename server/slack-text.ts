@@ -13,6 +13,24 @@ const optionLine = (o: { letter: string; label: string }, recommend?: string | n
 /** A quote block: each line behind `>`. */
 const quote = (t: string) => t.split("\n").map(l => `>${l}`).join("\n");
 
+/**
+ * Put the chat on an Android phone's home screen, as Settings shows it and slack_status gives it to an agent: one text for
+ * both. Only what was tried on a phone (2026-12-24), so Android alone. Without the DM's own link there is no script yet.
+ */
+export function homeScreen(chat: string | null): { steps: string[]; link: { title: string; url: string } | null; script: string | null } {
+  if (!chat) return { steps: ["Send your app one message in Slack first. Then the steps show here, with a line to copy."], link: null, script: null };
+  return {
+    steps: [
+      "On Android, install the HTTP Shortcuts app. Google Play calls it HTTP Request Shortcuts.",
+      "In it, create a new shortcut of the type Scripting Shortcut.",
+      "Paste the line below as its whole script, and save.",
+      "Long-press the shortcut and place it on the home screen.",
+    ],
+    link: { title: "HTTP Shortcuts on Google Play", url: "https://play.google.com/store/apps/details?id=ch.rmy.android.http_shortcuts" },
+    script: `openUrl('${chat}', 'com.Slack');`,
+  };
+}
+
 export const slackText = {
   /** The first answer: whoever sent the one-time code is the one person the app talks to. */
   hello: "Hi, I'm your Paseo Assistant. This is our DM now: I answer only you, and I ignore everyone else.\n\nWrite or record a clip whenever you like. For example: _What needs me today?_",
@@ -34,11 +52,6 @@ export const slackText = {
   clipNeedsFfmpeg: "Couldn't transcribe that clip: AAC clips need ffmpeg on the host. Type it, or ask for ffmpeg to be installed there.",
   clipNeedsScope: "Couldn't fetch that clip: voice needs the app's files:read scope. Add it under OAuth & Permissions in your Slack app, reinstall it, then send the clip again.",
   clipFailed: (why: string) => `Couldn't transcribe that clip: ${esc(why.slice(0, 160))}`,
-  /** A question asked on Slack, answered by the agent it went to (a-request-ends-where-it-started). */
-  relayAnswer: (name: string, answer: string) => `*${esc(name)}* answered:\n\n${esc(answer)}`,
-  relayInChat: (name: string) => `${esc(name)} answered in its own chat, and I couldn't read it from here. Open it in Paseo to see the answer.`,
-  relayFailed: (name: string, why: string) => `${esc(name)} couldn't take your question${why ? ` (${esc(why)})` : ""}. Ask again, or open it in Paseo.`,
-  relayStatus: (name: string) => `Still with ${esc(name)}. Its answer comes here as soon as it replies.`,
   /** A decision an agent opened: its question and lettered options, and how to answer from here. */
   decision: (name: string, q: { title: string; question: string; options: readonly { letter: string; label: string }[]; recommend?: string | null; /** Linked cards it can't send: named, to open in Paseo. */ cards?: readonly string[]; /** The question with its links (an-ask-shows-its-links), and the pages it links without naming them. */ asked?: readonly TextRun[]; links?: readonly { url: string; label: string }[] }) =>
     [`*${esc(name)}* needs a decision: *${esc(q.title)}*`, "", q.asked ? q.asked.map(r => r.url && r.url !== r.text ? link(r.url, r.text) : esc(r.text)).join("") : esc(q.question), ...(q.links?.length ? ["", ...q.links.map(l => link(l.url, l.label))] : []), ...(q.cards?.length ? ["", ...q.cards.map(c => `In Paseo: *${esc(c)}*`)] : []), ...(q.options.length ? ["", ...q.options.map(o => esc(optionLine(o, q.recommend)))] : []), "",
@@ -61,4 +74,5 @@ export const slackText = {
   decisionNoSuchOption: (letters: readonly string[]) => `That isn't one of its options (${letters.join(", ")}). Reply with one of them, or with your own answer.`,
   quote,
   escaped: esc,
+  unescaped: (t: string) => t.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&"),
 } as const;

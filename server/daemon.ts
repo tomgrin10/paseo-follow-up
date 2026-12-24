@@ -315,6 +315,11 @@ export async function compactionJustDelivered(agentId: string, endedAt: number):
   });
   return !!queue && compactionDelivered(queue.items, agentId, endedAt);
 }
+/** The pause Session Guard holds this agent with, or undefined. `anchorResetsAt`: when its usage window resets. */
+export async function sessionGuardHolds(agentId: string): Promise<{ anchorResetsAt?: string } | undefined> {
+  const guard = new SessionGuard(join(paseoHome, "plugin-data/session-guard"));
+  return guard.waiting(await guard.read(), { agentIds: [agentId] });
+}
 export async function sessionGuardOwnsInterruption(agentId: string, interruption: { turnId: string | null; at: string; kind: "canceled" | "failed" }): Promise<boolean> {
   const guard = new SessionGuard(join(paseoHome, "plugin-data/session-guard"));
   return !!guard.ownsInterruption(await guard.read(), agentId, interruption);

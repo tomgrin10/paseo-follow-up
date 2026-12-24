@@ -56,6 +56,18 @@ test("scan reads the CLIs' lists only: no listing turn, no read", async t => {
   assert.equal(card.found[0].kind, "Linear");
 });
 
+test("test: Linear's newer server is read its own way, and an answer that can't be read isn't a pass", async t => {
+  for (const [text, line] of [["page:\n offset: 0\n count: 1\n hasMore: false\nissues:\n -\n  id: uuid-1\n  title: Fix: this\n  identifier: ACME-1\n  statusType: started", "Read 1 issue"], ["Sorry, no.", "Couldn't read it: Linear's reply couldn't be read."]] as const) {
+    const h = await harness(t);
+    const sent: unknown[] = [];
+    Object.assign((h.setup as unknown as { d: { tools: object } }).d.tools, {
+      cached: () => ({ at: 0, host: "agent", matched: [{ server: "acme-issues", recipe: "linear", roles: { list_issues: "ListIssues" }, readTools: 2 }], tools: [{ server: "acme-issues", name: "ListIssues", description: "", props: ["view", "filter", "limit", "select"], required: ["view"] }] }),
+      callTool: async (_s: string, _t: string, args: Record<string, unknown>) => { sent.push(Object.keys(args).sort()); return text; },
+    });
+    assert.equal((await h.setup.test("acme-issues")).line, line);
+    assert.deepEqual(sent, [["filter", "limit", "select", "view"]]);
+  }
+});
 test("test: one read of that server, fitted to its tool, kept as a count; a server needing sign-in isn't read", async t => {
   const h = await harness(t);
   const r = await h.setup.test("acme-issues");

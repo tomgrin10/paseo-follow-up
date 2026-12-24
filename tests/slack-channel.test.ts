@@ -6,6 +6,7 @@ import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { gitFirstName, SlackChannel, type SlackMessage, type SlackPress } from "../server/slack";
 import { slackAppNames, slackCreateLink, slackDmLink, slackManifest, slackSenderIs, BOT_SCOPES } from "../shared/slack";
+import { SlackInbound } from "../server/slack-inbound";
 import { SLACK_LIMITS } from "../shared/slack-setup/index.mjs";
 import { dmEvent, FAKE_APP, FAKE_BOT_USER, FAKE_DEVELOPER, FAKE_TEAM, fakeSlack, pressPayload, type FakeSlack } from "./support/fake-slack";
 import { tempDir } from "./support/store-temp-dir";
@@ -41,6 +42,49 @@ test("slack channel: connect reads both secret files once, keeps 0600 copies, an
   assert.ok(!JSON.stringify(after).includes(fake.appToken) && !JSON.stringify(after).includes(fake.botToken), "no token in status");
   for (const f of ["app-token", "bot-token"]) assert.equal((await stat(join(r.dir, "slack", f))).mode & 0o777, 0o600);
   assert.ok(!(await readFile(join(r.dir, "slack", "line.json"), "utf8")).includes("xox"), "the line file holds no token");
+});
+
+// slack-link-opens-the-chat (invariant 1338): on Android the app's own link only opens Slack, so the link names the DM once it is known.
+test("slack-link-opens-the-chat: the link names the DM once the member wrote, never another member's or app's, and no log has it", async t => {
+  const fake = await fakeSlack(); t.after(() => fake.close());
+  const r = await rig(t, fake), directory = join(r.dir, "slack");
+  const appForm = `slack://app?team=${FAKE_TEAM.id}&id=${FAKE_APP}&tab=messages`, chat = (dm: string) => `slack://channel?team=${FAKE_TEAM.id}&id=${dm}`;
+  let inbound: SlackInbound | null = null, broken = false;
+  const line: SlackChannel = new SlackChannel({ directory, secretsDirectory: r.secrets, base: fake.base, log: l => r.logs.push(l),
+    onMessage: m => inbound!.message(m), onPaired: m => inbound!.greet(m), dm: async () => { if (broken) throw new Error("unreadable"); return await inbound?.dm() ?? null; },
+    socket: { backoff: { min: 20, max: 200 }, helloMs: 2_000 } });
+  const open = () => new SlackInbound({ directory, log: l => r.logs.push(l), app: () => line.appKey(), member: async () => (await line.developer())?.user ?? null,
+    withApi: (fn, member) => line.withApi(fn, member), deliver: async () => undefined, filter: text => text, quietMs: 20, firstMs: 20, retryMs: 20 });
+  const link = async () => (await line.status()).dmLink;
+  t.after(async () => { inbound?.stop(); await line.stop(); });
+  line.start();
+  await line.connect({ app_token_file: r.appFile, bot_token_file: r.botFile, user: FAKE_DEVELOPER });
+  await until(async () => (await line.status()).app !== null, "connected, with the app id");
+  assert.equal(await link(), appForm, "the inbound part isn't built yet");
+  inbound = open();
+  assert.equal(await link(), appForm, "nobody wrote yet");
+  const home = async () => (await line.status()).homeScreen!;
+  assert.deepEqual([(await home()).script, (await home()).steps.length], [null, 1], "no half-filled script: one message first");
+  assert.match((await home()).steps[0]!, /one message/);
+  fake.push("events_api", dmEvent("hello", { channel: "D0ACMEDM01" }));
+  await until(async () => await link() === chat("D0ACMEDM01"), "the link names the DM");
+  assert.equal((await home()).script, `openUrl('${chat("D0ACMEDM01")}', 'com.Slack');`, "the one line, with their own ids");
+  assert.equal((await home()).steps.length, 4);
+  assert.match((await home()).steps[0]!, /^On Android/, "only where it was tried");
+  await until(async () => (await inbound!.pending()).items + (await inbound!.pending()).batches === 0, "the message went on");
+  inbound.stop(); inbound = open();
+  assert.equal(await link(), chat("D0ACMEDM01"), "known again after a restart, with nothing new written");
+  broken = true;
+  assert.equal(await link(), appForm, "an unreadable state never breaks the status");
+  broken = false;
+  await line.setUser("U0OTHER0099");
+  assert.equal(await link(), appForm, "another member: the DM before was not theirs");
+  fake.push("events_api", dmEvent("hi", { user: "U0OTHER0099", channel: "D0ACMEDM02" }));
+  await until(async () => await link() === chat("D0ACMEDM02"), "their own DM");
+  await line.disconnect();
+  assert.equal(await link(), null, "not connected: no link");
+  assert.equal((await line.status()).homeScreen, null);
+  assert.ok(!r.logs.some(l => /D0ACMEDM0/.test(l)), "no log line has the DM's id");
 });
 
 test("slack channel: connect refuses a file outside the secrets folder, a wrong shape, and a token Slack refuses, never echoing it", async t => {
@@ -184,6 +228,8 @@ test("slack manifest: generic, Socket Mode, the minimum scopes and no names", ()
   assert.ok(!("redirect_urls" in m.oauth_config) && !("request_url" in m.settings.event_subscriptions), "no public URL anywhere");
   assert.equal(slackDmLink(null, FAKE_APP), null);
   assert.equal(slackDmLink(FAKE_TEAM.id, "not-an-app"), null);
+  for (const dm of [null, undefined, "", "C0ACMEGEN1", "D0ACMEDM01&x=1"]) assert.equal(slackDmLink(FAKE_TEAM.id, FAKE_APP, dm), `slack://app?team=${FAKE_TEAM.id}&id=${FAKE_APP}&tab=messages`, `not a DM: ${dm}`);
+  assert.equal(slackDmLink(null, FAKE_APP, "D0ACMEDM01"), null, "no workspace, no link");
 });
 
 test("slack api: Slack's answer is a typed result: the body when ok, else the refusal's code, never a raw field read", async () => {

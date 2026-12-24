@@ -128,7 +128,7 @@ test("slack voice: a clip becomes a voice item in its batch; one that can't be r
   let fail: Error | null = null;
   const inbound = new SlackInbound({
     directory: join(dir, "slack"), app: async () => "appkey1", withApi: fn => fn(api), quietMs: 100, firstMs: 10,
-    deliver: async (_t, text) => { delivered.push(text); },
+    deliver: async text => { delivered.push(text); },
     transcribe: async () => { if (fail) throw fail; return { text: "ship the acme fix today", seconds: 7, parts: 1 }; },
   });
   t.after(() => inbound.stop());
@@ -216,7 +216,7 @@ test("slack voice: a clip whose engine never answers fails at its deadline, abor
   let aborted = false;
   const inbound = new SlackInbound({
     directory: join(dir, "slack"), app: async () => "appkey1", withApi: fn => fn(api), quietMs: 50, firstMs: 10, transcribeMs: 150,
-    deliver: async (_t, text) => { delivered.push(text); },
+    deliver: async text => { delivered.push(text); },
     transcribe: (_clip, signal) => new Promise(() => { signal.addEventListener("abort", () => { aborted = true; }); }),
   });
   t.after(() => inbound.stop());
@@ -237,7 +237,7 @@ test("slack voice: a transcribed clip whose save fails is saved again, and its b
   let failNext = false;
   const inbound = new SlackInbound({
     directory: join(dir, "slack"), app: async () => "appkey1", withApi: fn => fn(api), quietMs: 50, firstMs: 10, retryMs: 20,
-    deliver: async (_t, text) => { delivered.push(text); },
+    deliver: async text => { delivered.push(text); },
     write: async (path, text) => { if (failNext && !text.includes('"transcribing"')) { failNext = false; throw new Error("disk full"); } await writeFile(path, text); },
     transcribe: async () => { await ready; return { text: "deploy the acme widget", seconds: 3, parts: 1 }; },
   });
@@ -255,7 +255,7 @@ test("slack voice: a clip saved as transcribing starts again on load, so it neve
   const api = slackApi({ token: fake.botToken, base: fake.base });
   const make = (transcribe: () => Promise<{ text: string; seconds: number; parts: number }>, delivered: string[]) => new SlackInbound({
     directory: join(dir, "slack"), app: async () => "appkey1", withApi: fn => fn(api), quietMs: 50, firstMs: 10,
-    deliver: async (_t, text) => { delivered.push(text); }, transcribe,
+    deliver: async text => { delivered.push(text); }, transcribe,
   });
   const first = make(() => new Promise(() => {}), []);
   await first.message(clipMsg("1700000500.000100"));
@@ -279,7 +279,7 @@ test("slack voice: a late clip notice goes nowhere once the member changed (neve
   failed.catch(() => undefined);
   const inbound = new SlackInbound({
     directory: join(dir, "slack"), app: async () => "appkey1", member: async () => member, withApi: fn => fn(api), quietMs: 50, firstMs: 10,
-    deliver: async (_t, text) => { delivered.push(text); }, transcribe: () => failed as never,
+    deliver: async text => { delivered.push(text); }, transcribe: () => failed as never,
   });
   t.after(() => inbound.stop());
   await inbound.message(clipMsg("1700000600.000100"));
@@ -304,7 +304,7 @@ test("slack voice: an engine request that never answers lets go of the decoder p
   const delivered: string[] = [];
   const inbound = new SlackInbound({
     directory: join(dir, "slack"), app: async () => "appkey1", withApi: fn => fn(api), quietMs: 50, firstMs: 10, transcribeMs: 300,
-    deliver: async (_t, text) => { delivered.push(text); },
+    deliver: async text => { delivered.push(text); },
     transcribe: (clip, signal) => transcribeClip(bytesOf(webmOpus(2)), { pool, engine: abortableEngine(clip.id === "Fstuck" ? stuck : working, signal, 100), ffmpeg: missing, directory: dir, sleep: async () => {} }),
   });
   t.after(() => inbound.stop());
@@ -473,7 +473,7 @@ test("slack voice: a notice whose answer stalls never holds the batch, the next 
   const delivered: string[] = [];
   const inbound = new SlackInbound({
     directory: join(dir, "slack"), app: async () => "appkey1", withApi: fn => fn(api), quietMs: 50, firstMs: 10, retryMs: 10,
-    deliver: async (_t, text) => { delivered.push(text); },
+    deliver: async text => { delivered.push(text); },
     transcribe: async () => { throw new UnreadableVoice("no audio in it"); },
   });
   t.after(() => inbound.stop());

@@ -66,7 +66,7 @@ test("the merged page sends each action and pane read to the PR's owner, read ma
   assert.match(reply.batch, /^b\d+-/);
   assert.equal(fleet.rpcForKey("acme/app#1"), kiln.rpc);
   assert.equal(fleet.rpcForKey("acme/app#2"), harbor.rpc);
-  assert.equal(fleet.hostOfWorkspace("ws-k"), "kiln");
+  assert.equal(fleet.hostForKey("acme/app#1"), "kiln");
   calls.length = 0;
   await fleet.seen({ key: "acme/app#2", updatedAt: 3 });
   assert.deepEqual(calls.sort(), [`harbor:${prSeenRpc.name}:acme/app#2`, `kiln:${prSeenRpc.name}:acme/app#2`]);
@@ -103,4 +103,56 @@ test("the merged page reads under its own query key, never one host's", async ()
   const src = await readFile(join(import.meta.dirname, "..", "client", "prs.tsx"), "utf8");
   const body = src.slice(src.indexOf("function useInboxRead("));
   assert.equal((body.match(/\bPRS_KEY\b/g) ?? []).length, 2, "PRS_KEY only inside prsPageKey(PRS_KEY, fleet)");
+});
+
+// A page mounted while its list is cached reads nothing, and the owners lived in the instance that read: Open workspace
+// opened host B's workspace on host A (nothing happened), and the PR's actions went to the lead instead of its owner.
+const tracked = () => {
+  const calls: string[] = [];
+  const harbor = fakeCopy("harbor", view([pr("acme/app", 1), pr("acme/app", 2)], { boot: "h1" }), calls);
+  const kiln = fakeCopy("kiln", view([pr("acme/app", 1, { workspace: "ws-k" })], { boot: "k1" }), calls);
+  return { calls, harbor, kiln, copies: [harbor, kiln] };
+};
+
+test("a page drawn from another instance's read knows each PR's owner", async () => {
+  const { calls, kiln, copies } = tracked();
+  const cached = await createPrsFleet(copies, () => "harbor")!.read({});
+  assert.deepEqual(cached.prs.map(p => [p.number, p.host]), [[1, "kiln"], [2, "harbor"]], "the owner travels with the row");
+  const next = createPrsFleet(copies, () => "harbor")!;
+  next.adopt(cached);
+  calls.length = 0;
+  await next.batch({ action: "send_fix", keys: ["acme/app#1"] });
+  assert.deepEqual(calls, [`kiln:${prBatchRpc.name}:acme/app#1`]);
+  assert.equal(next.rpcForKey("acme/app#1"), kiln.rpc);
+});
+
+test("a batch from a new instance keeps every host's boot and its page batch id", async () => {
+  const { copies } = tracked();
+  const cached = await createPrsFleet(copies, () => "harbor")!.read({});
+  const next = createPrsFleet(copies, () => "harbor")!;
+  next.adopt(cached);
+  const reply = await next.batch({ action: "send_fix", keys: ["acme/app#1"] });
+  assert.equal(reply.boot, "harbor:h1|kiln:kiln-boot", "no host reads as restarted");
+  const out = { action: "send_fix", state: "submitted" as const, result: "ok", at: 1, batch: "b3-kiln" };
+  const later = createPrsFleet([copies[0]!, fakeCopy("kiln", view([pr("acme/app", 1, { workspace: "ws-k" })], { outcomes: { "acme/app#1": out } }), [])], () => "harbor")!;
+  assert.equal((await later.read({})).outcomes["acme/app#1"]!.batch, reply.batch, "the outcome settles the page's own batch");
+});
+
+test("the kept list carries its owners; a copy kept before they did isn't drawn over several hosts", async () => {
+  const { keptPrs, notePrsRead, resetKeptPrs } = await import("../client/prs-kept");
+  const v = await createPrsFleet(tracked().copies, () => "harbor")!.read({});
+  notePrsRead("harbor|kiln", v);
+  assert.equal(keptPrs("harbor|kiln")!.prs[0]!.host, "kiln");
+  notePrsRead("harbor|kiln", view([pr("acme/app", 1, { workspace: "ws-k" })]));
+  assert.equal(keptPrs("harbor|kiln"), null);
+  notePrsRead(null, view([pr("acme/app", 1, { workspace: "ws-k" })]));
+  assert.ok(keptPrs(null), "one host has no owners to carry");
+  resetKeptPrs();
+});
+
+test("a PR opened by its link carries the host that read it", async () => {
+  const { withHost } = await import("../client/prs-fleet");
+  const detail = { key: "acme/app#7", pr: { repo: "acme/app", number: 7, workspace: "ws-h" } };
+  assert.equal((withHost(detail, "harbor") as { pr: { host?: string } }).pr.host, "harbor");
+  assert.deepEqual(withHost({ ok: true }, "harbor"), { ok: true });
 });

@@ -24,6 +24,7 @@ import type { TaskUpdates } from "./task-updates";
 import type { LandedCloses } from "./landed-closes";
 import type { MessageQueue, Resolution, Target } from "./message-queue";
 import { wordsOrImages, type ImageRef } from "../shared/images";
+import type { ImageStore } from "./image-store";
 import { PASEO_UNREACHABLE, deliveryOf, type NewQueueItem, type QueueItem, type QueueItemInput } from "../shared/queue";
 import { recordSnapshot } from "./deployment-anchor";
 import { askRefusal } from "../shared/reopen";
@@ -250,6 +251,21 @@ export class Engine {
         if (observed.snapshot) recordSnapshot(p, observed.snapshot, this.now());
       }
     });
+  }
+  /**
+   * Reads one workspace's PRs from their host now and returns the workspace with them; throws when one didn't answer.
+   * A reader answers with the last known status, and no error, when it held back or a closed PR's check failed: only a
+   * merge is final, so anything else must have been read just now (a read others made in the last minute counts).
+   */
+  async readPrsNow(w: Workspace): Promise<Workspace> {
+    if (!w.prs.length) return w;
+    const from = this.now() - 60_000;
+    const observations = await this.github.observe(w.prs, { background: true, fresh: new Set(w.prs.map(p => p.key)) });
+    const failed = w.prs.find(p => { const o = observations.get(p.key); return !o || o.error || !o.snapshot || o.snapshot.state !== "MERGED" && !(Date.parse(o.checkedAt ?? o.snapshot.observedAt) >= from); });
+    // GitHub off answers with its own error, for GitHub's PRs only: a GitLab or Forgejo one is read all the same.
+    if (failed) { const why = observations.get(failed.key)?.error; throw new Error(why ? `${failed.key} couldn't be read: ${why}` : `${failed.key} didn't answer`); }
+    await this.store.mutateWorkspace(w.id, current => { for (const p of current.prs) { const o = observations.get(p.key); if (o?.snapshot) { p.error = null; recordSnapshot(p, o.snapshot, this.now()); } } });
+    return findWorkspace(await this.store.snapshot(), w.id);
   }
   private nudged: Set<string> | "all" | null = null;
   private nudgeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -592,6 +608,8 @@ export class Engine {
   laterAnswers?: () => Promise<boolean>;
   /** The developer's IANA zone, for a "later" answer's "tomorrow" (index.server.ts sets it). Unset: the host's. */
   timeZone?: () => string | null | undefined;
+  /** The pictures kept with recorded answers (index.server.ts sets it), so Send again on an outside answer takes them along. */
+  answerPictures?: Pick<ImageStore, "kept" | "restore">;
   /** Records the developer's answer, then queues it unless they chose to copy it or put it in chat. */
   async answer(workspaceId: string, questionId: string, choice: string, words: string | undefined, action: AnswerAction, actor: Actor = DEVELOPER, images: ImageRef[] = [], asked?: string, askedText?: string): Promise<{ workspace: Workspace; question: Question }> {
     // an-image-alone-is-enough: Something else with only an image is answered by the image, said in words.
@@ -650,12 +668,18 @@ export class Engine {
     if (!before.enable_tracking) throw new Error("Follow-up isn't following this workspace. Turn it back on in Follow-up settings, under Workspace exceptions.");
     const fresh = this.gateway.outsideRun ? await this.gateway.outsideRun(before).catch(() => before.outsideRun) : before.outsideRun;
     const run = fresh === undefined ? before.outsideRun ?? null : fresh;
+    // Send again sends the recorded answer, its pictures included.
+    if (action === "resend") {
+      const recorded = before.outsideAnswers?.find(a => a.questionId === questionId)?.answer.images ?? [];
+      images = await this.answerPictures?.kept(recorded) ?? recorded;
+    }
     let item: NewQueueItem | null = null;
     await this.store.mutateWorkspace(workspaceId, w => {
       applyOutsideRun(w, run);
       item = recordOutsideAnswer(w, run, questionId, choice, words, action, actor, this.now(), images);
     });
-    if (item && this.queue) this.queue.enqueue({ ...(item as NewQueueItem), ...(images.length ? { images } : {}) });
+    if (item && action === "resend") await this.answerPictures?.restore(images);
+    if (item && this.queue) this.queue.enqueue(item);
     const workspace = findWorkspace(await this.store.snapshot(), workspaceId);
     // Retry or Try now on a send still on the queue: the queue item keeps its own state and goes now.
     const waiting = !item && action === "resend" ? workspace.outsideAnswers?.find(a => a.questionId === questionId)?.answer.delivery.messageId : null;
