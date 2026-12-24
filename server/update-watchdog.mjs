@@ -19,6 +19,9 @@ export const PROBATION_MS = 10 * 60_000;
 export const LOAD_TIMEOUT_MS = 2 * 60_000;
 /** How often the watchdog looks while on probation: one plugin list and one small file read. */
 export const WATCH_EVERY_MS = 15_000;
+/** How often it looks for an update whose reply was lost, until it shows or LOAD_TIMEOUT_MS passes. */
+const LANDED_EVERY_MS = 3_000;
+const UNKNOWN = "Paseo stopped answering while it was installing.";
 
 /**
  * Whether the update stuck. Rolls back when Paseo reports the plugin failed, when the new version reports an error
@@ -94,6 +97,27 @@ export async function run(job, io = {}) {
   // Removing or installing reloads plugins, which can drop this connection: reconnect once. Any other error is the answer.
   const dropped = e => /clos|connect|socket|ECONN|EPIPE|timed? ?out|not open/i.test(String(e?.message ?? e));
   const retry = async action => { try { return await action(await daemon()); } catch (e) { if (!dropped(e)) throw e; await drop(); return action(await daemon()); } };
+  // a-dropped-reply-is-not-an-answer: a step whose reply was lost may have happened. `done` says so from Paseo's list, and only then is it not run again.
+  const step = async (action, done) => { try { await action(await daemon()); } catch (e) { if (!dropped(e)) throw e; await drop(); if (!done(await ownRow())) await action(await daemon()); } };
+  /** What Paseo runs after an apply whose reply was lost: null once it is `version`, `reason` when it stays another, UNKNOWN when nobody answers. */
+  const landed = async (version, reason) => {
+    const until = now() + (timing.loadTimeoutMs ?? LOAD_TIMEOUT_MS);
+    for (let answered = false; ;) {
+      const asked = now();
+      const row = await ownRow().catch(() => undefined);
+      if (row === undefined) { answered = false; await drop(); }
+      else {
+        // Someone else's install, or the version asked for: the watch takes it from here.
+        if (row && (!fromNpm(row) || row.installation?.currentRevision === version)) return null;
+        // Not listed at all may be the middle of the swap; if it stays so, the watch says it's gone and goes back.
+        answered = !!row; notBefore = asked;
+      }
+      if (now() >= until) return answered ? reason : UNKNOWN;
+      await wait(LANDED_EVERY_MS);
+    }
+  };
+  /** The last look that still showed another version: the new one's time to report in starts there. */
+  let notBefore = null;
   /** preview + apply to `version`; `expect` pins the reviewed artifact. Returns null or the reason it failed. */
   const install = async (version, expect) => {
     const c = await daemon();
@@ -105,7 +129,9 @@ export async function run(job, io = {}) {
     if (preview.outcome !== "update" || !preview.proposal) return `Paseo can't update this install (${preview.outcome}).`;
     const target = preview.proposal.target;
     if (expect && (target.kind !== "npm" || target.integrity !== expect.integrity || target.resolved !== expect.tarball)) return "npm now serves a different file than the one Follow-up checked.";
-    const [result] = await c.applyPluginUpdates([preview.proposal]);
+    let result;
+    try { [result] = await c.applyPluginUpdates([preview.proposal]); }
+    catch (e) { if (!dropped(e)) throw e; await drop(); return landed(version, clip(e?.message ?? e)); }
     if (!result || result.outcome !== "updated") return clip(result?.error) || "Paseo couldn't install it.";
     return null;
   };
@@ -134,14 +160,16 @@ export async function run(job, io = {}) {
   const clear = async () => {
     const row = await ownRow().catch(() => null);
     if (row && !fromNpm(row)) throw new Error(leftAlone(row));
-    if (row) await retry(c => c.removePlugin(job.pluginId));
+    if (row) await removeOwn();
     await restoreSettings();
   };
-  const installSource = source => retry(c => c.installPluginSource({ source }));
+  const removeOwn = () => step(c => c.removePlugin(job.pluginId), row => !row);
+  // Only ever run with nothing under the id, so any row there is this install.
+  const installSource = source => step(c => c.installPluginSource({ source }), row => !!row);
   /** The switch itself. Returns null, or why it failed; `removed` tells the caller the old install is gone. */
   const switchInstall = async state => {
     await saveSettings();
-    await retry(c => c.removePlugin(job.pluginId));
+    await removeOwn();
     state.removed = true;
     await restoreSettings();
     await installSource(`npm:${job.packageName}@${job.to}`);
@@ -194,7 +222,7 @@ export async function run(job, io = {}) {
     if (before && !fromNpm(before)) return await leave(before);
     await log({ event: "installing", pid: process.pid, ...(switching ? { switch: "registry-to-npm" } : {}) });
     // The new worker can report in before apply returns, so probation counts from before the install started.
-    const appliedAt = now();
+    let appliedAt = now();
     if (switching) {
       const state = { removed: false };
       let outcome;
@@ -209,7 +237,9 @@ export async function run(job, io = {}) {
     } else {
       let failed;
       try { failed = await install(job.to, { integrity: job.integrity, tarball: job.tarball }); } catch (e) { failed = clip(e?.message ?? e) || "Paseo couldn't install it."; await drop(); }
-      if (failed) { await log({ event: "failed", reason: failed }); return "failed"; }
+      // Nobody could say whether it went in: the watch below decides, and goes back if Paseo stays silent.
+      if (failed && failed !== UNKNOWN) { await log({ event: "failed", reason: failed }); return "failed"; }
+      appliedAt = notBefore ?? appliedAt;
     }
     await log({ event: "applied", pid: process.pid });
     for (;;) {
