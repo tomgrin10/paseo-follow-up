@@ -15,6 +15,11 @@
    by id through `follow.answer-image`, never by a path.
    Like any answer it says who gave it (`by`: the developer, or the agent that answered for them, invariant 1272). A
    pick's note that was only an image is not passed to the workspace that pick starts, which doesn't get the image.
+   Our line is told from the developer's words by the images recorded beside it (`ourLine`), never by its text: typed
+   with no image it is theirs, kept by a failed send and by Try again (`imagesOnly` on the dispatch record). A stopped
+   message counts as sent again only with the same words and the same pictures. An image for a second question on a card
+   is refused on that field, with why. A field clears only the images it sent (`sentImages`), from the agent it sent
+   them to. An outside ask's answer keeps its picture too, and an answer that is refused never costs another its own.
    2026-12-22, the developer, on a question's Something else holding an image under "Your answer (required)" that
    couldn't be sent: "make it so I can send a message only with image". Guarded by
    `tests/image-alone-is-enough.test.ts`.

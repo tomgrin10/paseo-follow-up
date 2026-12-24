@@ -67,18 +67,21 @@ export class ImageStore {
   }
 
   private answerPath(ref: Pick<ImageRef, "id" | "mimeType">): string { return join(this.answers, `${ref.id}.${IMAGE_EXTENSIONS[ref.mimeType]}`); }
-  /** Keeps these images for the recorded answer that carries them. Best effort: an answer never fails over its picture. */
+  /**
+   * Keeps these images for the answer about to record them; `drop` if it doesn't, `trim` once it did, so an answer that
+   * is refused never costs another its picture. Best effort: an answer never fails over its picture.
+   */
   async keep(refs: readonly ImageRef[]): Promise<void> {
     if (!refs.length) return;
     try {
       await mkdir(this.answers, { recursive: true, mode: 0o700 });
       for (const ref of refs) await link(this.path(ref), this.answerPath(ref)).catch(() => copyFile(this.path(ref), this.answerPath(ref)));
-      await this.pruneAnswers();
     } catch (error) { console.warn(`[follow-up] an answer's picture wasn't kept: ${(error as NodeJS.ErrnoException).code ?? "unknown error"}`); }
   }
   async drop(refs: readonly ImageRef[]): Promise<void> { for (const ref of refs) await rm(this.answerPath(ref), { force: true }).catch(() => undefined); }
-  private async pruneAnswers(): Promise<void> {
-    const files = (await Promise.all((await readdir(this.answers)).map(async name => { const s = await stat(join(this.answers, name)).catch(() => null); return s ? { name, at: s.mtimeMs, bytes: s.size } : null; }))).filter(f => f !== null).sort((a, b) => b.at - a.at);
+  /** Past either cap the oldest pictures go. */
+  async trim(): Promise<void> {
+    const files = (await Promise.all((await readdir(this.answers).catch(() => [] as string[])).map(async name => { const s = await stat(join(this.answers, name)).catch(() => null); return s ? { name, at: s.mtimeMs, bytes: s.size } : null; }))).filter(f => f !== null).sort((a, b) => b.at - a.at);
     let bytes = 0;
     for (const [i, f] of files.entries()) { bytes += f.bytes; if (i >= ANSWER_IMAGES_MAX || bytes > ANSWER_IMAGES_BYTES) await rm(join(this.answers, f.name), { force: true }).catch(() => undefined); }
   }

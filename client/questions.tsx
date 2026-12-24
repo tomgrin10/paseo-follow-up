@@ -331,6 +331,8 @@ function QuestionBodyBody({ workspace: w, question: q, theme, compact, now = Dat
     if (!chosen) return;
     // A Done card's Done goes alone, its Retry too: what a closed Reply still holds is not on the card.
     const alone = !!pick || isDoneOnly(q) && !isOther(chosen);
+    // Every way here, Retry too: an image still being read would be left out and then cleared with the rest.
+    if (!alone && (img.blocked || img.reading)) { toast.error(img.blocked ?? STILL_READING); return; }
     const said = alone ? undefined : sentWords, images = alone ? undefined : img.uploads();
     const input = { workspaceId: w.id, questionId: q.id, choice: chosen, words: said, action, asked: q.question, askedText: q.text ?? "", ...(images ? { images } : {}) };
     // answering-is-optimistic: from this line the question reads as answered on every surface (the stores overlay the
@@ -519,7 +521,7 @@ function QuestionBodyBody({ workspace: w, question: q, theme, compact, now = Dat
     {unsent && <View nativeID={notSentId(w.id, q.id)} accessibilityRole="alert" style={{ flexDirection: "row", gap: 6 }}>
       <View style={{ paddingTop: 2 }}><Icon name="CircleAlert" size={12} color={c.statusDanger} /></View>
       <Text style={[t.meta, { flex: 1, color: c.statusDanger }]}>Not sent · {unsent.error}</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel={`Retry sending your ${q.id} answer`} hitSlop={6} disabled={!answer} onPress={() => quick("send")}>
+      <Pressable accessibilityRole="button" accessibilityLabel={`Retry sending your ${q.id} answer`} hitSlop={6} disabled={!answer || !doneOnly && (!!img.blocked || img.reading)} onPress={() => quick("send")}>
         <Text style={[t.meta, { color: c.foreground, fontWeight: "600", textDecorationLine: "underline" }]}>Retry</Text>
       </Pressable>
     </View>}

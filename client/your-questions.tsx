@@ -25,7 +25,7 @@ import { RichText } from "./rich-text";
 import { Spinner } from "./motion";
 import { PRIMARY_FORM } from "./dock";
 import { DictationField, useCaret, type FieldPad } from "./dictation";
-import { AttachImageButton, ImageField, PICKER_ON, sendable, wordsToSend, useImageAttachments } from "./image-attach";
+import { AttachImageButton, ImageField, PICKER_ON, sendable, sentImages, wordsToSend, useImageAttachments } from "./image-attach";
 import { HintBubble, HintIcon, useHint } from "./hint";
 import type { ImageTarget, ImageUpload } from "../shared/images";
 import { useContextStore } from "./more-context";
@@ -230,8 +230,8 @@ export function ReplyForm({ r, theme, compact, onSent, onCancel }: { r: ContextR
   const [error, setError] = useState<string | null>(null);
   const send = () => {
     if (!sendable(words, img) || busy) return;
-    setBusy(true); setError(null);
-    acts.act(r.id, "reply", { text: wordsToSend(words, img, "message"), images: img.uploads() }).then(() => { img.clear(); setWords(""); onSent(); }, e => setError(errorText(e))).finally(() => setBusy(false));
+    setBusy(true); setError(null); const clearSent = sentImages(img);
+    acts.act(r.id, "reply", { text: wordsToSend(words, img, "message"), images: img.uploads() }).then(() => { clearSent(); setWords(""); onSent(); }, e => setError(errorText(e))).finally(() => setBusy(false));
   };
   return <SubmitScope message compact={compact} enabled={sendable(words, img) && !busy} onSubmit={send}><View {...PRIMARY_FORM} style={{ gap: 8 }}>
     <AgentField theme={theme} compact={compact} label={tr("needsYou.yourQuestions.yourReply")} placeholder={tr("needsYou.yourQuestions.askAFollowUp")} value={words} onChange={setWords} disabled={busy} autoFocus lines={2} img={img} />
@@ -322,9 +322,9 @@ function AskField({ workspaceId, theme, compact, folded = false }: { workspaceId
   const [error, setError] = useState<string | null>(null);
   const send = () => {
     if (!sendable(words, img) || busy) return;
-    setBusy(true); setError(null);
+    setBusy(true); setError(null); const clearSent = sentImages(img);
     // The words and images stay unless the question is recorded.
-    acts.ask({ workspaceId, ask: wordsToSend(words, img, "question"), via: "field", images: img.uploads() }).then(() => { setWords(""); img.clear(); }, e => setError(errorText(e))).finally(() => setBusy(false));
+    acts.ask({ workspaceId, ask: wordsToSend(words, img, "question"), via: "field", images: img.uploads() }).then(() => { setWords(""); clearSent(); }, e => setError(errorText(e))).finally(() => setBusy(false));
   };
   const sendButton = (words.trim() || img.images.length || busy) ? <IconButton theme={theme} compact={compact} icon="Send" label={tr("needsYou.yourQuestions.askTheMainAgent")} spinning={busy} disabled={!sendable(words, img) || busy} color={c.foreground} onPress={send} /> : null;
   // Folded: one quiet row, so the pane shows one text field (the dock's) until you choose to ask.

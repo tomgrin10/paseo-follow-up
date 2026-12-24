@@ -2,7 +2,7 @@ import type { CompassPick } from "./dispatch";
 import { UNDO_WINDOW_MS, parseSource, undoable, type DispatchPlan, type DispatchRecord, type DispatchSources, type SourceKind, type SourceRoute } from "./dispatch";
 import type { LinearIssue } from "./linear-issues";
 import { NEW_WORK } from "./new-name";
-import { imageLine, imagesNamed, imagesWord } from "./images";
+import { imageLine, imagesWord, ourLine } from "./images";
 
 /**
  * New's dialog, as pure data (client/new.tsx draws it; tests/new-view.test.ts pins it): the left list (My issues, a
@@ -211,10 +211,12 @@ export function targetLine(plan: Pick<DispatchPlan, "source" | "where" | "base" 
   return [what, where, plan.agent && plan.where.projectName ? `${plan.agent}${mode ? ` ${mode}` : ""}` : ""].filter(Boolean).join(" · ");
 }
 
+/** What Try again puts in the task field: nothing for work that was only images (they are not kept), never our own title. */
+export const retryOf = (r: Pick<DispatchRecord, "source" | "imagesOnly">) => r.source.key ?? r.source.url ?? (r.imagesOnly ? "" : r.source.title);
 /** The source card's first line: "Linear · ACME-142", "GitHub issue · example/app#77", "Your words". */
 export function sourceLine(source: Pick<DispatchPlan["source"], "kind" | "key" | "body">, images = 0): string {
   const n = images ? imagesWord(images) : "";
-  if (source.kind === "text" && imagesNamed(source.body)) return images > 1 ? n : "Your image";
+  if (source.kind === "text" && ourLine(source.body, images)) return images > 1 ? n : "Your image";
   return [sourceKind(source), n].filter(Boolean).join(" · ");
 }
 function sourceKind(source: Pick<DispatchPlan["source"], "kind" | "key">): string {

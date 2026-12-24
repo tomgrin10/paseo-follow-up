@@ -171,6 +171,10 @@ type SendModel = Pick<ImageAttachments, "images" | "blocked" | "reading">;
 export const sendable = (words: string | null | undefined, img: SendModel | null | undefined) => !img?.blocked && !img?.reading && (!!words?.trim() || !!img?.images.length);
 /** What that field sends: its words, else the plain line naming the attached images. */
 export const wordsToSend = (words: string | null | undefined, img: Pick<ImageAttachments, "images"> | null | undefined, kind: ImageLineKind) => wordsOrImages(words, img?.images.length ?? 0, kind);
+/** Taken as a send starts; called once it landed, it takes off what went. An image added meanwhile stays. */
+export const sentImages = (img: Pick<ImageAttachments, "images" | "remove">) => { const ids = img.images.map(i => i.id); return () => { for (const id of ids) img.remove(id); }; };
+/** Why a second question's image is refused on a card, whose images all go with one answer. */
+export const ONE_ANSWER_IMAGES = "The image on this card goes with another answer. Send or remove that one first.";
 /** Why a send pressed while an image is still being read did not go. */
 export const STILL_READING = "The image is still being added. Send again in a moment.";
 

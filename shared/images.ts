@@ -55,12 +55,15 @@ export type ImageLineKind = "answer" | "note" | "message" | "question" | "task";
  */
 export const imageLine = (kind: ImageLineKind, n: number) => n === 1 ? `The ${kind} is the attached image.` : `The ${kind} is in the ${n} attached images.`;
 const IMAGE_LINE = /^The (?:answer|note|message|question|task) is (?:the attached image|in the \d+ attached images)\.$/;
-/** Whether these words are that line, not something the developer typed: a failed send never types it into the field. */
+/** Whether these words read as that line. The words alone never say who wrote them: `ourLine` does. */
 export const isImageLine = (words: string | null | undefined) => IMAGE_LINE.test((words ?? "").trim());
+/**
+ * Whether these words are our line and not the developer's: only where images are recorded beside them. The same words
+ * typed with no image are theirs, so they are never dropped (a failed send, Try again, a title).
+ */
+export const ourLine = (words: string | null | undefined, images: number | readonly unknown[] | null | undefined) => !!(typeof images === "number" ? images : images?.length) && isImageLine(words);
 /** What work that is only images is called: its title, and its branch. Never the line above, which is for the agent. */
 export const imageTask = (n: number) => n === 1 ? "From an image" : `From ${n} images`;
-const IMAGE_TASK = /^From (?:an image|\d+ images)$/;
-export const isImageTask = (title: string | null | undefined) => IMAGE_TASK.test(title ?? "");
 /** The same with the time it was added, on the developer's clock, so two of them read apart in the sidebar. */
 export const imageTitle = (n: number, at: number) => `${imageTask(n)}, ${dateText(at, undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}`;
 /** How many images that line names, or 0 when it is something else. */

@@ -49,7 +49,7 @@ test("a-reply-draft-is-kept: the box and the agent's composer show one text, bot
   assert.equal(c.prompt, "Ship it after the", "the box's words reached the composer");
   await act(() => c.edit("Ship it after the review"));
   assert.equal(out.d!.value, "Ship it after the review", "an edit in the composer reached the box");
-  await act(() => out.d!.clear());
+  await act(() => out.d!.hold(out.d!.value)());
   assert.equal(c.prompt, "", "Send clears the composer too");
   assert.equal(out.d!.value, "");
   r.unmount();
@@ -85,7 +85,7 @@ test("a-reply-draft-is-kept: without the composer (older Paseo, an agent it does
     // A reload: a fresh mount reads it back.
     await act(() => { r = create(ce(Box, { agentId: `f-${name}`, use, out })); });
     assert.equal(out.d!.value, `draft for ${name}`, name);
-    await act(() => out.d!.clear());
+    await act(() => out.d!.hold(out.d!.value)());
     assert.equal(ownText(`f-${name}`), "", `${name}: Send clears it`);
     r.unmount();
   }

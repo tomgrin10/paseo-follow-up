@@ -2,12 +2,12 @@
 // Its own module so the cards, the peek and the Assistant's panel use it without importing Home (invariant 357).
 import { useEffect, useRef, useState } from "react";
 import { Platform, View, type TextInput } from "react-native";
-import { AttachImageButton, ImageAttachmentsRow, ImageField, sendable, wordsToSend, useImageAttachments } from "./image-attach";
+import { AttachImageButton, ImageAttachmentsRow, ImageField, sendable, sentImages, wordsToSend, useImageAttachments } from "./image-attach";
 import { imageTargetKey, type ImageTarget } from "../shared/images";
 import type { ReplyTarget } from "../shared/item-reply";
 import { dropUnsent, keepUnsent, unsent } from "./unsent-images";
 import { useDraftText } from "./draft-text";
-import { setImages } from "./reply-draft";
+import { keptImages, setImages } from "./reply-draft";
 import { unsentWords } from "../shared/send-behavior";
 import { useGrowHeight } from "./grow";
 import { REPLY_LINES } from "../shared/grow";
@@ -65,21 +65,21 @@ export function ReplyBox({ theme, compact, agentName, onSend, placeholder = "Ans
   const mic = useComposerDictation({ theme, compact, disabled: sending, onText: said => setValue(caret.insert(valueRef.current, said, 100_000)) });
   // The `/` list of the agent's commands (client/slash-commands.tsx); it takes its keys on the field itself.
   const slash = useSlashCommands({ agentId: target?.kind === "agent" ? target.agentId : null, text: value, setText: setValue, inputRef });
-  // Only what went is cleared: words typed and images added while it went stay (unsentWords). The kept copy of the
-  // images goes too, for a box that closed meanwhile; an open one keeps what is left again.
-  const clearSent = (sent: string, attached: readonly string[]) => {
-    setValue(unsentWords(valueRef.current, sent));
-    if (draft && attached.length) setImages(draft, []);
-    for (const id of attached) img.remove(id);
+  // Only what went is cleared, from the agent it went to: words typed and images added while it went stay (unsentWords),
+  // and so does another agent's draft when the box turned to it or closed meanwhile.
+  const holdSent = () => {
+    const words = draft ? kept.hold(value) : () => setOwn(unsentWords(valueRef.current, value));
+    const pictures = sentImages(img), went = new Set(img.images.map(i => i.data));
+    return () => { words(); if (draft && went.size) setImages(draft, (keptImages(draft) ?? []).filter(i => !went.has(i.data))); pictures(); };
   };
   const send = async () => {
     if (!sendable(value, img) || sending) return;
     const text = wordsToSend(value, img, "message");
     setSending(true);
-    const uploads = img.uploads(), attached = img.images.map(i => i.id);
+    const uploads = img.uploads(), clearSent = holdSent();
     if (keep) keepUnsent(keep, uploads, value);
     const images = uploads?.map(i => ({ data: i.data, mimeType: i.mimeType }));
-    try { await onSend(text, images); if (keep) dropUnsent(keep); clearSent(value, attached); toast.show("Sent", { variant: "success" }); }
+    try { await onSend(text, images); if (keep) dropUnsent(keep); clearSent(); toast.show("Sent", { variant: "success" }); }
     catch (e) { toast.error(`${errorText(e)}${images?.length ? ` Your ${images.length === 1 ? "image is" : "images are"} still attached.` : ""}`); } finally { setSending(false); }
   };
   // Phones: a 48-tall box (46 + hairline) with the placeholder on one centred line; it grows as you type.

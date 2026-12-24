@@ -9,7 +9,8 @@ import { useHoverWithin } from "./hover-within";
 import { useComposerDictation } from "./dictation";
 import { insertDictated } from "../shared/dictation";
 import { Platform, View, type TextInput } from "react-native";
-import { AttachImageButton, ImageField, sendable, wordsToSend, useImageAttachments, type ImageAttachments } from "./image-attach";
+import { unsentWords } from "../shared/send-behavior";
+import { AttachImageButton, ImageField, sendable, sentImages, wordsToSend, useImageAttachments, type ImageAttachments } from "./image-attach";
 import { OVERSEER_ASK_KEY } from "./unsent-images";
 import { Pressable, Text } from "./text";
 import { Icon, ScrollView, useToast } from "@getpaseo/plugin/client/ui";
@@ -128,6 +129,11 @@ export function useOmnibox(model: HomeModel, sources: HomeSources, extraProvider
 }
 
 /** An image on the search with nothing typed is an ask of its own (an-image-alone-is-enough): Enter and its button send it. */
+/** Taken as an ask to the Assistant starts; called with the search as it is once it landed, it clears what went. Whether something was added meanwhile. */
+export const askHeld = (o: Pick<Omnibox, "query" | "images">) => {
+  const pictures = sentImages(o.images), had = o.images.images.length;
+  return (now: Pick<Omnibox, "query" | "setQuery" | "images">): boolean => { const left = unsentWords(now.query, o.query); pictures(); now.setQuery(left); return !!left || now.images.reading || now.images.images.length > had; };
+};
 export const imageAsk = (o: Pick<Omnibox, "query" | "images" | "askOn">): AskItem | null => o.askOn && !o.query.trim() && sendable("", o.images) ? { provider: "overseer", key: ASK_KEY, ask: wordsToSend("", o.images, "message") } : null;
 
 type DomKey = { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; target: unknown; preventDefault(): void };

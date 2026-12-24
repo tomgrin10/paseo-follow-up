@@ -649,7 +649,7 @@ export class Engine {
     let item: NewQueueItem | null = null;
     await this.store.mutateWorkspace(workspaceId, w => {
       applyOutsideRun(w, run);
-      item = recordOutsideAnswer(w, run, questionId, choice, words, action, actor, this.now());
+      item = recordOutsideAnswer(w, run, questionId, choice, words, action, actor, this.now(), images);
     });
     if (item && this.queue) this.queue.enqueue({ ...(item as NewQueueItem), ...(images.length ? { images } : {}) });
     const workspace = findWorkspace(await this.store.snapshot(), workspaceId);

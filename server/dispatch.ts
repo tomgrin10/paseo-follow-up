@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { JsonFileStore } from "./json-file-store";
 import { imageSupport, imagesLeftOff } from "./image-support";
-import type { ImageRef, ImageUpload } from "../shared/images";
+import { ourLine, type ImageRef, type ImageUpload } from "../shared/images";
 import type { Actor } from "../shared/actor";
 import { actorBy } from "../shared/actor";
 import {
@@ -186,8 +186,8 @@ export class DispatchService {
   private view(r: DispatchRecord): DispatchRecord { return { ...r, prompt: null }; }
 
   /** The source as read: a Linear issue from the open list's cache or one get_issue, a GitHub item in process. */
-  async readSource(raw: string, o: { body?: boolean } = {}): Promise<DispatchSource> {
-    const source = parseSource(raw);
+  async readSource(raw: string, o: { body?: boolean; images?: number } = {}): Promise<DispatchSource> {
+    const source = parseSource(raw, o.images);
     if (source.kind === "linear" && source.key) {
       // A link names its organization; another one's issue with the same key isn't it. A typed key takes the first.
       const same = (i: LinearIssue) => i.key === source.key && (!source.url || !i.url || issueId(i) === issueId({ key: i.key, url: source.url }));
@@ -217,7 +217,9 @@ export class DispatchService {
     await this.requireOn();
     const raw = input.source.trim();
     const [file, projects] = await Promise.all([this.d.store.read(), this.d.projects().catch(() => [] as DispatchProject[])]);
-    const source = raw ? await this.readSource(raw, { body: usesBody(effectiveActions(file.actions)) }) : parseSource("");
+    // The dialog's preview carries no images; an agent's dry run and a dispatch say what goes.
+    const images = input.images?.length ?? (actor.kind === "agent" ? 0 : undefined);
+    const source = raw ? await this.readSource(raw, { images, body: usesBody(effectiveActions(file.actions)) }) : parseSource("");
     const blockers: string[] = [];
     if (!raw) blockers.push("Give a source: a Linear key or link, a GitHub issue or PR link, or a sentence.");
     const offered = actionsFor(effectiveActions(file.actions), source.kind);
@@ -277,7 +279,7 @@ export class DispatchService {
    * that had none is saved as the team's rule (asked once per team).
    */
   async dispatch(input: DispatchInput & { expectHash?: string }, actor: Actor = { kind: "developer" }): Promise<{ dispatchId: string; record: DispatchRecord; plan: DispatchPlan }> {
-    const plan = await this.preview(input, actor);
+    const plan = await this.preview({ ...input, images: input.images ?? [] }, actor);
     if (plan.blockers.length) throw new Error(plan.blockers.join(" "));
     if (input.expectHash && input.expectHash !== plan.hash) throw new Error("What this would send changed since the dry run. Run the dry run again.");
     const file = await this.d.store.read();
@@ -288,8 +290,8 @@ export class DispatchService {
     const record: DispatchRecord = dispatchRecordSchema.parse({
       id, at: this.iso(), by: actorBy(actor), source: { kind: plan.source.kind, key: plan.source.key, title: clipText(plan.source.title, 500), url: plan.source.url },
       actionId: action.id, actionName: action.name, projectId: plan.where.projectId!, projectName: plan.where.projectName!, workspace: plan.workspace,
-      base: plan.base?.name ?? null, branch: plan.branch, prNumber: plan.source.kind === "pr" ? plan.source.number : null, title: plan.title, nameFrom: paseoNamesFrom({ kind: plan.source.kind, words: plan.source.body, typedTitle: input.title }), agentLabel: plan.agent, agent: input.agent ? plan.agentPick.own ?? input.agent : null,
-      promptHash: plan.hash, prompt: plan.instructions, images, state: "queued", step: "Waiting to start", workspaceId: null, agentId: null, error: null, leftBehind: null,
+      base: plan.base?.name ?? null, branch: plan.branch, prNumber: plan.source.kind === "pr" ? plan.source.number : null, title: plan.title, nameFrom: paseoNamesFrom({ kind: plan.source.kind, words: plan.source.body, typedTitle: input.title, images: images.length }), agentLabel: plan.agent, agent: input.agent ? plan.agentPick.own ?? input.agent : null,
+      promptHash: plan.hash, prompt: plan.instructions, images, ...(ourLine(plan.source.body, images) ? { imagesOnly: true } : {}), state: "queued", step: "Waiting to start", workspaceId: null, agentId: null, error: null, leftBehind: null,
       attempts: 0, nextTryAt: null, undoUntil: null, ...(input.start ? { start: input.start } : {}),
     });
     const dropped: ImageRef[] = [];

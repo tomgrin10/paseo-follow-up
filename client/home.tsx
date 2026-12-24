@@ -56,7 +56,7 @@ import { Age, BadgeView, glyphColor, HomeList, OVERSEER_KEY, PrChipView, PrSumma
 import { overseerRowState } from "../shared/overseer";
 import { withNeeds } from "../shared/daily-message";
 import type { OmniboxItem } from "../shared/search";
-import { DisplayMenu, FilterLine, ListTop, imageAsk, SearchField, StatusStrip, UsageMeters, useOmnibox, useSlashToFocus } from "./home-chrome";
+import { DisplayMenu, FilterLine, ListTop, askHeld, imageAsk, SearchField, StatusStrip, UsageMeters, useOmnibox, useSlashToFocus } from "./home-chrome";
 import { SettingsMeetingCard } from "./settings-meeting";
 import { LayoutNotice } from "./layout-notice";
 import { homeViewFiltered, type ActiveWindow } from "../shared/home-arrange";
@@ -325,6 +325,7 @@ function HomeBody(props: PluginScreenProps & { deps: HomeDeps; onboarding: Onboa
   // press on the result already showing opens its chat, and with no query Enter opens what is selected.
   const openRef = useRef<(key: string) => void>(() => undefined);
   const selectedRef = useRef<string | null>(null); selectedRef.current = current?.key ?? selected;
+  const omniRef = useRef(omnibox); omniRef.current = omnibox;
   const pick = useCallback(async (picked: OmniboxItem | null) => {
     if (!route && (!picked || picked.ask === undefined)) {
       const move = searchEnter({ item: picked ? resolve(picked.key)?.key ?? picked.key : null, selected: selectedRef.current, query: omnibox.query });
@@ -338,8 +339,8 @@ function HomeBody(props: PluginScreenProps & { deps: HomeDeps; onboarding: Onboa
     // No toast: the conversation opens on the sent words, which says it more plainly.
     // Kept until Paseo takes the ask (client/unsent-images.ts): a failure leaves them on the search, and Home opened
     // again after it shows them there.
-    const uploads = omnibox.images.uploads(); keepUnsent(OVERSEER_ASK_KEY, uploads);
-    try { await deps.sources.extras.askOverseer(item.ask, uploads); dropUnsent(OVERSEER_ASK_KEY); omnibox.images.clear(); omnibox.setQuery(""); omnibox.inputRef.current?.blur(); setPendingAsk(item.ask); if (route) route(OVERSEER_KEY); else setSelected(OVERSEER_KEY); inbox.refresh(); }
+    const uploads = omnibox.images.uploads(), landed = askHeld(omnibox); keepUnsent(OVERSEER_ASK_KEY, uploads);
+    try { await deps.sources.extras.askOverseer(item.ask, uploads); dropUnsent(OVERSEER_ASK_KEY); if (!landed(omniRef.current)) omnibox.inputRef.current?.blur(); setPendingAsk(item.ask); if (route) route(OVERSEER_KEY); else setSelected(OVERSEER_KEY); inbox.refresh(); }
     catch (e) { toast.error(errorText(e)); } finally { setAsking(false); }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [asking, deps.sources.extras, omnibox, inbox, toast, route, model]);
@@ -386,7 +387,6 @@ function HomeBody(props: PluginScreenProps & { deps: HomeDeps; onboarding: Onboa
     if (route) { deps.openItem?.(s.key, { question: id }); return; }
     setSelected(s.key); setAsk(a => ({ key: s.key, id, n: (a?.n ?? 0) + 1 }));
   }, [route, deps]);
-  const omniRef = useRef(omnibox); omniRef.current = omnibox;
   // Home's keys count anywhere on Home (the list and its detail), not just in the list.
   const homeRef = useRef<View>(null);
   const prefillAsk = useCallback((text: string) => { omniRef.current.setQuery(text); setTimeout(() => omniRef.current.inputRef.current?.focus(), 0); }, []);

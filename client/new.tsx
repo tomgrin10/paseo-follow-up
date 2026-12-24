@@ -15,13 +15,13 @@ import { BRAND_ICONS } from "./brand-icons";
 import { ScrollView } from "./keyboard";
 import { Field as TextField } from "./field";
 import { AttachImageButton, ImageField, STILL_READING, useImageAttachments, type ImageAttachments } from "./image-attach";
-import { imagesWord, imageTitle, isImageTask } from "../shared/images";
+import { imagesWord, imageTitle, ourLine } from "../shared/images";
 import { agentSettingsRpc, dispatchPreviewRpc, dispatchRecordsRpc, dispatchRpc, dispatchSettingsRpc, dispatchSourcesRpc, dispatchUndoRpc, setDispatchSettingsRpc } from "../shared/contracts";
 import type { ActionAgent, DispatchPlan, DispatchRecord, DispatchSources } from "../shared/dispatch";
 import type { Catalog } from "../shared/agent-settings";
 import { isMac } from "../shared/search-key";
 import {
-  NEW_FIELD_ID, actionBar, homeRecords, keyTarget, kindIcon, moveSelection, newKey, newRows, recordLine, rowSource, sourceLine, targetLine,
+  NEW_FIELD_ID, actionBar, homeRecords, keyTarget, kindIcon, moveSelection, newKey, newRows, recordLine, retryOf, rowSource, sourceLine, targetLine,
   UNDO_MINUTES, type NewRow,
   ambiguousNote,
 } from "../shared/new-view";
@@ -171,7 +171,7 @@ function KindGlyph({ kind, size = 14, color }: { kind: DispatchPlan["source"]["k
   return kind === "linear" ? <Icon icon={BRAND_ICONS.linear} size={size - 2} color={color} /> : <Icon name={kindIcon(kind)} size={size} color={color} />;
 }
 /** A source's own icon: work that is only images shows an image, not the text mark. */
-const SourceGlyph = ({ source, color }: { source: DispatchPlan["source"]; color: string }) => isImageTask(source.title) ? <Icon name="Image" size={14} color={color} /> : <KindGlyph kind={source.kind} color={color} />;
+const SourceGlyph = ({ source, images, color }: { source: DispatchPlan["source"]; images: number; color: string }) => ourLine(source.body, images) ? <Icon name="Image" size={14} color={color} /> : <KindGlyph kind={source.kind} color={color} />;
 
 type Overrides = { projectId?: string; base?: string; branch?: string; title?: string; workspace?: "worktree" | "local"; agent?: ActionAgent; note?: string };
 type Open = null | "project" | "base" | "workspace" | "branch" | "title" | "agent" | "note";
@@ -182,7 +182,7 @@ function SourceCard({ plan, c, compact, images = 0 }: { plan: DispatchPlan; c: C
   const body = s.kind === "text" ? "" : s.body.replace(/\s+/g, " ").trim();
   return <View style={{ borderWidth: 1, borderColor: c.border, borderRadius: 10, padding: compact ? 14 : 14, gap: 6, backgroundColor: c.surface1 }}>
     <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-      <SourceGlyph source={s} color={c.foregroundMuted} />
+      <SourceGlyph source={s} images={images} color={c.foregroundMuted} />
       <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{sourceLine(s, images)}</Text>
       {/* Linear's state is a fact, not an ask: neutral like the team tag (amber is the project card's alone). */}
       {s.state && <View style={{ paddingHorizontal: 6, borderRadius: 4, backgroundColor: c.surface2 }}><Text style={{ color: c.foreground, fontSize: 12 }}>{s.state}</Text></View>}
@@ -325,8 +325,6 @@ function HostRow({ options, chosen, why, moved, onPick, c, compact, tr }: { opti
 // ---------- the list ----------
 
 /** `picked`: the project picked for the selected row in this dialog ("→ web"), which its route line shows at once. */
-/** What Try again puts in the task field: nothing for work that was only images (they are not kept), never our own title. */
-const retryOf = (r: DispatchRecord) => r.source.key ?? r.source.url ?? (isImageTask(r.source.title) ? "" : r.source.title);
 const wordsRow = (row: { images?: number }) => !row.images ? "Start from your words" : row.images === 1 ? "Start from your image" : "Start from your images";
 function ListRow({ row, selected, c, compact, onPress, chevron, picked }: { row: NewRow; selected: boolean; c: Colors; compact: boolean; onPress: () => void; chevron: boolean; picked?: string | null }) {
   const base = (s: Hover): ViewStyle => ({ flexDirection: "row", alignItems: "flex-start", gap: 10, paddingVertical: compact ? 12 : 9, paddingHorizontal: compact ? 16 : 12, borderLeftWidth: 2,
@@ -765,8 +763,8 @@ export function NewDialog({ request, theme, layout, navigation, onClose, openSet
               project chips aren't on screen, so the dock asks itself: the question, then the same chips. */}
           {planNow && askInDock ? <ProjectAsk plan={planNow} c={c} compact onPick={projectId => setOverrides({ ...overrides, projectId })} onOther={() => setScreen("preview")} hostId={projectHost} />
             : planNow && <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6 }}>
-            <SourceGlyph source={planNow.source} color={c.foregroundMuted} />
-            <Text numberOfLines={2} style={{ color: c.foregroundMuted, fontSize: 13, flex: 1 }}>{[targetLine(planNow, host && multi ? tr("dispatch.host.on", { host: hostLabel(host.hostId) }) : null), img.images.length && !isImageTask(planNow.source.title) ? imagesWord(img.images.length) : ""].filter(Boolean).join(" · ")}</Text>
+            <SourceGlyph source={planNow.source} images={img.images.length} color={c.foregroundMuted} />
+            <Text numberOfLines={2} style={{ color: c.foregroundMuted, fontSize: 13, flex: 1 }}>{[targetLine(planNow, host && multi ? tr("dispatch.host.on", { host: hostLabel(host.hostId) }) : null), img.images.length && !ourLine(planNow.source.body, img.images.length) ? imagesWord(img.images.length) : ""].filter(Boolean).join(" · ")}</Text>
           </View>}
           {!onPreview && errorLine}
           {planNow ? <ActionRow bar={bar} c={c} compact reason={!asking} onAction={id => void start(id)} onOpen={openWorkspace} more={more} setMore={setMore} /> : null}

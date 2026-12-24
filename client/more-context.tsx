@@ -20,7 +20,7 @@ import { Button, IconButton, text, type Theme } from "./kit";
 import { withAlpha } from "./theme";
 import { RichText } from "./rich-text";
 import { PRIMARY_FORM } from "./dock";
-import { AttachImageButton, ImageField, PICKER_ON, sendable, wordsToSend, useImageAttachments } from "./image-attach";
+import { AttachImageButton, ImageField, PICKER_ON, sendable, sentImages, wordsToSend, useImageAttachments } from "./image-attach";
 import type { ImageTarget, ImageUpload } from "../shared/images";
 import { Field } from "./field";
 import { DictationField, useCaret } from "./dictation";
@@ -210,7 +210,7 @@ export function MorePanel({ theme, compact, onClose, onAsk, footnote: givenFootn
     if (!sendable(words, img) || busy) return;
     setBusy(true); setError(null);
     // The words and images stay unless the ask is recorded.
-    onAsk(wordsToSend(words, img, "question"), img.uploads()).then(() => img.clear(), e => setError(errorText(e))).finally(() => setBusy(false));
+    onAsk(wordsToSend(words, img, "question"), img.uploads()).then(sentImages(img), e => setError(errorText(e))).finally(() => setBusy(false));
   };
   return <View {...({ dataSet: { catchUpMore: "1" } } as object)} style={{ gap: 10 }}>
     <View style={{ zIndex: hintOpen ? 30 : undefined }}><View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>

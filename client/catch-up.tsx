@@ -19,7 +19,7 @@ import { Animated, PanResponder, Platform, View } from "react-native";
 import { Pressable, Text } from "./text";
 import { useRoutedRpc as useRpc } from "./fleet";
 import { Icon, ScrollView } from "@getpaseo/plugin/client/ui";
-import { ImageField, sendable, wordsToSend, useImageAttachments } from "./image-attach";
+import { ImageField, sendable, sentImages, wordsToSend, useImageAttachments } from "./image-attach";
 import type { ImageUpload } from "../shared/images";
 import { useQuery } from "@tanstack/react-query";
 import { controlRpc, inboxBriefRpc } from "../shared/contracts";
@@ -734,7 +734,7 @@ export function NoteRow({ theme, compact, agentId, workspaceId, cardKey, sendNot
   const [sending, setSending] = useState(false), going = useRef(false);
   const send = async () => {
     if (going.current || !sendable(words, img)) return;
-    const uploads = img.uploads(), attached = img.images.map(i => i.id), text = wordsToSend(words, img, "message");
+    const uploads = img.uploads(), clearSent = sentImages(img), text = wordsToSend(words, img, "message");
     const images = uploads?.map(i => ({ data: i.data, mimeType: i.mimeType }));
     if (!sendNote && !agent.handle) return;
     going.current = true; setSending(true); setError(null);
@@ -744,7 +744,7 @@ export function NoteRow({ theme, compact, agentId, workspaceId, cardKey, sendNot
       if (sendNote) await sendNote({ agentId, workspaceId, cardKey, text, ...(uploads?.length ? { images: uploads } : {}) });
       else await sendToAgent(agent.handle!, text, images ? { images } : undefined);
       // Only what went is cleared; what was typed or attached meanwhile stays.
-      setWords(now => unsentWords(now, words)); for (const id of attached) img.remove(id);
+      setWords(now => unsentWords(now, words)); clearSent();
     }
     // A message that couldn't go keeps its words, with why.
     catch (e) { setError(errorText(e)); }

@@ -1017,7 +1017,7 @@ export default function contribute(host: PluginServerContext) {
     // An answer's pictures stay for its card once the queue has sent its own copy.
     if (recorded) await imageStore.keep(refs);
     const unqueued = () => { const live = new Set(queue.imageIds()); return refs.filter(r => !live.has(r.id)); };
-    try { const out = await run(refs); if (refs.length) { const gone = unqueued(); await imageStore.remove(gone); if (recorded) await imageStore.drop(gone.filter(r => !recordedIn(out, r.id))); } return out; }
+    try { const out = await run(refs); if (refs.length) { const gone = unqueued(); await imageStore.remove(gone); if (recorded) { await imageStore.drop(gone.filter(r => !recordedIn(out, r.id))); await imageStore.trim(); } } return out; }
     catch (error) { await imageStore.remove(unqueued()); if (recorded) await imageStore.drop(refs); throw error; }
   };
   /**

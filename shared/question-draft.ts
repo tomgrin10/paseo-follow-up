@@ -1,4 +1,4 @@
-import { isImageLine } from "./images";
+import { ourLine } from "./images";
 /**
  * An answer in progress (`an-answer-in-progress-is-never-lost`, AGENTS.md invariant 205): what the developer picked
  * and typed on a question before Send. One draft per question, keyed by workspace and question id, read by every
@@ -88,8 +88,8 @@ export function patchDraft(prev: QuestionDraft | undefined, patch: Partial<Omit<
 }
 
 /** What a question's form starts from when nothing is drafted: a failed send's payload, else the recorded answer. */
-export function seedDraft(seed: { choice?: string | null; words?: string | null } | null | undefined): Pick<QuestionDraft, "choice" | "words"> {
-  return { choice: seed?.choice ?? null, words: isImageLine(seed?.words) ? "" : seed?.words ?? "" };
+export function seedDraft(seed: { choice?: string | null; words?: string | null; /** How many images went with them, or which. */ images?: number | readonly unknown[] } | null | undefined): Pick<QuestionDraft, "choice" | "words"> {
+  return { choice: seed?.choice ?? null, words: ourLine(seed?.words, seed?.images) ? "" : seed?.words ?? "" };
 }
 
 /** Parses a kept draft (localStorage); anything malformed is no draft. */
