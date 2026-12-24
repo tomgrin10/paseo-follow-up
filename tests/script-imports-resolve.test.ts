@@ -80,6 +80,33 @@ test("every named import between the harness scripts is exported by the script i
   assert.deepEqual(missing, []);
 });
 
+/** Names of other scripts' exports this file calls without importing or declaring them. */
+async function unboundCalls(file: string, exported: ReadonlySet<string>): Promise<string[]> {
+  const bound = new Set<string>(), called = new Set<string>();
+  const visit = (node: ts.Node) => {
+    if ((ts.isVariableDeclaration(node) || ts.isParameter(node)) && node.name) bindingNames(node.name).forEach(n => bound.add(n));
+    else if ((ts.isFunctionDeclaration(node) || ts.isFunctionExpression(node) || ts.isClassDeclaration(node) || ts.isImportClause(node) || ts.isImportSpecifier(node) || ts.isNamespaceImport(node)) && node.name) bound.add(node.name.text);
+    else if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) called.add(node.expression.text);
+    ts.forEachChild(node, visit);
+  };
+  visit(await parse(file));
+  return [...called].filter(n => exported.has(n) && !bound.has(n));
+}
+
+// 2026-12-23: scripts/agent-check-harness.mjs called linkRuntimeDeps, but its import had landed inside the text of the
+// codex shim it writes, so every real-agent measurement failed with "linkRuntimeDeps is not defined".
+test("a script imports every other script's function it calls", async () => {
+  const files = await mjsFiles(SCRIPTS), exported = new Set<string>();
+  for (const f of files) (await exportsOf(f)).forEach(n => n !== "default" && exported.add(n));
+  const missing: string[] = [];
+  for (const f of files) missing.push(...(await unboundCalls(f, exported)).map(n => `${f.slice(SCRIPTS.length + 1)}: calls ${n} without importing it`));
+  assert.deepEqual(missing, []);
+  const dir = fileTempDir("script-calls-");
+  const { writeFile } = await import("node:fs/promises");
+  await writeFile(join(dir, "shim.mjs"), "const text = `import { linkRuntimeDeps } from './plugin-deps.mjs';`;\nawait linkRuntimeDeps(text);\n");
+  assert.deepEqual(await unboundCalls(join(dir, "shim.mjs"), exported), ["linkRuntimeDeps"]);
+});
+
 test("the check catches a dropped export", async () => {
   const dir = fileTempDir("script-imports-");
   const { writeFile } = await import("node:fs/promises");

@@ -1,3 +1,5 @@
+import { TEXT_MAX } from "./ask-text";
+import { unnamedLinks, type Change } from "./change-refs";
 import { clipText } from "./clip-text";
 import { DEFAULT_SECRET_LIFETIME, SECRET_LIFETIMES } from "./secret-requests";
 import { DEFAULT_STILL_NEEDED, STILL_NEEDED_CHOICES } from "./still-needed-setting";
@@ -25,7 +27,9 @@ export const questionPreferences = defineSettings({
     /** How long a secret an agent asked for stays on disk (shared/secret-requests.ts); every one also goes with its workspace. */
     secret_lifetime: z.enum(SECRET_LIFETIMES).default(DEFAULT_SECRET_LIFETIME),
     /** one-row-for-old-tasks (shared/still-needed.ts): how long a task goes untouched before the Still needed? row asks about it. */
-    still_needed_after: z.enum(STILL_NEEDED_CHOICES).default(DEFAULT_STILL_NEEDED) })),
+    still_needed_after: z.enum(STILL_NEEDED_CHOICES).default(DEFAULT_STILL_NEEDED),
+    /** The row's x, "Hide for 2 weeks" (the-still-needed-row-can-be-hidden): no row until this time; null: shown. */
+    still_needed_hidden_until: z.string().nullable().default(null) })),
 });
 
 const HOLD = "Build no option before the answer, not even your recommendation. Keep working on everything the question doesn't affect. If nothing else is left, end your turn and say in chat which question you're waiting on.";
@@ -140,6 +144,8 @@ export const questionSchema = lazySchema(() => z.object({
   need: z.enum(["decision", "action"]).optional(),
   /** A Done card's command, from its task (`ask-to-run-shows-the-command`): drawn with Copy and Open in terminal. */
   command: z.string().max(2000).optional(),
+  /** What the developer sends or pastes, whole (an-ask-carries-its-text): drawn with Copy. */
+  text: z.string().max(TEXT_MAX).optional(),
   /**
    * Another plugin's ask (shared/outside-run.ts outsideQuestions), built at read and never stored: who owns it, its own
    * id, whether it was answered in that plugin's UI, and whether a sent answer came back as still open there.
@@ -183,12 +189,19 @@ export function taskQuestion<Q extends { id: string; taskId?: string | null; tas
 export const isDismissed = (q: Pick<Question, "answer" | "closed">) => !q.answer && !!q.closed?.dismissed;
 export const DISMISS_REASON = "Dismissed by the developer: it no longer matters.";
 /**
+ * an-archived-workspace-asks-nothing: how a question closes when its workspace is archived (`settleArchivedAsks`). The
+ * reason is the mark: the same question opens again when the workspace does.
+ */
+export const ARCHIVED_REASON = "The workspace was archived.";
+export const isArchivedAsk = (q: Pick<Question, "closed">): boolean => q.closed?.reason === ARCHIVED_REASON;
+/**
  * A closed question's line on every surface: "Removed by you" (or "for you by an agent"), else why it was withdrawn.
  * Display only: the record stays `closed.dismissed`, and agents still read it as dismissed.
  */
 export function closedLine(q: Pick<Question, "answer" | "closed">): string {
   if (!q.closed) return "";
   if (isDismissed(q)) return q.closed.by?.startsWith("agent:") ? "Removed for you by an agent" : "Removed by you";
+  if (isArchivedAsk(q)) return "Workspace archived";
   return `Withdrawn: ${q.closed.reason}`;
 }
 
@@ -310,11 +323,24 @@ const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
  * like one ("Continue with the old parser") stays part of the answer.
  */
 const ANSWER_TRAILER = new RegExp(`^(?:The developer added: |${[NOT_AN_OPTION, ...CONTINUE_LINES].map(escapeRe).join("|")}$|You were building .+\\. Undo the work built on it and (?:build .+|do what the developer described) first\\.$|Answered by .+ for the developer\\.$)`);
+/**
+ * Words inside an answer (the developer's note or own answer, an option's label) are never Follow-up's own framing
+ * (a-card-answer-is-the-developers): a line of theirs that reads like one of its lines (a part's `---`, an answer's
+ * head, a trailer, another agent's byline, a decision's line) goes out quoted, "> ---". So every reader, the
+ * new-workspace gate first, can trust the lines it finds. The parsers take that one mark off again (`spokenWords`);
+ * a message sent before this has none and reads as it did.
+ */
+const NL = "\\n\\r\\u2028\\u2029";
+const FRAME = `(?=(?:> )*[^\\S${NL}]*(?:---[^\\S${NL}]*$|${ANSWER_PREFIX}\\b|[QD]\\d+ (?:\\(|note: )|${ANSWER_TRAILER.source.slice(1)}))`;
+const FRAMED = new RegExp(`([${NL}])${FRAME}`, "gm");
+const QUOTED_FRAME = new RegExp(`([${NL}])> ${FRAME}`, "gm");
+export const answerWords = (words: string) => words.trim().replace(FRAMED, "$1> ");
+const spokenWords = (sent: string) => sent.replace(QUOTED_FRAME, "$1").trim();
 /** The message sent to the asking agent. It starts with ANSWER_PREFIX so chat rows and history scans recognise it. */
 export function answerMessage(q: Pick<Question, "id" | "title" | "mode" | "big" | "recommend" | "taskId" | "answer"> & { need?: Question["need"]; options: readonly { letter: string; label: string }[] }, choice: string, words?: string): string {
-  const lines = [`${ANSWER_PREFIX} ${q.id} (${answerTitle(q.title)}): ${answerHead(q, choice, words)}`];
+  const lines = [`${ANSWER_PREFIX} ${q.id} (${answerTitle(q.title)}): ${isOther(choice) ? answerHead(q, choice, answerWords(words ?? "")) : answerWords(answerHead(q, choice))}`];
   if (isOther(choice)) lines.push(NOT_AN_OPTION);
-  else if (words?.trim()) lines.push(`The developer added: ${words.trim()}`);
+  else if (words?.trim()) lines.push(`The developer added: ${answerWords(words)}`);
   if (q.mode === "keep-building" && !q.big && q.recommend && choice !== q.recommend) lines.push(isOther(choice)
     ? `You were building ${q.recommend}. Undo the work built on it and do what the developer described first.`
     : `You were building ${q.recommend}. Undo the work built on it and build ${choice} first.`);
@@ -330,17 +356,17 @@ export function answerMessage(q: Pick<Question, "id" | "title" | "mode" | "big" 
 /** Parses an answer message back into its parts, for the chat card. The answer and the note may run over several lines. */
 export function parseAnswerMessage(text: string): { id: string; title: string; choice: string; label: string | null; words: string | null } | null {
   const lines = text.trim().split("\n");
-  const head = /^Follow-up answer ([QD]\d+) \((.+?)\): (.*)$/.exec(lines[0] ?? "");
+  const head = /^Follow-up answer ([QD]\d+) \((.+?)\): ([\s\S]*)$/.exec(lines[0] ?? "");
   if (!head) return null;
   // Each part runs to the next line Follow-up adds itself.
   let i = 1;
   const upToTrailer = (first: string) => { const part = [first]; while (i < lines.length && !ANSWER_TRAILER.test(lines[i])) part.push(lines[i++]); return part.join("\n").trim(); };
   const answer = upToTrailer(head[3]);
   const other = /^Something else \u2014 "([\s\S]*)"$/.exec(answer);
-  if (other) return { id: head[1], title: head[2], choice: OTHER_LABEL, label: null, words: other[1].trim() || null };
+  if (other) return { id: head[1], title: head[2], choice: OTHER_LABEL, label: null, words: spokenWords(other[1]) || null };
   const added = lines[i]?.startsWith("The developer added: ") ? (i++, upToTrailer(lines[i - 1].slice("The developer added: ".length))) : "";
   const pick = /^([^\u2014]+?)(?: \u2014 ([\s\S]+))?$/.exec(answer);
-  return { id: head[1], title: head[2], choice: (pick?.[1] ?? answer).trim(), label: pick?.[2]?.trim() ?? null, words: added || null };
+  return { id: head[1], title: head[2], choice: spokenWords(pick?.[1] ?? answer), label: pick?.[2] ? spokenWords(pick[2]) : null, words: spokenWords(added) || null };
 }
 
 /**
@@ -391,13 +417,30 @@ const stem = (t: string) => t.length > 4 ? t.replace(/(ations|ation|ings|ing|ed|
 export function questionTokens(text: string, keepStop = false): Set<string> {
   return tokensOf(wordsOf(text), keepStop);
 }
-const wordsOf = (text: string) => text.toLowerCase().replace(/^[a-z][:.)]\s+/, "").replace(/['\u2019]s\b/g, "").split(/[^a-z0-9]+/).filter(Boolean);
+const wordsOf = (text: string) => text.toLowerCase().replace(/^[a-z][:.)]\s+/, "").replace(/['\u2019]s\b/g, "").split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean);
 const tokensOf = (words: string[], keepStop: boolean) => new Set(words.filter(w => keepStop || !STOP.has(w)).map(stem));
 const jaccard = (a: Set<string>, b: Set<string>) => { if (!a.size && !b.size) return 1; let n = 0; for (const t of a) if (b.has(t)) n++; return n / (a.size + b.size - n); };
 const contained = (a: Set<string>, b: Set<string>) => { const [small, big] = a.size <= b.size ? [a, b] : [b, a]; if (!small.size) return 0; let n = 0; for (const t of small) if (big.has(t)) n++; return n / small.size; };
 
+/**
+ * The names an ask holds: what tells one ask from another that reads the same. An issue key, a number, a version, a
+ * path, a repo or branch, `code`, camelCase, or a lone capital ("plan B"). Told by shape, so any tracker's work.
+ */
+function namesOf(text: string): Set<string> {
+  const names = new Set<string>();
+  for (const [, code] of text.matchAll(/`([^`\n]+)`/g)) names.add(code!.toLowerCase());
+  for (const [raw] of text.replace(/`[^`\n]+`/g, " ").matchAll(/[\p{L}\p{N}][\p{L}\p{M}\p{N}._/@:#+-]*/gu)) {
+    const word = raw.replace(/[._/@:#+-]+$/, "");
+    if (/\p{N}/u.test(word) || /[._/@:#-]/.test(word) || /\p{Ll}\p{Lu}/u.test(word) || /^[B-HJ-Z]$/.test(word)) names.add(word.toLowerCase());
+  }
+  return names;
+}
+const missing = (a: Set<string>, b: Set<string>) => { let n = 0; for (const t of a) if (!b.has(t)) n++; return n; };
+/** Each names something the other doesn't. A name on one side only is detail added ("PR 6's gate" for "the gate"). */
+const namesConflict = (a: Set<string>, b: Set<string>) => a.size > 0 && b.size > 0 && missing(a, b) > 0 && missing(b, a) > 0;
+
 export type QuestionShape = { title: string; question: string; options: { label: string }[] };
-type Features = { title: string; question: string; labels: string[]; t: Set<string>; q: Set<string>; both: Set<string>; options: Set<string>[]; specific: number };
+type Features = { title: string; question: string; labels: string[]; t: Set<string>; q: Set<string>; both: Set<string>; options: Set<string>[]; specific: number; names: Set<string>; optionNames: Set<string> };
 /**
  * Each question's token sets, built once (invariant a-check-costs-linear-in-its-workspace). 2026-11-13: the status
  * check's duplicate scan tokenized both sides of every pair, O(Q²) tokenizations, 1.6 MB of a 4 MB check on a
@@ -409,7 +452,8 @@ function featuresOf(x: QuestionShape): Features {
   const hit = features.get(x);
   if (hit && hit.title === x.title && hit.question === x.question && hit.labels.length === x.options.length && hit.labels.every((l, i) => l === x.options[i]!.label)) return hit;
   const t = questionTokens(x.title), q = questionTokens(x.question);
-  const f: Features = { title: x.title, question: x.question, labels: x.options.map(o => o.label), t, q, both: new Set([...t, ...q]), options: [], specific: 0 };
+  const f: Features = { title: x.title, question: x.question, labels: x.options.map(o => o.label), t, q, both: new Set([...t, ...q]), options: [], specific: 0,
+    names: namesOf(`${x.title}\n${x.question}`), optionNames: namesOf(x.options.map(o => o.label.replace(/^[A-Za-z][:.)]\s+/, "")).join("\n")) };
   const plain = new Set<string>();
   for (const o of x.options) { const words = wordsOf(o.label); f.options.push(tokensOf(words, true)); for (const t of tokensOf(words, false)) plain.add(t); }
   f.specific = plain.size;
@@ -419,7 +463,28 @@ function featuresOf(x: QuestionShape): Features {
 /** How alike two questions read: 0-1 over the title, the question and both together. */
 export function textSimilarity(a: QuestionShape, b: QuestionShape): number {
   const fa = featuresOf(a), fb = featuresOf(b);
-  return Math.max(jaccard(fa.t, fb.t), jaccard(fa.q, fb.q), jaccard(fa.both, fb.both));
+  const both = jaccard(fa.both, fb.both);
+  // A title of a word or two ("Merge it?") says nothing about which ask it is, so it never carries a match by itself.
+  const title = Math.min(fa.t.size, fb.t.size) >= 3 ? jaccard(fa.t, fb.t) : 0;
+  // Nor does the same body ("OK to go ahead?") under titles that share nothing with the other ask.
+  const body = fa.q.size && fb.q.size && (shares(fa.t, fb.both) || shares(fb.t, fa.both)) ? jaccard(fa.q, fb.q) : 0;
+  return Math.max(title, body, both);
+}
+const shares = (a: Set<string>, b: Set<string>) => !a.size || missing(a, b) < a.size;
+/**
+ * Whether two asks that read alike are about different things: their names differ, or one repeats the other nearly word
+ * for word with a word or two swapped ("Deploy to staging?" / "Deploy to production?"). An ask put in other words
+ * differs in more than that. Told apart wrongly, the developer sees two cards; merged wrongly, a decision is lost.
+ * A swapped word can't say which it is ("Start" / "Create" a workspace, but "Merge" / "Close" #12), so `swaps: "alike"`
+ * leaves that rule out: against what the developer dismissed, and to name the open question a new one may repeat.
+ */
+type Swaps = "apart" | "alike";
+function asksApart(a: QuestionShape, b: QuestionShape, swaps: Swaps = "apart"): boolean {
+  const fa = featuresOf(a), fb = featuresOf(b);
+  if (namesConflict(fa.names, fb.names)) return true;
+  if (swaps === "alike") return false;
+  const gone = missing(fa.both, fb.both);
+  return gone > 0 && gone <= 2 && gone === missing(fb.both, fa.both);
 }
 /** Share of options that have a counterpart ("Memoize the gate" ~ "A: memoize"). Both free-answer: 1; one only: 0. */
 export function optionOverlap(a: QuestionShape, b: QuestionShape): number {
@@ -432,20 +497,22 @@ export function optionOverlap(a: QuestionShape, b: QuestionShape): number {
 }
 /**
  * `same`: the same question again (return the open one). `changed`: the same decision with materially different options
- * (the new one supersedes it). null: a different question.
+ * (the new one supersedes it), options that name other things included. null: a different question.
  */
-export function compareQuestions(a: QuestionShape, b: QuestionShape): "same" | "changed" | null {
-  const text = textSimilarity(a, b), options = optionOverlap(a, b);
-  if (text >= 0.6) return options >= 0.67 ? "same" : "changed";
+export function compareQuestions(a: QuestionShape, b: QuestionShape, swaps: Swaps = "apart"): "same" | "changed" | null {
+  const text = textSimilarity(a, b);
+  if (text < 0.3 || asksApart(a, b, swaps)) return null;
+  const options = optionOverlap(a, b), otherNames = namesConflict(featuresOf(a).optionNames, featuresOf(b).optionNames);
+  if (text >= 0.6) return options >= 0.67 && !otherNames ? "same" : "changed";
   // A reworded question with the same options ("How should the gate's added cost be handled?" / "How should PR 6's gate
   // handle the cost increase?", both memoize / as is / prefilter).
   // Generic options (Yes / No, Keep / Defer) say nothing about which question it is, so they never carry a match.
   const specific = featuresOf(a).specific >= 3;
-  if (text >= 0.3 && specific && a.options.length >= 2 && options >= 0.99 && a.options.length === b.options.length) return "same";
+  if (specific && !otherNames && a.options.length >= 2 && options >= 0.99 && a.options.length === b.options.length) return "same";
   return null;
 }
 /** Near-identical: the only match allowed across two different askers in one workspace. */
-const nearIdentical = (a: QuestionShape, b: QuestionShape) => textSimilarity(a, b) >= 0.85 && optionOverlap(a, b) >= 0.99;
+const nearIdentical = (a: QuestionShape, b: QuestionShape, swaps: Swaps = "apart") => textSimilarity(a, b) >= 0.85 && optionOverlap(a, b) >= 0.99 && compareQuestions(a, b, swaps) === "same";
 
 /**
  * The open question in this workspace that `input` repeats, if any. Candidates are the asker's own open questions and
@@ -453,42 +520,55 @@ const nearIdentical = (a: QuestionShape, b: QuestionShape) => textSimilarity(a, 
  * identity (the task and its revision) and never match.
  */
 /** Matching reads only what list views carry (ListQuestion), so Home's invariant checks run on the list form too. */
-type Matchable = QuestionShape & Pick<Question, "id" | "answer" | "closed" | "taskRevision" | "askedBy" | "via">;
-export function findOpenMatch<Q extends Matchable>(questions: readonly Q[], input: QuestionShape, askedBy: string | null): { question: Q; verdict: "same" | "changed" } | null {
+type Matchable = QuestionShape & Pick<Question, "id" | "answer" | "closed" | "taskRevision" | "askedBy" | "askedAt" | "via">;
+export function findOpenMatch<Q extends Matchable>(questions: readonly Q[], input: QuestionShape, askedBy: string | null, /** Questions that already stand for another decision of the same call. */ taken: readonly string[] = [], swaps: Swaps = "apart"): { question: Q; verdict: "same" | "changed" } | null {
   let best: { question: Q; verdict: "same" | "changed"; score: number } | null = null;
   for (const q of questions) {
-    if (!isOpen(q) || q.taskRevision !== null) continue;
+    if (!isOpen(q) || q.taskRevision !== null || taken.includes(q.id)) continue;
     const own = q.askedBy === askedBy || q.via === "needs_you";
-    const verdict = own ? compareQuestions(input, q) : nearIdentical(input, q) ? "same" : null;
+    const verdict = own ? compareQuestions(input, q, swaps) : nearIdentical(input, q, swaps) ? "same" : null;
     if (!verdict) continue;
     const score = textSimilarity(input, q) + optionOverlap(input, q);
     if (!best || score > best.score) best = { question: q, verdict, score };
   }
   return best && { question: best.question, verdict: best.verdict };
 }
+/** The open question a new one repeats but for a word or two swapped: it gets its own card, and the reply names this one. */
+export const findNearMatch = <Q extends Matchable>(questions: readonly Q[], input: QuestionShape, askedBy: string | null, taken: readonly string[] = []): Q | null =>
+  findOpenMatch(questions, input, askedBy, taken, "alike")?.question ?? null;
 
 /**
  * The dismissed question `input` repeats, if any: the same candidates and rule as findOpenMatch, over questions the
  * developer dismissed. A re-ask returns it instead of a new card, so an agent can't bring back what the developer set
- * aside (no re-ask loop); `supersedes` is the way to ask again when something really changed.
+ * aside (no re-ask loop); `supersedes` is the way to ask again when something really changed. Agents repeat themselves
+ * with a word swapped, so that alone never brings one back; the question that reads the same without a swap goes first.
  */
-export function findDismissedMatch<Q extends Matchable>(questions: readonly Q[], input: QuestionShape, askedBy: string | null): Q | null {
-  for (let i = questions.length - 1; i >= 0; i--) {
+export function findDismissedMatch<Q extends Matchable>(questions: readonly Q[], input: QuestionShape, askedBy: string | null, taken: readonly string[] = []): Q | null {
+  for (const swaps of ["apart", "alike"] as const) for (let i = questions.length - 1; i >= 0; i--) {
     const q = questions[i];
-    if (!isDismissed(q) || q.taskRevision !== null) continue;
+    if (!isDismissed(q) || q.taskRevision !== null || taken.includes(q.id)) continue;
     const own = q.askedBy === askedBy || q.via === "needs_you";
-    if ((own ? compareQuestions(input, q) : nearIdentical(input, q) ? "same" : null) === "same") return q;
+    if ((own ? compareQuestions(input, q, swaps) : nearIdentical(input, q, swaps) ? "same" : null) === "same") return q;
   }
   return null;
 }
 
-/** Open questions that repeat an older open one in the same workspace: [duplicate, original] pairs. The invariant. */
+/** One decision given twice in one call: the same words, in the same order, with the same options. */
+export function sameDecision(a: { question: string; options?: readonly { label: string }[] }, b: { question: string; options?: readonly { label: string }[] }): boolean {
+  const flat = (d: typeof a) => [d.question, ...(d.options ?? []).map(o => o.label)].map(s => s.toLowerCase().replace(/\s+/g, " ").trim()).join("\n");
+  return flat(a) === flat(b);
+}
+
+/**
+ * Open questions that repeat an older open one in the same workspace: [duplicate, original] pairs. The invariant.
+ * Decisions of one needs_you call are different ones, however alike they read, so they never repeat each other.
+ */
 export function duplicateOpenQuestions<Q extends Matchable>(questions: readonly Q[]): { duplicate: Q; of: Q }[] {
   const out: { duplicate: Q; of: Q }[] = [];
   const kept: Q[] = [];
   for (const q of questions) {
     if (!isOpen(q)) continue;
-    const match = q.taskRevision === null ? findOpenMatch(kept, q, q.askedBy) : null;
+    const match = q.taskRevision === null ? findOpenMatch(kept, q, q.askedBy, q.via === "needs_you" ? kept.filter(k => k.via === "needs_you" && k.askedAt === q.askedAt).map(k => k.id) : []) : null;
     if (match?.verdict === "same") out.push({ duplicate: q, of: match.question }); else kept.push(q);
   }
   return out;
@@ -505,6 +585,8 @@ export function duplicateOpenQuestions<Q extends Matchable>(questions: readonly 
 /** The question ids a text names ("Q1: may I ...", "see Q12"), in order. */
 export const questionRefs = (text: string): string[] => [...new Set([...text.matchAll(/\bQ(\d+)\b/g)].map(m => `Q${m[1]}`))];
 const SUPERSEDED = /^(?:Superseded by|Duplicate of|Already asked as|Already answered as) (Q\d+)\./;
+/** The question that took this one's place, from how it closed; null when none did. */
+export const replacedBy = (closed: unknown): string | null => SUPERSEDED.exec((closed as { reason?: string } | null | undefined)?.reason ?? "")?.[1] ?? null;
 /**
  * Where a decision lives now: the question itself, or the one that replaced it ("Superseded by Q7."). Null when it was
  * withdrawn (it no longer asks anything) or isn't in this workspace. A dismissed question still stands for its decision.
@@ -523,9 +605,10 @@ export function currentQuestion<Q extends Pick<Question, "id" | "answer" | "clos
 /** The ask leads with this question's id: "Q4: ...", "Q4 - ...", "Q4 (...", "(Q4) ...", never "Q40". */
 const leadsWith = (ask: string, id: string) => new RegExp(`^[\\s(\\[]*${id}(?!\\d)`).test(ask);
 /** True when an ask restates `q` (its words, apart from the Q reference, are mostly the question's, title's or options'). */
-function askRepeats(ask: string, q: QuestionShape): boolean {
+function askRepeats(ask: string, q: QuestionShape, swaps: Swaps): boolean {
   const words = tokensOf(wordsOf(ask.replace(/\bQ\d+\b/g, " ")), false);
   if (!words.size) return true;
+  if (asksApart({ title: "", question: ask.replace(/\bQ\d+\b/g, " "), options: [] }, q, swaps)) return false;
   const f = featuresOf(q);
   const theirs = new Set([...f.both, ...f.options.flatMap(o => [...o])]);
   return contained(words, theirs) >= 0.5;
@@ -541,6 +624,8 @@ export function findTaskCover<Q extends Coverable>(o: { id: string; title: strin
   const ask = o.ask?.trim();
   if (!ask) return null;
   const asked = (q: Q | null): q is Q => !!q && q.taskRevision === null;
+  // A word swapped never brings a dismissed question back, as a task's card either.
+  const swaps = (q: Q): Swaps => isDismissed(q) ? "alike" : "apart";
   let settled: Q | null = null;
   const consider = (q: Q, restated: boolean): Q | null => {
     if (isOpen(q)) return q;
@@ -554,7 +639,7 @@ export function findTaskCover<Q extends Coverable>(o: { id: string; title: strin
     const named = questions.find(x => x.id === id);
     const q = currentQuestion(questions, id);
     if (!asked(q)) continue;
-    const links = leadsWith(ask, id) || askRepeats(ask, q) || q.taskId === o.id || named?.taskId === o.id;
+    const links = leadsWith(ask, id) || askRepeats(ask, q, swaps(q)) || q.taskId === o.id || named?.taskId === o.id;
     if (!links) continue;
     const hit = consider(q, true);
     if (hit) return hit;
@@ -562,7 +647,7 @@ export function findTaskCover<Q extends Coverable>(o: { id: string; title: strin
   for (let i = questions.length - 1; i >= 0; i--) {
     const q = questions[i];
     if (q.taskId !== o.id || !asked(q) || (q.closed && !q.answer && !q.closed.dismissed)) continue;
-    const hit = consider(q, askRepeats(ask, q) || !!compareQuestions({ title: o.title, question: ask, options: [] }, q));
+    const hit = consider(q, askRepeats(ask, q, swaps(q)) || !!compareQuestions({ title: o.title, question: ask, options: [] }, q, swaps(q)));
     if (hit) return hit;
   }
   const match = findOpenMatch(questions, { title: o.title, question: ask, options: [] }, mainAgentId);
@@ -578,10 +663,10 @@ export function findTaskCover<Q extends Coverable>(o: { id: string; title: strin
 // from the same agent, and no brief pointed at them; 4 of those cards were made in the brief's own turn.
 
 /** The one option of an action-shaped task card: the developer did it. Something else stays for "I can't" and more. */
-export const TASK_DONE = { letter: "A", label: "Done", consequence: "Tells the agent it's done. Add a note if there's more to say." } as const;
+export const TASK_DONE = { letter: "A", label: "Done", consequence: "Tells the agent it's done." } as const;
 /**
  * one-done-button: a card whose one answer is Done (a blocked task's action, need=action) is answered by one Done
- * button on every surface, never an option to pick and then Send. Add note and Reply instead stay quiet beside it.
+ * button on every surface, never an option to pick and then Send. Reply stays quiet beside it, for anything more.
  */
 export const isDoneOnly = (q: { options: readonly { letter?: string; label?: string }[]; need?: string | null }): boolean =>
   q.need === "action" && q.options.length === 1 && q.options[0].letter === TASK_DONE.letter && q.options[0].label === TASK_DONE.label;
@@ -610,9 +695,12 @@ export function taskCardsFor<Q extends QuestionShape & Pick<Question, "id" | "an
   const text = `${call.ask} ${call.context ?? ""}`;
   const named = new Set(questionRefs(text));
   const words = tokensOf(wordsOf(text.replace(/\bQ\d+\b/g, " ")), false);
+  const brief = { title: "", question: call.ask.replace(/\bQ\d+\b/g, " "), options: [] };
   return questions.filter(q => {
     if (q.via !== "task" || !isOpen(q)) return false;
     if (named.has(q.id)) return true;
+    // "Merge #14" is not the card that says "Merge #12", however many words they share.
+    if (asksApart(brief, { title: "", question: q.question, options: [] })) return false;
     const theirs = featuresOf(q).q;
     let n = 0; for (const t of theirs) if (words.has(t)) n++;
     if (!n) return false;
@@ -807,12 +895,12 @@ export const repeatsTitle = (question: string, title: string): boolean => {
  * question and in the 'attachment'". A link written as Markdown keeps its own words; a bare URL with a labelled link
  * becomes `[label](url)`; links the text doesn't carry stay below it.
  */
-export function questionText<L extends { url?: string | null; label?: string | null }>(question: string, links: readonly L[], repeats = false): { text: string; below: L[] } {
+export function questionText<L extends { url?: string | null; label?: string | null }>(question: string, links: readonly L[], repeats = false, /** What the text can name (an-ask-shows-its-links, `askPrs`): a PR or an issue it names is a link there, so its own chip goes. */ known: readonly Change[] = []): { text: string; below: L[] } {
   // a-question-never-repeats-its-title (invariant 1160): a question that only says its title again (`repeatsTitle`)
   // has no body under the title that heads it.
   let text = repeats ? "" : question;
   const below: L[] = [];
-  for (const link of links) {
+  for (const link of unnamedLinks(text, links, known)) {
     const url = link.url?.trim();
     if (!url || !text.includes(url)) { below.push(link); continue; }
     const label = link.label?.replace(/[[\]]/g, "").trim();

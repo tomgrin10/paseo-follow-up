@@ -54,6 +54,7 @@ import { seedOrder, seedClock } from "./seed-order.mjs";
 import { launchBrowser } from "./harness-browser.mjs";
 import { isNodesRead, isPageSearch, nodesReply, rememberSearch } from "./split-search-stub.mjs";
 import { loadScenes, seedConflict, traitsFor } from "./shots/index.mjs";
+import { writeCodexHost } from "./codex-host.mjs";
 import { numberedLine } from "./numbered-line.mjs";
 
 import { linkRuntimeDeps } from "./plugin-deps.mjs";
@@ -463,6 +464,8 @@ else if (process.argv[2] === "api" && process.argv.includes("POST") && /pulls\\/
 // assistant-cards' PRs answer faster: eight at once under load would pass the client's RPC timeout at 3.5 s each.
 // The states card's #2264 answers slowly, so its row is caught on "Requesting…".
 }, /pulls\\/2264\\//.test(process.argv.find(a => a.includes("requested_reviewers")) || "") ? 9000 : /pulls\\/(2241|2243|2246|2248|2250|412|415|417)\\//.test(process.argv.find(a => a.includes("requested_reviewers")) || "") ? 1200 : 3500);
+// merged-fold: production is behind every merge the deploy check asks about.
+else if (process.argv[2] === "api" && /\\/compare\\//.test(process.argv[3] || "")) { console.log('{"status":"ahead"}'); process.exit(0); }
 // rerun-checks (invariant 834): a commit's check runs as GitHub's REST lists them, and a rerun marks its PR's failed
 // checks running again, as GitHub does once it queues them.
 else if (process.argv[2] === "api" && /\\/commits\\/[0-9a-f]+\\/check-runs/.test(process.argv[3] || "")) {
@@ -491,7 +494,7 @@ for (const m of query.matchAll(/(p\\d+):pullRequest\\(number:(\\d+)\\)/g)) {
   const base = p.base ?? "main";
   repository[m[1]] = { number: n, title: p.title, url: "https://github.com/" + (p.repo ?? "example/app") + "/pull/" + n, state: p.state, headRefName: "branch-" + n, headRefOid: p.head ?? "0f3c9a" + n, baseRefName: base,
     isDraft: !!p.draft, mergeable: p.conflict ? "CONFLICTING" : "MERGEABLE", mergeStateStatus: p.conflict ? "DIRTY" : p.draft ? "DRAFT" : "CLEAN", reviewDecision: p.changes ? "CHANGES_REQUESTED" : p.approved ? "APPROVED" : "REVIEW_REQUIRED",
-    mergedAt: p.state === "MERGED" ? p.mergedAt ?? "2026-03-04T08:00:00Z" : null, mergeCommit: p.state === "MERGED" ? { oid: "9a1b2c" + n } : null, isInMergeQueue: false, autoMergeRequest: p.auto ? { enabledAt: "2026-03-04T08:00:00Z", mergeMethod: "SQUASH" } : null,
+    mergedAt: p.state === "MERGED" ? p.mergedAt ?? "2026-03-04T08:00:00Z" : null, mergeCommit: p.state === "MERGED" ? { oid: p.merge ?? "9a1b2c" + n } : null, isInMergeQueue: false, autoMergeRequest: p.auto ? { enabledAt: "2026-03-04T08:00:00Z", mergeMethod: "SQUASH" } : null,
     author: { login: p.author },
     reviewRequests: { pageInfo: { hasNextPage: false }, nodes: (p.reviewers ?? []).map(l => ({ requestedReviewer: user(l) })) },
     latestReviews: { pageInfo: { hasNextPage: false }, nodes: [...(p.reviewed ?? []).map(l => ({ state: "APPROVED", author: user(l) })), ...(p.changes ?? []).map(l => ({ state: "CHANGES_REQUESTED", author: user(l) }))] },
@@ -546,7 +549,7 @@ const items = process.argv.some(a => a.startsWith("You turn read-only lookup res
 const compass = process.argv.some(a => a.startsWith("You read messages for one developer"));
 if (!plan && !items && !compass) { process.stderr.write("not logged in"); process.exit(1); }
 let input = ""; process.stdin.on("data", d => input += d); process.stdin.on("end", () => {
-  const value = compass ? { notes: [], retracts: [], nothing: true } : plan ? { calls: [{ tool: "search_tickets", args: { query: "waiting on me", limit: "10" } }] }
+  const value = compass ? { notes: [], retracts: [], nothing: true } : plan ? { reads: [{ tool: "search_tickets", args: { query: "waiting on me", limit: "10" } }] }
     : { items: [
       { title: "T-7: review the retry limits for soft declines", why: "Waiting on your review, due tomorrow", url: "https://tracker.example/T-7", due: "2026-03-03" },
       { title: "T-12: bob asked about the refund export", why: "A question waiting on you since yesterday", url: "https://tracker.example/T-12", due: null },
@@ -740,7 +743,7 @@ const WORKSPACES = [
       rpc("follow.link-item", { ref: "https://example.slack.com/archives/C0BILLING1/p1772614800000100", title: "#billing: which declines are soft?", why: "Where support asked for declined-card retries" }),
       rpc("follow.link-item", { ref: "https://example.com/docs/billing/retries", title: "Retry notes", why: "The backoff schedule and its limits" }),
       bash("pnpm test billing", "pass 87"),
-      rpc("follow.ask-question", { title: "fail with card_declined retry", question: "Should charges that fail with card_declined retry, or only network failures?",
+      rpc("follow.ask-question", { title: "Which failed charges should retry?", question: "Should charges that fail with card_declined retry, or only network failures?",
         options: [{ letter: "A", label: "Only network failures", consequence: "Today's behavior. Declined cards go straight to the dunning email." },
           { letter: "B", label: "Retry card_declined once after 24 hours", consequence: "Recovers some soft declines for one extra charge attempt per invoice." },
           { letter: "C", label: "Retry every failure with the same backoff", consequence: "Highest recovery, but card networks can flag repeated declines." }],
@@ -4888,7 +4891,7 @@ async function shootAll({ shoot, seeded, plugin, home, cli, call }) {
     if (name === "pill") await shoot("pill", DESKTOP, "dark", async page => {
       await openChat(page, "Billing retries", billing.prompt);
       await page.getByRole("button", { name: /^Follow-up · / }).last().click();
-      await page.getByText("fail with card_declined retry").last().waitFor();
+      await page.getByText("Which failed charges should retry?").last().waitFor();
     });
     if (name === "pr-sheet") await shoot("pr-sheet", DESKTOP, "dark", async page => {
       await openChat(page, "Billing retries", billing.prompt);
@@ -4898,16 +4901,23 @@ async function shootAll({ shoot, seeded, plugin, home, cli, call }) {
       await page.getByText(/check.*failed.*test/i).first().waitFor();
     });
     if (name === "phone") await shoot.side("phone", "light", [
-      { viewport: PHONE, drive: async page => { await openHome(page); await page.setViewportSize(PHONE); await homeRow(page, "Billing retries"); } },
-      // 2.7.0 lists Q1 as a compact row on a phone; its title opens it with every option. The dock's button is
-      // whichever of Sign off / Send to agent shows (clearDock scrolls the card clear of it).
+      { viewport: PHONE, drive: async page => {
+        await openHome(page); await page.setViewportSize(PHONE); await homeRow(page, "Billing retries");
+        // Capture parks the pointer in the bottom left corner, which is a row here: its hint would cover the list.
+        page.keepPointer = true; await page.mouse.move(1, 1);
+        await page.getByText("Long-press for quick actions").filter({ visible: true }).first().waitFor({ state: "hidden" });
+      } },
+      // From the top, so the workspace's name shows whole above its question.
       { viewport: PHONE, drive: async page => {
         await openHome(page); await page.setViewportSize(PHONE); await openHomeRow(page, "Billing retries");
         // The compact row's chip carries option A's label too, so only the question's own text says the card is open.
         const question = page.getByText(/^Should charges that fail with card_declined retry, or only network failures\?$/).filter({ visible: true });
-        if (!(await question.count())) await page.getByText(/^Fail with card_declined retry/).filter({ visible: true }).last().click();
+        // Its row's toggle, by its name: Activity's timeline shows the same title further down. "Show" is closed, "Hide"
+        // is open already, and pressing that would close it.
+        const toggle = page.getByRole("button", { name: /^(Show|Hide) Which failed charges should retry\?/ }).filter({ visible: true }).first();
+        await toggle.waitFor();
+        if (/^Show/.test(await toggle.getAttribute("aria-label") ?? "")) await toggle.click();
         await question.first().waitFor();
-        for (const dock of [MOVES.signOff, "Send to agent"]) if (await page.getByRole("button", { name: dock }).filter({ visible: true }).count()) { await clearDock(page, "Only network failures", dock); break; }
       } },
     ]);
     if (name === "linked-items") await shoot("linked-items", DESKTOP, "dark", async page => {
@@ -5219,7 +5229,7 @@ async function shootAll({ shoot, seeded, plugin, home, cli, call }) {
     // One Needs you block per surface: each state on the panel (desktop) and Home's detail pane (desktop and phone),
     // light and dark. Tall panel frames so the block, Tasks and their neighbours all fit.
     const states = [
-      { state: "brief-same-q", title: "Billing retries", prompt: billing.prompt, wait: "fail with card_declined retry" },
+      { state: "brief-same-q", title: "Billing retries", prompt: billing.prompt, wait: "Which failed charges should retry?" },
       { state: "brief-other-q", ...pick("ny-other"), wait: "Approve the staging export bucket" },
       { state: "two-qs", ...pick("ny-two"), wait: "Limit scope" },
       { state: "q-no-brief", ...pick("ny-lone"), wait: "Missing keys" },
@@ -8525,9 +8535,10 @@ try {
   // A stranger's Paseo has its defaults: the agent MCP on, and Claude and Codex on, found on PATH or not. Each points at
   // this run's own path (the stand-in, or nothing), so the host's real CLI is never found.
   // Claude and Codex stay on (`real`) because their command is this run's own, never the host's.
-  const onboardingProviders = variant ? Object.keys(PROVIDER_TOOLS) : [];
+  // codex-host: Codex is on in this Paseo (Follow-up asks only the agent CLIs that are).
+  const onboardingProviders = variant ? Object.keys(PROVIDER_TOOLS) : wants("codex-host") ? ["codex"] : [];
   await fs.writeFile(join(home, "config.json"), JSON.stringify(harnessConfig({ port, webUi: true, mcp: !!variant, real: onboardingProviders,
-    providers: Object.fromEntries(onboardingProviders.map(id => [id, { command: { mode: "replace", argv: [join(variant.providers.includes(id) ? bin : join(root, "not-installed"), id)] } }])) })));
+    providers: Object.fromEntries(onboardingProviders.map(id => [id, { command: { mode: "replace", argv: [join(!variant || variant.providers.includes(id) ? bin : join(root, "not-installed"), id)] } }])) })));
   // One pack at a time per checkout: prepack writes the shipped client entry (index.client.ts) into the checkout and
   // postpack deletes it, so a run packing beside another lost it to the other's postpack. Its tarball then had only the
   // source entry, and Paseo 0.21.5's build refused shared/own-version.ts's package.json import (outside-runs, 2026-12-18).
@@ -8585,7 +8596,8 @@ try {
   if (variant?.gh) await fs.writeFile(join(root, "gh-auth"), `#!/bin/sh\n[ "$1" = auth ] && [ "$2" = token ] && echo fixture-token-example && exit 0\nexit 1\n`);
   // No mcpproxy for a stranger: harnessEnv's stub, which exits like a missing tool. overseer-setup: a teammate's host,
   // where mcpproxy isn't installed at all (ENOENT, below), so the agent reader is the host and the invite shows.
-  const noMcpproxy = !!variant || only.includes("overseer-setup");
+  const bareHost = only.includes("overseer-setup") || wants("codex-host");
+  const noMcpproxy = !!variant || bareHost;
   await fs.writeFile(join(home, "linear-fixture.json"), JSON.stringify(linearIssues()));
   await fs.writeFile(join(home, "linear-list.json"), JSON.stringify(wants("linear-new-issues") ? newIssues() : []));
   if (!noMcpproxy) {
@@ -8598,6 +8610,8 @@ try {
   else if (only.includes("morning-brief")) { await fs.writeFile(join(bin, "claude"), fakeAskClaude()); await fs.chmod(join(bin, "claude"), 0o700); summariesOnClaude = true; }
   // overseer-setup: Claude Code with no MCP servers yet (`claude mcp list`), and nothing else it answers: no model runs.
   else if (only.includes("overseer-setup")) { await fs.writeFile(join(bin, "claude"), `#!/bin/sh\ncase "$1 $2" in "mcp list") echo "No MCP servers configured."; exit 0;; esac\ncase "$1" in --version|-v) echo "claude 1.0.0 (stand-in)"; exit 0;; esac\nexit 1\n`); await fs.chmod(join(bin, "claude"), 0o700); }
+  // any-source: a host with Codex and one invented MCP server of an odd shape, and no other agent CLI.
+  else if (wants("codex-host")) await writeCodexHost({ bin, home, now: BASE + VIEW });
   else if (wants("compass-claude")) { await fs.writeFile(join(bin, "claude"), fakeCompassClaude()); await fs.chmod(join(bin, "claude"), 0o700); summariesOnClaude = true; }
   // switches only: every mcpproxy and claude run is logged (real ms, its arguments), for the off-means-off count.
   if (only.includes("switches")) for (const name of ["mcpproxy", "claude"]) {
@@ -8613,12 +8627,14 @@ try {
   // view-r: the same file, off (no meter, nothing held) until the ov-held-* shots put the host's CPU under load.
   if (only.includes("view-r") && !process.env.FOLLOW_SHOTS_CGROUP) { process.env.FOLLOW_SHOTS_CGROUP = join(root, "cgroup.json"); await fs.writeFile(process.env.FOLLOW_SHOTS_CGROUP, JSON.stringify({ high: 1000, current: 220, on: false })); }
 
-  const env = harnessEnv(root, { home, strip: github.strip, set: { ...github.env, FOLLOW_UP_HOOKED_PROVIDERS: FIXTURE_PROVIDER, ...(process.env.FOLLOW_SHOTS_CGROUP ? { FOLLOW_SHOTS_CGROUP: process.env.FOLLOW_SHOTS_CGROUP } : {}), ...(argv.includes("--overseer-review") || PASTE_LIKE(only) || wants("overseer-provider") ? { FOLLOW_UP_OVERSEER_PROVIDER: "followup-fixture/fixture" } : {}), ...(PASTE_LIKE(only) || only.includes("your-questions") ? { FOLLOW_UP_HARNESS_IMAGE_PROVIDERS: "followup-fixture" } : {}), ...(only.includes("whats-new") ? { FOLLOW_UP_UPDATES_DEMO: "1" } : {}), ...(only.includes("send-setup") || only.includes("approvals") ? { FOLLOW_UP_SEND_TO_PASEO_SOURCE: join(root, "send-to-paseo-stub") } : {}), ...(only.includes("gitlab") || only.includes("prs-gitlab") ? { FOLLOW_UP_GLAB_BIN: fileURLToPath(new URL("../tests/fixtures/fake-glab.mjs", import.meta.url)), FAKE_GLAB_FIXTURE: join(root, "glab-fixture.json"), ...(GL_LOG ? { FAKE_GLAB_LOG: GL_LOG } : {}) } : {}), FOLLOW_SHOTS_IMAGES: join(root, "pr-images"), ...(process.env.FOLLOW_SHOTS_SLACK_API ? { FOLLOW_UP_SLACK_API: process.env.FOLLOW_SHOTS_SLACK_API } : {}), PASEO_DAEMON_URL: url, PASEO_SERVER_ID: "srv_followupshots", FIXTURE_MODEL_LABEL: "Agent", PASEO_RELAY_ENABLED: "false", PASEO_WEB_UI_ENABLED: "true", PATH: `${bin}:${process.env.PATH}`, ...((variant && !variant.gh) || (only.includes("prs-gitlab") && PRS_GL === "only") ? { FOLLOW_UP_GH_BIN: join(root, "no-such-dir", "gh") } : {}), FOLLOW_SHOTS_CLOCK: clockFile, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --require ${join(root, "clock.cjs")}`.trim(), TZ: "UTC" } });
+  // A scene's own environment for the daemon (merged-fold's fake production).
+  const sceneEnv = Object.assign({}, ...await Promise.all(SCENES.filter(sc => sc.names.some(n => only.includes(n))).map(sc => sc.env?.({ bin }) ?? {})));
+  const env = harnessEnv(root, { home, strip: github.strip, set: { ...github.env, ...sceneEnv, FOLLOW_UP_HOOKED_PROVIDERS: FIXTURE_PROVIDER, ...(process.env.FOLLOW_SHOTS_CGROUP ? { FOLLOW_SHOTS_CGROUP: process.env.FOLLOW_SHOTS_CGROUP } : {}), ...(argv.includes("--overseer-review") || PASTE_LIKE(only) || wants("overseer-provider") ? { FOLLOW_UP_OVERSEER_PROVIDER: "followup-fixture/fixture" } : {}), ...(PASTE_LIKE(only) || only.includes("your-questions") ? { FOLLOW_UP_HARNESS_IMAGE_PROVIDERS: "followup-fixture" } : {}), ...(only.includes("whats-new") ? { FOLLOW_UP_UPDATES_DEMO: "1" } : {}), ...(only.includes("send-setup") || only.includes("approvals") ? { FOLLOW_UP_SEND_TO_PASEO_SOURCE: join(root, "send-to-paseo-stub") } : {}), ...(only.includes("gitlab") || only.includes("prs-gitlab") ? { FOLLOW_UP_GLAB_BIN: fileURLToPath(new URL("../tests/fixtures/fake-glab.mjs", import.meta.url)), FAKE_GLAB_FIXTURE: join(root, "glab-fixture.json"), ...(GL_LOG ? { FAKE_GLAB_LOG: GL_LOG } : {}) } : {}), FOLLOW_SHOTS_IMAGES: join(root, "pr-images"), ...(process.env.FOLLOW_SHOTS_SLACK_API ? { FOLLOW_UP_SLACK_API: process.env.FOLLOW_SHOTS_SLACK_API } : {}), PASEO_DAEMON_URL: url, PASEO_SERVER_ID: "srv_followupshots", ...(wants("claude-labels") ? { FIXTURE_PROVIDER_LABEL: "Claude", FIXTURE_MODEL_LABEL: "Opus 5.6" } : { FIXTURE_MODEL_LABEL: "Agent" }), PASEO_RELAY_ENABLED: "false", PASEO_WEB_UI_ENABLED: "true", PATH: `${bin}:${process.env.PATH}`, ...((variant && !variant.gh) || (only.includes("prs-gitlab") && PRS_GL === "only") ? { FOLLOW_UP_GH_BIN: join(root, "no-such-dir", "gh") } : {}), FOLLOW_SHOTS_CLOCK: clockFile, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --require ${join(root, "clock.cjs")}`.trim(), TZ: "UTC" } });
   // No gh at all: harnessEnv stubs it with an exit-127 script, and a stranger's host has none.
   if (variant && !variant.gh) await fs.rm(join(root, ".harness-stubs", "gh"), { force: true });
   // overseer-setup: no mcpproxy anywhere on PATH (spawning it is ENOENT, as on a host that never installed it): the stub
   // goes, and so does every directory outside the run that holds a real one (the stubs still shadow claude, gh and the rest).
-  if (only.includes("overseer-setup")) {
+  if (bareHost) {
     await fs.rm(join(root, ".harness-stubs", "mcpproxy"), { force: true });
     // A directory that holds one is replaced by a copy of its links without it, so paseo, node and the rest still resolve.
     const dirs = [];
@@ -9000,10 +9016,12 @@ async function menuBoundsShots({ shoot }) {
       const menu = page.getByRole("menu", { name: "Actions for Billing retries" });
       await bounded(page, menu, "Home row");
       await menu.getByRole("menuitem", { name: "Later", exact: true }).click();
-      await bounded(page, menu, "expanded Later");
+      // Later opens beside the menu (submenus-open-beside-their-item); a resize closes it.
+      await bounded(page, page.getByRole("menu", { name: "Later", exact: true }), "Later's submenu");
+      await bounded(page, menu, "menu beside Later");
       await page.setViewportSize({ width: 900, height: 300 });
       await page.waitForTimeout(200);
-      await bounded(page, menu, "resized expanded menu");
+      await bounded(page, menu, "resized menu");
       const archive = menu.getByRole("menuitem", { name: "Archive workspace…" });
       await archive.scrollIntoViewIfNeeded();
       await archive.click();
@@ -9017,19 +9035,22 @@ async function menuBoundsShots({ shoot }) {
       await row.click({ button: "right", position: { x: 40, y: 12 } });
       await bounded(page, menu, "resized menu capture");
     });
-    // Home's sort is the Display menu's Sort by page (client/home-chrome.tsx DisplayMenu): open it, then its Sort by.
+    // Home's sort is the Display menu's Sort by submenu (client/home-chrome.tsx DisplayMenu): open it, then its Sort by.
     const homeSort = async (page, name) => {
       await page.getByRole("button", { name: /^Display: / }).filter({ visible: true }).first().click();
       const display = page.getByRole("menu", { name: "Display", exact: true });
       await bounded(page, display, `${name} (Display)`);
       await display.getByRole("menuitem", { name: /^Sort by/ }).click();
-      await display.getByRole("menuitem", { name: "Back from Sort by" }).waitFor();
-      await bounded(page, display, name);
+      await bounded(page, page.getByRole("menu", { name: "Sort by", exact: true }), name);
+      await bounded(page, display, `${name}'s menu`);
       return display;
     };
     await shoot("menus-sort-light", { width: 1280, height: 720 }, "light", async page => {
       await openHome(page);
       const sort = await homeSort(page, "Home sort");
+      // The first Escape closes the submenu, the second the menu.
+      await page.keyboard.press("Escape");
+      await sort.waitFor();
       await page.keyboard.press("Escape");
       await sort.waitFor({ state: "hidden" });
       const spec = WORKSPACES.find(w => w.key === "billing");

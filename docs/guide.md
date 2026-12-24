@@ -20,7 +20,7 @@ The first time Follow-up loads, setup opens as a popup: a welcome page with what
 then four short steps and a done page. It takes about two minutes, and **Skip setup** leaves it on any screen with the
 defaults. Close (X) puts it away without losing your place: Home shows **Finish setup**, which opens it again.
 
-<img alt="Follow-up's setup popup, welcome page: the Follow-up logo, a one-line pitch, four features and a Set up Follow-up button" src="screenshots/follow-up-setup.png">
+<img alt="Follow-up's setup popup, welcome page: the Follow-up logo, a one-line pitch, what it adds to your agents, your chats and your pull requests, and a Start button" src="screenshots/follow-up-setup.png">
 
 1. **What Follow-up needs** checks GitHub, GitLab and your agent providers, with the fix to copy for anything missing.
 2. **What Follow-up may do on its own** asks only what sends turns to your agents, answers for them or runs without a
@@ -82,12 +82,12 @@ right after anything that's blocked on you, and wear a small star. **Not importa
 On Paseo 0.16 or newer, Follow-up can also be your sidebar: pick **Follow-up: Needs you** in Settings → Sidebar →
 View. Follow-up 2.0 still runs on Paseo 0.15; there it simply doesn't offer the view.
 
-On Paseo 0.17.1 or newer, a finished workspace's row in Paseo's own sidebar carries a green **Done** badge. Turn it
-off with **Follow-up: Done** in the sidebar's Show menu. Older Paseo versions get a Done label on the row instead.
+On Paseo 0.17.1 or newer, a finished workspace's row in Paseo's own sidebar carries a green **Finished** badge. Turn it
+off with **Follow-up: Finished** in the sidebar's Show menu. Older Paseo versions get a Done label on the row instead.
 
 <img alt="Paseo 0.16's sidebar showing Follow-up's view: workspaces grouped by what they need from you, each with its status, beside the selected workspace's chat" src="screenshots/follow-up-sidebar.png" width="600">
 
-<img alt="The workspace panel beside the agent's chat: 1 of 3 PRs merged, a stack bar, a question to answer, a failed check for the agent to fix and a task waiting on a deploy" src="screenshots/follow-up-panel.png">
+<img alt="A workspace in its own Follow-up tab: 1 of 3 PRs merged, a stack bar, a question to answer, a repair ready to send, the two open PRs and the spec" src="screenshots/follow-up-panel.png">
 
 ### Show only one project or host
 
@@ -152,7 +152,7 @@ it a task. On a wide window the message and the conversation sit side by side. *
 
 The bar above the message box (the pill) shows what needs you in the chat you're in, with the same actions.
 
-<img alt="The composer pill opened: a question to answer, tasks ready to send and an approved PR" src="screenshots/follow-up-pill.png">
+<img alt="The composer pill opened: a question to answer and a repair ready to send" src="screenshots/follow-up-pill.png">
 
 ### A PR
 
@@ -191,9 +191,11 @@ Your agents can do anything you can click in Follow-up, after showing you a plan
 
 ## Updates and What's new
 
-Follow-up updates itself when nothing is busy, and rolls back if an update fails. With Updates set to **Tell me**,
-Home says when any newer stable version is available, including minor and patch releases. On the Beta channel, betas
-show only in Settings → General.
+Follow-up tells you when a new version is out, and you install it with one click. Home says when any newer stable version
+is available, including minor and patch releases; on the Beta channel, betas show only in Settings → General. To have
+new versions install on their own when nothing is busy, turn on **Install automatically** in setup or in Settings →
+General; nothing installs on its own until you do. **Off** stops the regular checks. Either way, Follow-up checks each
+version's npm provenance and hash first, and rolls back if an update fails.
 
 After an update that brings new release notes, Follow-up shows **What's new** once: every version's changes in one
 scroll, newest first, each with its date and an **Installed** tag on the one you run. Scroll down for older versions;
@@ -235,7 +237,7 @@ never posts anything.
 
 Settings (the gear on Home, or ⌘K → **Follow-up: settings**) has seven categories:
 
-- General: updates (Install automatically, Tell me or Off; Stable or Beta), setup, and the release notes.
+- General: updates (Tell me, Install automatically or Off; Stable or Beta), setup, and the release notes.
 - Following: which projects and workspaces Follow-up follows, auto-send, how each repository ships PRs (GitHub or
   Graphite, the merge method, how agents handle review comments: fix and reply, fix only so people write every GitHub comment, or off), and Trust bypass for permission prompts.
 - Reviewers: who **Add reviewers** asks, with a default for every repository and a list per repository.

@@ -1,0 +1,1 @@
+- Works well with also offers MCP Proxy, by lerenn: one place to connect Linear, Slack and other tools for all your agents. It shows once Paseo's plugin list has a version that installs.

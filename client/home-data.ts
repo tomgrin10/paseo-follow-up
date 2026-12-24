@@ -1,5 +1,6 @@
+import { pacedSubscribe } from "./count-pace";
 import { autoSendHold } from "../shared/sending";
-import { Component, createElement, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { memo, useLayoutEffect, Component, createElement, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import * as pluginClient from "@getpaseo/plugin/client";
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { buildHome, type HomeCounts, type HomeModel, type PaseoWorkspaceLite } from "../shared/home";
@@ -15,6 +16,7 @@ import { countedAlerts } from "../shared/source-setup";
 import { workspaceBusy } from "../shared/agent-load";
 import { useText } from "./i18n";
 import { lazySchema } from "../shared/lazy-schema";
+import { sameJson } from "../shared/list";
 import { projectLabel } from "../shared/project-label";
 import { confirmRemoval, dropRemoval, hideNow, pendingRemovals, removalStoreKey, settleRemovals, subscribePendingRemovals } from "./pending-removals";
 import { ARCHIVED, archivingIds, ownedArchives, settledArchives, withoutArchiving } from "../shared/optimistic-removals";
@@ -101,10 +103,14 @@ export function createPaseoWorkspaces(client: PluginClientContext, hooks: { onAd
     return out;
   };
   const put = (w: Descriptor) => {
-    bare.delete(w.id);
+    const detailed = bare.delete(w.id);
     if (w.archivingAt) { archiving.add(w.id); hideArchived(w.id); remove(w.id); return; }
     if (archiving.delete(w.id)) dropRemoval(w.id, ARCHIVED);
-    const row = lite(w); map.set(w.id, row); settlePatches(settledPatches(row, pendingPatches(), PASEO)); hooks.onAdd?.(w.id); emit();
+    const row = lite(w), held = map.get(w.id);
+    // Paseo sends a workspace again for things no list draws (several times a turn): the row held stays, and nothing is
+    // told, so Home isn't built again for it (home-keeps-an-unchanged-workspace).
+    if (held && !detailed && sameJson(held, row)) { settlePatches(settledPatches(row, pendingPatches(), PASEO)); return; }
+    map.set(w.id, row); settlePatches(settledPatches(row, pendingPatches(), PASEO)); hooks.onAdd?.(w.id); emit();
   };
   const remove = (id: string) => { bare.delete(id); if (map.delete(id)) emit(); hooks.onRemove?.(id); };
   // a-client-restart-never-blanks-follow-up (invariant 213): the last client's rows draw the first frame and register
@@ -290,29 +296,34 @@ export function subscribeClock(listener: () => void) {
 }
 export const useMinute = () => useSyncExternalStore(subscribeClock, () => clock.now, () => clock.now);
 
+/** How a reader hears a store: each change as it comes, or paced (client/count-pace.ts). */
+type Wake = (subscribe: (listener: () => void) => () => void) => (listener: () => void) => () => void;
+const asTheyCome: Wake = subscribe => subscribe;
+
 /** Home's model from the three shared stores. Rebuilt when one of them changes or the minute ticks. */
-export function useHomeModel(sources: HomeSources): HomeModel {
+export function useHomeModel(sources: HomeSources, wake: Wake = asTheyCome): HomeModel {
   const { inbox, live, paseo, extras } = sources;
-  const a = useSyncExternalStore(inbox.subscribe, inbox.version, inbox.version);
-  const b = useSyncExternalStore(live.subscribe, live.version, live.version);
-  const c = useSyncExternalStore(paseo.subscribe, paseo.version, paseo.version);
+  const onExtras = wake(extras.subscribe);
+  const a = useSyncExternalStore(wake(inbox.subscribe), inbox.version, inbox.version);
+  const b = useSyncExternalStore(wake(live.subscribe), live.version, live.version);
+  const c = useSyncExternalStore(wake(paseo.subscribe), paseo.version, paseo.version);
   // Only the sort, priorities and the auto-send hold rebuild the model; agent titles and the meters don't touch it.
-  const sort = useSyncExternalStore(extras.subscribe, extras.sort, extras.sort);
-  const priorities = useSyncExternalStore(extras.subscribe, extras.priorities, extras.priorities);
-  const overseer = useSyncExternalStore(extras.subscribe, () => extras.overseer()?.workspaceId ?? null, () => null);
+  const sort = useSyncExternalStore(onExtras, extras.sort, extras.sort);
+  const priorities = useSyncExternalStore(onExtras, extras.priorities, extras.priorities);
+  const overseer = useSyncExternalStore(onExtras, () => extras.overseer()?.workspaceId ?? null, () => null);
   const now = useMinute();
   // The machine-wide auto-send hold: a string, so a usage poll that changes nothing else doesn't rebuild the model.
-  const hold = useSyncExternalStore(extras.subscribe, () => autoSendHold(extras.usage().resources, Date.now()), () => null);
+  const hold = useSyncExternalStore(onExtras, () => autoSendHold(extras.usage().resources, Date.now()), () => null);
   // "Nobody's on it" rows (raised issues and urgent Compass asks) count in Needs you, the worker's one number (home
   // feed), so Home's header, strip and brief line and the sidebar badge (client/live.tsx) agree (nobody-s-on-it-is-needs-you).
   // Other plugins' Home-level rows (shared/alerts.ts) head Needs you beside them and count the same way; the sources
   // invite sits last and counts nowhere (countedAlerts).
-  const raised = useSyncExternalStore(extras.subscribe, () => extras.queue().needs.length + countedAlerts(extras.alerts()).length, () => 0);
-  const compass = useSyncExternalStore(extras.subscribe, extras.compass, extras.compass);
+  const raised = useSyncExternalStore(onExtras, () => extras.queue().needs.length + countedAlerts(extras.alerts()).length, () => 0);
+  const compass = useSyncExternalStore(onExtras, extras.compass, extras.compass);
   // Your questions: an unread answer is a Needs-you row; a question asking is its row's line (the home feed's context).
-  const questions = useSyncExternalStore(extras.subscribe, extras.context, extras.context);
+  const questions = useSyncExternalStore(onExtras, extras.context, extras.context);
   // Each workspace's newest agent activity, for Display's Active filter (invariant 294; absent in older test fakes).
-  const agentActivity = useSyncExternalStore(extras.subscribe, () => extras.agentActivity?.() ?? null, () => null);
+  const agentActivity = useSyncExternalStore(onExtras, () => extras.agentActivity?.() ?? null, () => null);
   // Follow-up's language (invariant 199): the rows' converted text (the provider-quota line, invariant 494).
   const t = useText();
   // an-archive-hides-the-row-at-once (invariant 1139): a workspace being archived is gone from the model's inputs.
@@ -331,7 +342,7 @@ export function useHomeModel(sources: HomeSources): HomeModel {
   const deps = [inbox, live, paseo, extras, a, b, c, now, sort, priorities, overseer, hold, raised, compass, questions, agentActivity, t, archived];
   return useMemo(() => sharedHome(deps, () => {
     const { rows, tracked, paseo: workspaces } = withoutArchiving({ rows: inbox.rows(), tracked: live.all(), paseo: paseo.all() }, archived);
-    return buildHome({ rows, tracked, paseo: workspaces, now: Date.now(), sort, priorities, hidden: overseer ? [overseer] : [], hold, compass, raised, questions, agentActivity, t });
+    return buildHome({ rows, tracked, paseo: workspaces, now: Date.now(), minute: now, sort, priorities, hidden: overseer ? [overseer] : [], hold, compass, raised, questions, agentActivity, t });
   }), deps);
 }
 
@@ -340,23 +351,39 @@ export function useHomeModel(sources: HomeSources): HomeModel {
  * "Nobody's on it" rows in Needs you (arrangedCounts). Home's strip and group header, its brief line, the sidebar view's
  * badges, the sidebar item's badge and "Done while you were away" all read this, so every Needs-you number is one.
  */
-export function useHomeCounts(sources: HomeSources, model?: HomeModel, surface: Surface = "home", peek = false): HomeCounts {
-  const own = useHomeModel(sources);
+export function useHomeCounts(sources: HomeSources, model?: HomeModel, surface: Surface = "home", peek = false, wake: Wake = asTheyCome): HomeCounts {
+  const own = useHomeModel(sources, wake);
   const m = model ?? own;
-  const { arranged } = useArranged(sources, m, surface, peek);
+  const { arranged } = useArranged(sources, m, surface, peek, wake);
   return useMemo(() => arrangedCounts(m, arranged), [m, arranged]);
 }
+
+/**
+ * Needs you's number for a sidebar row: always mounted, so a burst of changes wakes it once
+ * (the-sidebar-count-wakes-once-per-burst, client/count-pace.ts). The same count as everyone's. `reader` goes in what
+ * the row draws: a component of its own, because Paseo draws the row again on many changes and reading the count there
+ * would build the model each time. The number is in before the row's first paint.
+ */
+export function useSidebarNeeds(sources: HomeSources): { count: number; reader: ReactNode } {
+  const [count, onCount] = useState(0);
+  return { count, reader: createElement(NeedsReader, { sources, onCount }) };
+}
+const NeedsReader = memo(function NeedsReader({ sources, onCount }: { sources: HomeSources; onCount: (needs: number) => void }): null {
+  const { needs } = useHomeCounts(sources, undefined, "home", false, pacedSubscribe);
+  useLayoutEffect(() => { onCount(needs); }, [needs, onCount]);
+  return null;
+});
 
 /**
  * The Display arrangement over a model (shared/home-arrange.ts): Home and the sidebar view call this with the model
  * they draw, so both show the same Pinned, grouping and filters. `facts` reads Paseo's descriptor (pins, labels).
  */
-export function useArranged(sources: HomeSources, model: HomeModel, surface: Surface = "home", peek = false): { arranged: ArrangedHome; view: HomeView; facts: (id: string) => PaseoWorkspaceLite | undefined; within: ActiveWindow } {
+export function useArranged(sources: HomeSources, model: HomeModel, surface: Surface = "home", peek = false, wake: Wake = asTheyCome): { arranged: ArrangedHome; view: HomeView; facts: (id: string) => PaseoWorkspaceLite | undefined; within: ActiveWindow } {
   const { paseo, extras } = sources;
-  const view = useSyncExternalStore(extras.subscribe, extras.view, extras.view);
-  const c = useSyncExternalStore(paseo.subscribe, paseo.version, paseo.version);
+  const view = useSyncExternalStore(wake(extras.subscribe), extras.view, extras.view);
+  const c = useSyncExternalStore(wake(paseo.subscribe), paseo.version, paseo.version);
   // Each surface reads its own Active window (invariant 294); the minute clock matters only while one is set.
-  const within = useSyncExternalStore(extras.subscribe, () => extras.active?.()[surface] ?? "any", () => "any" as ActiveWindow);
+  const within = useSyncExternalStore(wake(extras.subscribe), () => extras.active?.()[surface] ?? "any", () => "any" as ActiveWindow);
   const now = useMinute();
   // Shared like the model (one-home-model-per-change): every consumer of one surface arranges the same model once.
   const deps = [model, view, paseo, c, within, within === "any" ? 0 : now];

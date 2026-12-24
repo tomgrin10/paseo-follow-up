@@ -19,7 +19,7 @@ export const FEATURES = [
     id: "dispatch", label: "Dispatch", category: "new", store: "display", field: "enable_dispatch", default: true,
     does: "Start work from an issue, a PR, a link or your words: the dialog, + Dispatch on Home, the sidebar row, ⌘K and its key.",
     off: "Off: no dialog, button, sidebar row, ⌘K item or key, no Start… on suggestions, and a queued dispatch waits. Actions, rules and bases are kept.",
-    tools: ["dispatch", "dispatch_sources", "pr_send_to_agent"],
+    tools: ["dispatch", "dispatch_sources", "pr_send_to_agent", "start_workspace"],
     gates: [
       { id: "dispatch:run", kind: "background", where: "server/dispatch.ts", guards: ["this.kick(r.id, null, null)"], what: "starting, previewing and retrying dispatches" },
       { id: "dispatch:home", kind: "data", where: "index.server.ts", guards: ["(await dispatcher.records().catch("], what: "Home's dispatch rows on the home feed" },
@@ -89,8 +89,8 @@ export const FEATURES = [
     // Off by default (niche-features rule; Tom 12-20, Q341: the Assistant on Slack, next to Telegram). Off: no Settings
     // section, no slack_* tools, and nothing of the line loads or is read, not even its files (invariant 1110).
     id: "slack", label: "Slack line", category: "agents", store: "display", field: "enable_slack", default: false,
-    does: "Talk to your Assistant in a Slack DM: your own Slack app over Socket Mode, answering one member of one workspace.",
-    off: "Off: no Slack section, no Slack tools for agents, and nothing connects to Slack or reads the line's files. The kept tokens and settings stay.",
+    does: "Talk to your Assistant in a Slack DM. It's your own Slack app, and it answers only you.",
+    off: "Off: nothing connects to Slack. Turn it on to set it up in three short steps, then talk to your Assistant in a Slack DM. Tokens you added stay.",
     tools: ["slack_status", "slack_act", "slack_send"],
     gates: [
       { id: "slack:run", kind: "background", where: "index.server.ts", guards: ["(await slackChannel())"], what: "the Socket Mode connection, the line's files and every Slack call" },
