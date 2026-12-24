@@ -1,3 +1,4 @@
+import { promptNeverChecked } from "./stopped-prompt";
 import { checkedText } from "./ask-text";
 import { clipText } from "./clip-text";
 import { realPrError } from "./pr-error";
@@ -461,6 +462,9 @@ export function pastAsk(ask: string): string {
  * toast (armed-dismiss-shows-remove-and-keep).
  */
 export const outcomeLabel = (outcome: string | null): string | null => outcome === "Dismissed" ? "Removed" : outcome;
+
+/** A failed-turn card saved over a prompt that was stopped before it was checked: no turn failed, so nothing draws it (a-stopped-prompt-is-not-a-failed-turn). */
+export const reportsStoppedPrompt = (b: Pick<Brief, "source" | "ask"> & { mono?: string | null }): boolean => b.source === "error" && (promptNeverChecked(b.mono) || promptNeverChecked(b.ask));
 
 export function collapsedLine(b: Pick<Brief, "state" | "source" | "outcome" | "ask">): string {
   if (b.state === "superseded" && b.outcome && OWN_OUTCOMES.includes(b.outcome)) return outcomeLabel(b.outcome)!;
