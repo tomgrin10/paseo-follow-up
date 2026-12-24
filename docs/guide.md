@@ -209,6 +209,8 @@ Installed from Paseo's plugin list? You get the versions that list has reviewed,
 version can be on npm for a while before that. For those and for betas, press **Move to npm** in Settings → General; it
 says what changes first, and your settings and tracked work stay. If a reviewed version fails, Follow-up goes back to the
 old one, which then comes from npm until the list has a newer version. It never tries the failed one again.
+On an npm copy, **Reviewed versions only** in the same place goes the other way: nothing is downgraded, and the next
+reviewed version that's newer than yours comes from the plugin list.
 
 A copy run from a Git checkout or a local folder can't update itself. Settings → General still shows the update
 settings, greyed out, with the one command that reinstalls Follow-up from npm:

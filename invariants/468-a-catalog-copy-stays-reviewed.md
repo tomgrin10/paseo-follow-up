@@ -9,6 +9,7 @@
    the new version stays and Settings says why. It never ends with no Follow-up. That copy is marked "on npm for now"
    (`catalog-home.json`): the version that failed is never offered or installed again, the next reviewed one brings it
    back to the list under the person's own update setting, and the mark goes when they install something else.
+   "Reviewed versions only" (`reviewedOnly`) puts an npm copy back on the list the same way, never with a downgrade.
    Settings and the mark are on disk before every remove. 2026-12-24, the developer, on the review note our listing
    got for switching copies to npm on their first update: change the behaviour, not the wording. Replaces "a registry
    install updates from npm" (2026-12-14). Guarded by `tests/registry-updates.test.ts`,

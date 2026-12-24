@@ -48,7 +48,7 @@ async function rig(kind: InstallKind, o: { id?: string; file?: UpdatesFile; vers
   const updater = new Updater({
     directory, read: async () => file, write: async next => { file = next; },
     self: async () => ({ id: o.id ?? "follow-up", path: "/x", version, installKind: kind, status: "running", error: null, registry: kind === "registry" ? REGISTRY : null }),
-    registry, home: { read: async () => home, drop: async () => { home = null; } },
+    registry, home: { read: async () => home, drop: async () => { home = null; }, follow: async me => { home = { registry: REGISTRY, version: me.version, integrity: INTEGRITY, refused: null, at: 1 }; } },
     provenance: async v => ({ ok: true, version: v, integrity: o.trust ?? INTEGRITY, tarball: `https://r/${v}.tgz`, workflow: "w@t", publishedAt: null }),
     busy: async () => o.busy ?? [],
     spawn: async job => { if (alive) return false; spawned.push(job); alive = true; return true; },
@@ -186,6 +186,20 @@ test("468: Move to npm is its own act: npm's newest on the saved channel, or thi
   await parked.updater.moveToNpm();
   assert.deepEqual([parked.home, parked.spawned[0]!.to, parked.spawned[0]!.registry], [null, "3.4.0", undefined], "a copy already on npm updates in place, as npm installs do");
   for (const kind of ["npm", "git", "directory"] as const) await assert.rejects((await rig(kind)).updater.moveToNpm(), /isn't from Paseo's plugin list/);
+});
+
+test("468: Reviewed versions only on an npm copy: never a downgrade, then the next newer reviewed version from the list", async () => {
+  const r = await rig("npm", { version: "3.4.0", file: { mode: "auto", channel: "beta" }, pin: "3.1.0" });
+  await r.updater.reviewedOnly();
+  let view = await r.updater.view();
+  assert.deepEqual([r.urls, r.spawned.length, view.phase.kind, view.channel], [[PIN_URL], 0, "current", "stable"], "the list is asked at once; nothing installs");
+  assert.match(statusCopy(view, 0).detail, /has 3\.1\.0, which is older\. You stay on 3\.4\.0/);
+  r.at.pin = "3.4.0"; r.later(60_000); await r.updater.check("manual");
+  assert.equal(r.spawned.length, 0, "the same version is the same file: nothing to install");
+  r.at.pin = "3.6.0"; r.later(60_000); await r.updater.check("manual");
+  assert.deepEqual(r.spawned.map(j => [j.from, j.to, j.route]), [["3.4.0", "3.6.0", "return"]]);
+  view = await r.updater.view();
+  for (const kind of ["git", "directory"] as const) await assert.rejects((await rig(kind)).updater.reviewedOnly(), /installed from npm/);
 });
 
 test("468: npm installs are unchanged: npm asked, both channels, no plugin list in the job", async () => {

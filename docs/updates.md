@@ -90,6 +90,10 @@ Follow-up keeps such a copy on reviewed versions (invariant 468):
   same version when npm has nothing newer (`route: "npm"`, `switch: "registry-to-npm"` in the log). A failed move goes
   back to the list when it still has the old version, else through npm as above. It is not the Channel setting, which
   is the same on every host (invariant 481).
+- **The way back** (`reviewedOnly`, `set_updates` with `reviewed_only: true`; Settings → General, **Reviewed versions only**
+  on an npm copy, in the same row): nothing installs then, so it's never a downgrade. It writes the same mark, with
+  nothing refused, so the copy asks the list from then on and the first reviewed version newer than the installed one
+  comes from the list. Until then Paseo still lists it as npm. Copies an older version moved can use it too.
 - **A stop halfway.** When Paseo restarts between a remove and its install, the installer waits up to five minutes for it
   and looks at the plugin list before it repeats anything. If the installer itself is killed there (the machine goes
   down), Follow-up is missing from Paseo until someone installs it again; its data is untouched, and its first start puts

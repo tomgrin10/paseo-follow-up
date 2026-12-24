@@ -44,7 +44,7 @@ export type UpdaterDeps = {
   self(): Promise<SelfInstall>;
   registry: { check(reason: CheckReason): Promise<RegistrySnapshot>; snapshot(): Promise<RegistrySnapshot>; /** npm's answer now, not stored (Move to npm). */ npm?(): Promise<RegistrySnapshot> };
   /** "On npm for now" (server/catalog-home.ts), and dropping it once it no longer describes this copy. */
-  home?: { read(): Promise<CatalogHome | null>; drop(): Promise<void> };
+  home?: { read(): Promise<CatalogHome | null>; drop(): Promise<void>; /** "Reviewed versions only", chosen on an npm copy. */ follow?(me: SelfInstall): Promise<void> };
   provenance(version: string): Promise<Provenance>;
   /** A trusted version's CHANGELOG.md from its tarball, or null. */
   changelog?(tarball: string, integrity: string): Promise<string | null>;
@@ -241,6 +241,23 @@ export class Updater {
     // A copy on npm for now updates in place; without its mark it is an npm install like any other.
     if (parked) { await this.d.home!.drop(); await this.spawnJob({ from: me.version, to, integrity: trust.integrity, tarball: trust.tarball }); return; }
     await this.spawnJob({ from: me.version, to, integrity: trust.integrity, tarball: trust.tarball, registry: me.registry ?? null, route: "npm", pin });
+  }
+
+  /**
+   * The way back: an npm copy that should get only reviewed versions again. Nothing installs now, so it's never a
+   * downgrade: it asks the plugin list from here on, and the first reviewed version newer than this one comes from the
+   * list (the same path as after going back).
+   */
+  async reviewedOnly(): Promise<void> {
+    const { me, catalog } = await this.settings();
+    if (catalog) return;
+    if (me.installKind !== "npm" || !updatable(me) || !this.d.home?.follow) throw new Error("Only a copy of Follow-up installed from npm can switch to Paseo's plugin list.");
+    if (await this.d.installerAlive()) throw new Error("An update is being installed. Try again when it's done.");
+    await this.d.home.follow(me);
+    const { ready: _, ...rest } = await this.d.read();
+    await this.d.write(rest);
+    await this.check("settings");
+    await this.schedule();
   }
 
   private async spawnJob(job: InstallJob): Promise<void> {
