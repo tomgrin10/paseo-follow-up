@@ -34,7 +34,7 @@ token code of your own.
 - **Identity.** `context.agent.id` comes from the daemon's per-agent MCP endpoint and token. A stdio bridge only knows
   `PASEO_AGENT_ID` from its environment, and any local process holding the daemon password could claim any id.
 - **Lifecycle.** Tools are detached when the agent closes or the plugin reloads, so nothing outlives your worker. Paseo
-  0.18+ gives an open session the reloaded plugin's tools at its next MCP request.
+  0.17.5+ gives an open session the reloaded plugin's tools at its next MCP request.
 
 ## Things to get right
 
@@ -64,14 +64,14 @@ token code of your own.
    until they reopen. Follow-up sets `FOLLOW_UP_TOOLS=native|stdio` in the agent env and matches both
    name forms wherever it reads tool calls.
 7. **Survive your own updates.** A plugin reload (every `paseo plugin update`) drops the tools of every open session.
-   Paseo 0.18+ (getpaseo/paseo#10106) runs `agent.open.before` again at the agent's next MCP request and serves the new
+   Paseo 0.17.5+ (getpaseo/paseo#10106) runs `agent.open.before` again at the agent's next MCP request and serves the new
    tools, mid-turn too; everything else that open returns waits for a reopen. An older Paseo can't re-attach them: it reopens a stale session only before that agent's next
    prompt (`reloadStalePluginSession`). An agent mid-turn keeps listing the tools and every call fails with
    `-32602 Tool <name> not found` until the turn ends. Follow-up writes a per-worker instance id
    (`tools-instance.json`) and, at each native attach, the instance that attached that session
    (`hook-state/native-<agentId>.json`); when they differ the agent hook tells the agent once to use the stdio bridge
    until the session reopens, and names the bridge's tools in its Stop text. `scripts/check-native-tools.mjs` reloads the
-   plugin under an open session and checks all three: the native call (it works from 0.18, fails before), the bridge,
+   plugin under an open session and checks all three: the native call (it works from 0.17.5, fails before), the bridge,
    and the native call after the next prompt. It also checks that changed instructions lead a tool result only where
    they changed.
 8. **Gate on records, not tool names.** Anything that must know whether the agent did something (Follow-up's Stop hook:

@@ -34,10 +34,10 @@ try { version = (await exec("paseo", ["--version"], { timeout: 30_000 })).stdout
 }
 const arg = (name, fallback) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : fallback; };
 const N = Number(arg("agents", "10")); const STDIO = process.argv.includes("--stdio");
-// Paseo 0.18 (getpaseo/paseo#10106) gives an open session a reloaded plugin's tools again at its next MCP request.
-const [major, minor] = /(\d+)\.(\d+)\.\d+/.exec(version)?.slice(1).map(Number) ?? [];
-assert.ok(Number.isInteger(minor), `paseo --version names a version: ${version}`);
-const REATTACHES = major > 0 || minor >= 18;
+// Paseo 0.17.5 (getpaseo/paseo#10106) gives an open session a reloaded plugin's tools again at its next MCP request.
+const [major, minor, patch] = /(\d+)\.(\d+)\.(\d+)/.exec(version)?.slice(1).map(Number) ?? [];
+assert.ok(Number.isInteger(patch), `paseo --version names a version: ${version}`);
+const REATTACHES = (major - 0 || minor - 17 || patch - 5) >= 0;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const root = await mkdtemp(join(tmpdir(), "follow-native-"));
 const home = join(root, "home"); const fixture = join(root, "fixture"); const plugin = join(root, "plugin");
@@ -131,7 +131,7 @@ try {
       assert.equal(status.id, created[0].workspaceId, "the daemon's caller identity resolves the agent's own workspace");
       result.call = { tool: "follow_workspace_status", workspaceId: status.id, detail: status.detail };
 
-      // A plugin reload (every update) drops request.tools from open sessions. Before Paseo 0.18 they come back only when
+      // A plugin reload (every update) drops request.tools from open sessions. Before Paseo 0.17.5 they come back only when
       // the session reopens, which it does before that agent's next prompt.
       const data = join(home, "plugin-data/follow-up");
       const instanceBefore = JSON.parse(await readFile(join(data, "tools-instance.json"), "utf8")).instance;
