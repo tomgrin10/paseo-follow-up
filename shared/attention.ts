@@ -11,7 +11,7 @@ import { completionCheck, liveWorkingTask, quotaHold, statusKnown, summary, type
 import { finishedPr, prState } from "./finished";
 import { finished } from "./finish";
 import type { ListBatch as Batch, ListPr as Pr, ListWorkspace as Workspace } from "./list";
-import { BASELINE_REASON, backlogOnly, MAIN_CLOSED_FINISH, MAIN_CLOSED_SEND, STALE_REASON, MAIN_WAIT, NO_PROGRESS_CAP, QUIET_WAIT, holdsQueue, mainWait, personPart, repairable, reviewAsks, stuckBatch } from "./send-decision";
+import { BASELINE_REASON, backlogOnly, MAIN_CLOSED_FINISH, MAIN_CLOSED_SEND, STALE_REASON, MAIN_WAIT, NO_PROGRESS_CAP, QUIET_WAIT, holdsQueue, mainWait, personPart, repairable, QUEUE_TASK, queueAskedAgain, queueRetrying, queueTask, reviewAsks, stuckBatch } from "./send-decision";
 import { mainClosed } from "./main-closed";
 import { movingLine, waitingOn, workingLine } from "./task-status";
 import { owedTask } from "./task-view";
@@ -20,7 +20,7 @@ import { clockLabel } from "./task-trigger";
 import { pendingAt } from "./task-due";
 import { followUpObligations, recoveryBatch } from "./follow-up";
 import { orderedStacks, prLink, settledForDisplay, type PrLink } from "./presentation";
-import { blockedByDesign, inQueue, labelQueue, prQueue, prQueueState } from "./merge-queue";
+import { blockedByDesign, inQueue, labelQueue, prQueue, prQueueState, queueStuck } from "./merge-queue";
 import { downstackScan, forgeName, githubApproved, graphiteReady, forgeMerges, mergeBlockers, prActionBlocks, realPrError } from "./pr-actions";
 import { groupNeeds, waitingItems, waitsOnOthers } from "./needs-group";
 import { repliedAt } from "./item-reply";
@@ -40,7 +40,7 @@ import { type PrTone, prTone } from "./pr-tone";
 export function needsRepair(pr: Pr): boolean {
   const s = pr.snapshot;
   // repairable: the one ownership check (invariant 381), so someone else's PR never reads as the agent's to fix.
-  return repairable(pr) && !!s && (s.conflict || !!s.failedChecks?.length || reviewAsks(s));
+  return repairable(pr) && !!s && (s.conflict || !!s.failedChecks?.length || reviewAsks(s) || queueStuck(prQueueState(pr)));
 }
 
 /**
@@ -251,9 +251,19 @@ export function partTitle(t: Pick<Task, "kind" | "title">, ref?: string): string
   if (ref === undefined) return `Part of ${t.title} waits on a person`;
   return t.kind === "review" ? `Part of ${ref} waits on its reviewer` : `Part of ${ref} waits on a person`;
 }
+/**
+ * What the queue says about a PR it can't land, for the developer's item: its line and its next step. A label that never
+ * came off is named too: the line may say no failure by then ("Testing in batch 14"), or nothing.
+ */
+function queueAsk(w: Workspace, key: string, now: number): string {
+  const s = w.prs.find(p => p.key === key); const q = s ? prQueueState(s, now) : null;
+  const said = queueStuck(q) ? [q.line, q.next].filter(Boolean).map(x => /[.!?\u2026]$/.test(x!) ? x! : `${x}.`).join(" ") : "";
+  return `${said ? `${said} ` : ""}The agent tried once${queueAskedAgain(w, key) ? "" : `, and the queue's label ${prQueue(s?.snapshot).needsYou ?? ""} is still on`}.`;
+}
 /** A capped task's Needs-you title: what is still wrong, in plain words. */
-export function cappedTitle(t: Pick<Task, "kind" | "target" | "title">): string {
+export function cappedTitle(t: Pick<Task, "kind" | "target" | "title"> & Partial<Pick<Task, "key">>): string {
   const pr = `${prRef(t.target)}`;
+  if (t.key && queueTask({ key: t.key })) return `The merge queue still can't merge ${pr}`;
   const still = `still there after ${NO_PROGRESS_CAP} messages`;
   switch (t.kind) {
     case "conflict": return `Conflicts on ${pr} are ${still}`;
@@ -515,7 +525,7 @@ function computeAllNeeds(w: Workspace, now: number): NeedItem[] {
   }
   for (const h of (w.heldTasks ?? []).filter(h => h.held === "capped"))
     items.push({ kind: "capped", key: `capped:${h.task.key}`, taskKey: h.task.key, title: cappedTitle(h.task), ...linkFor(h.task.target),
-      detail: `Sent ${NO_PROGRESS_CAP} times and GitHub shows no change. Check ${agentName(w)}'s chat, then retry.` });
+      detail: queueTask(h.task) ? queueAsk(w, h.task.target, now) : `Sent ${NO_PROGRESS_CAP} times and GitHub shows no change. Check ${agentName(w)}'s chat, then retry.` });
   for (const h of (w.heldTasks ?? []).filter(h => h.held === "person")) {
     const why = [...w.batches].reverse().find(b => b.humanOnly && b.state === "completed" && b.tasks.some(t => t.key === h.task.key))?.result;
     const pr = w.prs.find(p => p.key === h.task.target);
@@ -607,6 +617,19 @@ function computeAllNeeds(w: Workspace, now: number): NeedItem[] {
   return items.filter(i => i.kind !== "merge" || !covered.has(i.prKey));
 }
 
+/**
+ * The workspace's agent is on what the merge queue says about this PR (invariant 1235): its message is on the way or
+ * with the agent, or the queue still has its time to try the fix. Not while the message waits for the developer, nor
+ * once a fix didn't help: then the PR is the developer's.
+ */
+export function queueFixing(w: Workspace, key: string, now = Date.now()): boolean {
+  const id = `${QUEUE_TASK}${key}`;
+  if (!w.enable_tracking || w.archived || w.heldTasks?.some(h => h.task.key === id)) return false;
+  const batch = w.batches.findLast(b => b.tasks.some(t => t.key === id) && b.state !== "cancelled");
+  if (!batch) return false;
+  if (batch.state === "pending") return !w.hold && !w.goneAgent && !allNeeds(w, now).some(i => i.kind === "send" && i.batchId === batch.id);
+  return ["sending", "sent"].includes(batch.state) || queueRetrying(w, batch.tasks.find(t => t.key === id)!, now);
+}
 /** Already in a label queue: the PRs above it join on their own, so it never holds their merge (invariant 1234). */
 const queuedBelow = (p: Pr): boolean => labelQueue(prQueue(p.snapshot)) && inQueue(prQueueState(p));
 /** Why a downstack PR holds a merge, in a few words, in the rows' words ("checks failed"). */

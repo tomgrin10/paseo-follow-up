@@ -33,7 +33,7 @@ export function sendWords(row: Row): string {
   const short = changeNoun([row.pr.repo]).short;
   if (!row.mine) return `Review this ${short}`;
   const p = row.pr;
-  return changesAsk(p) || p.threads.fromOthers && p.threads.total > p.threads.resolved ? "Fix review comments" : `Work on this ${short}`;
+  return changesAsk(p) || p.threads.fromOthers && p.threads.total > p.threads.resolved ? "Fix review comments" : row.section === "returned" && row.word.queue ? `Fix what keeps this ${short} from merging. Its merge queue says: ${[row.word.text, row.next].filter(Boolean).join(". ")}` : `Work on this ${short}`;
 }
 
 /** A stack PR as Copy stack reads it: counts may be missing (a PR read before they were known). */

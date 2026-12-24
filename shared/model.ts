@@ -127,6 +127,8 @@ export const snapshotSchema = lazySchema(() => z.object({
   queueCheck: queueCheckSchema.optional(),
   /** In a label queue through the label on a PR above it in the stack: that PR's number. */
   queueAbove: z.number().int().positive().optional(),
+  /** What the queue says to do about this PR, read only while it has the queue's needs-a-person label (invariant 1235). */
+  queueNext: z.string().max(300).optional(),
   /** When a read saw the head or base of a PR in a queue move: the queue is landing it, so nothing starts (`landing`). */
   queueMovedAt: z.string().optional(),
   /**

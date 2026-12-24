@@ -29,11 +29,17 @@ const labelSchema = lazySchema(() => z.string().trim().min(1).max(50));
 /** A queue's own check, by the name GitHub lists it under. */
 const checkSchema = lazySchema(() => z.string().trim().min(1).max(100));
 /** The developer's setting for one repository (Settings → Pull requests, `set_pr_workflow` `mergeQueue`); absent: detect. */
+/** The labels named more than once, lowercased (GitHub's label names ignore case); empty ones don't count. */
+export function labelClashes(names: readonly (string | undefined)[]): string[] {
+  const all = names.map(n => (n ?? "").trim().toLowerCase()).filter(Boolean);
+  return [...new Set(all.filter((n, i) => all.indexOf(n) !== i))];
+}
 export const mergeQueueSettingSchema = lazySchema(() => z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("none") }),
   z.strictObject({ kind: z.literal("github") }),
   z.strictObject({ kind: z.literal("graphite"), label: labelSchema }),
-  z.strictObject({ kind: z.literal("label"), label: labelSchema, check: checkSchema.optional() }),
+  z.strictObject({ kind: z.literal("label"), label: labelSchema, check: checkSchema.optional(), needsYou: labelSchema.optional(), fast: labelSchema.optional() })
+    .refine(s => !labelClashes([s.label, s.needsYou, s.fast]).length, "One label can't mean two things: label, needsYou and fast each need their own."),
 ]));
 export type MergeQueueSetting = z.infer<typeof mergeQueueSettingSchema>;
 /** What a repository merges through, as resolved: `from` says how it's known (Settings shows it). */
@@ -43,6 +49,9 @@ export const repoQueueSchema = lazySchema(() => z.object({
   label: z.string().nullable().default(null),
   /** The queue's own check ("label", "other"): its title says where the PR stands, and it is never one of the PR's checks. */
   check: z.string().optional(),
+  /** A label queue's two other labels, only ever from the developer's setting: the one it puts on a PR it can't land, and the one that jumps the line. */
+  needsYou: z.string().optional(),
+  fast: z.string().optional(),
   /**
    * setting: the developer's; github: GitHub reports its queue; label: a label found on GitHub (heuristic); history: the
    * repository's own landed PRs; rules: main takes pushes from an app only; none: nothing found.
@@ -56,6 +65,9 @@ export const GRAPHITE_DEFAULT_LABEL = "merge-queue";
 
 /** Labels Settings suggests at most for a queue Follow-up couldn't read. */
 export const LIKELY_LABELS_MAX = 5;
+/** Labels that may be a label queue's other two, for Settings to suggest. */
+export const queueOthersSchema = lazySchema(() => z.object({ needsYou: z.array(z.string().max(100)).max(LIKELY_LABELS_MAX), fast: z.array(z.string().max(100)).max(LIKELY_LABELS_MAX) }));
+export type QueueOthers = z.infer<typeof queueOthersSchema>;
 /** One label as GitHub lists it (the repository's labels matching "queue"). */
 export type RepoLabel = { name: string; description?: string | null };
 const QUEUE_NAME = /^(graphite[\s_:/-]*)?merge[\s_-]*queue$/i;
@@ -88,7 +100,7 @@ export function resolveQueue(o: { setting?: MergeQueueSetting | null; githubQueu
   if (o.setting?.kind === "graphite") return { kind: "graphite", label: o.setting.label, from: "setting" };
   if (o.setting?.kind === "label") {
     const check = o.setting.check ?? (queueDetected(o.found) ? o.found.check : undefined);
-    return { kind: "label", label: o.setting.label, ...(check ? { check } : {}), from: "setting" };
+    return { kind: "label", label: o.setting.label, ...(check ? { check } : {}), ...(o.setting.needsYou ? { needsYou: o.setting.needsYou } : {}), ...(o.setting.fast ? { fast: o.setting.fast } : {}), from: "setting" };
   }
   if (o.setting) return { kind: o.setting.kind, label: null, from: "setting" };
   if (o.githubQueue) return { kind: "github", label: null, from: "github" };
@@ -112,6 +124,8 @@ export function requeue(s: { queue?: RepoQueue | null; repoMerge?: { mergeQueue?
 export const labelQueue = (q: RepoQueue | null | undefined): q is RepoQueue & { label: string } => q?.kind === "label" && !!q.label;
 /** The queue is joined by a label (Graphite's own queue, or a label queue). */
 export const joinsByLabel = (q: RepoQueue | null | undefined): q is RepoQueue & { label: string } => (q?.kind === "label" || q?.kind === "graphite") && !!q.label;
+/** The labels one click puts on: the queue's, and with `fast` the one that jumps the line. Taking it out takes both off. */
+export const joinLabels = (q: RepoQueue & { label: string }, fast = false): string[] => fast && q.fast ? [q.label, q.fast] : [q.label];
 /** GitHub calls a PR blocked there whatever its state (only the app may push to main), so blocked says nothing about the PR. */
 export const blockedByDesign = (q: RepoQueue | null | undefined): boolean => q?.kind === "label" || q?.kind === "other";
 
@@ -167,10 +181,13 @@ export type QueueFacts = {
   open: boolean; inMergeQueue?: boolean; entry?: { position: number; state: string } | null;
   labels?: readonly string[] | null; events?: readonly QueueEvent[] | null; graphiteStatus?: string | null;
   /** A label queue: what its check says on this PR, and the PR above in the stack whose label covers this one. */
-  check?: QueueCheck | null; above?: number | null;
+  check?: QueueCheck | null; above?: number | null; next?: string | null;
 };
-/** `line`, `url`: the queue's own words and page (a label queue). `above`: in the queue through the label on that PR. */
-export type QueueState = { state: "queued"; position: number | null; line?: string; url?: string; above?: number } | { state: "merging" } | { state: "removed"; reason: string | null; at: string };
+/**
+ * `line`, `url`: the queue's own words and page (a label queue). `above`: in the queue through the label on that PR.
+ * `stuck` (invariant 1235): the queue put its needs-a-person label on this PR; `next`: what it says to do.
+ */
+export type QueueState = { state: "queued"; position: number | null; line?: string; url?: string; above?: number; stuck?: true; next?: string } | { state: "merging" } | { state: "removed"; reason: string | null; at: string };
 
 /** A removal older than this stops showing (the PR reads as it is). */
 export const REMOVED_SHOWN_MS = 3 * 24 * 3600_000;
@@ -200,7 +217,8 @@ export function queueState(f: QueueFacts, q: RepoQueue | null | undefined, now =
   }
   const label = q.label;
   if (q.kind === "label" && (f.above || label && hasLabel(f.labels, label)))
-    return { state: "queued", position: null, ...(f.check ? { line: f.check.title, ...(f.check.url ? { url: f.check.url } : {}) } : {}), ...(f.above && !hasLabel(f.labels, label!) ? { above: f.above } : {}) };
+    return { state: "queued", position: null, ...(f.check ? { line: f.check.title, ...(f.check.url ? { url: f.check.url } : {}) } : {}), ...(f.above && !hasLabel(f.labels, label!) ? { above: f.above } : {}),
+      ...(q.needsYou && hasLabel(f.labels, q.needsYou) ? { stuck: true as const, ...(f.next ? { next: f.next } : {}) } : {}) };
   if (label && (f.labels ?? []).some(l => sameLabel(l, label))) return f.graphiteStatus === "REBASING" ? { state: "merging" } : { state: "queued", position: null };
   const last = label ? [...f.events ?? []].reverse().find(x => (x.kind === "labeled" || x.kind === "unlabeled") && !!x.label && sameLabel(x.label, label)) : undefined;
   if (last?.kind === "unlabeled" && last.bot && recent(last)) return { state: "removed", reason: q.kind === "label" ? f.check?.title ?? null : GRAPHITE_REASON[f.graphiteStatus ?? ""] ?? null, at: last.at };
@@ -228,6 +246,22 @@ export function coveredBelow<P extends { repo: string; number: number; open: boo
   return out;
 }
 
+/** The queue can't land this PR until someone acts on it (invariant 1235). */
+export const queueStuck = (s: QueueState | null | undefined): s is QueueState & { state: "queued"; stuck: true } => s?.state === "queued" && !!s.stuck;
+/** What is wrong, without what changes between two tries of the same thing ("Tests failed in batch 12"): one problem, one fingerprint. */
+export const queueProblem = (s: Pick<QueueState & { state: "queued" }, "line">): string => (s.line ?? "").toLowerCase().replace(/\d+/g, "#").replace(/\s+/g, " ").trim();
+/**
+ * The queue's next step, from its check's summary: the first line of plain words, its Markdown marks gone. A summary is
+ * the queue's to word, so nothing in it decides anything.
+ */
+export function nextStepOf(summary: unknown): string | null {
+  if (typeof summary !== "string") return null;
+  for (const raw of summary.slice(0, 4000).split(/\n+/)) {
+    const line = raw.replace(/<[^>]*>/g, " ").replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[*_`]+/g, "").replace(/^\s*(?:[#>-]+|\d+\.)\s*/, "").replace(/\s+/g, " ").trim();
+    if (/\p{L}{2,}\s+\p{L}/u.test(line) && !/^\|/.test(line)) return clipText(line, 300);
+  }
+  return null;
+}
 /** In the queue now (queued or merging). */
 export const inQueue = (s: QueueState | null): boolean => s?.state === "queued" || s?.state === "merging";
 
@@ -241,6 +275,7 @@ export function ordinal(n: number, t: Tr = english, locale = "en"): string {
 /** A PR's queue state in words, with its tone: "Queued, 3rd", "Merging", "Removed from queue: merge conflicts". */
 export function queueWords(s: QueueState, t: Tr = english): { text: string; tone: "muted" | "danger" } {
   if (s.state === "merging") return { text: t("prs.queue.merging"), tone: "muted" };
+  if (s.state === "queued" && s.stuck) return { text: s.line ?? t("prs.queue.stuck"), tone: "danger" };
   if (s.state === "queued" && s.line) return { text: s.line, tone: "muted" };
   if (s.state === "queued") return { text: s.position ? t("prs.queue.queuedAt", { position: ordinal(s.position, t) }) : t("prs.queue.queued"), tone: "muted" };
   const reason = s.reason ? (["checks", "conflicts", "required", "changes"].includes(s.reason) ? t(`prs.queue.reason.${s.reason as "checks" | "conflicts" | "required" | "changes"}`) : s.reason) : null;
@@ -285,5 +320,5 @@ export const landing = (s: { state: string; queueMovedAt?: string } | null | und
 export function prQueueState(pr: { snapshot: ListSnapshot | null }, now = Date.now()): QueueState | null {
   const s = pr.snapshot;
   if (!s) return null;
-  return queueState({ open: s.state === "OPEN", inMergeQueue: s.inMergeQueue, entry: s.queueEntry, labels: s.labels, events: s.queueEvents, graphiteStatus: s.graphiteMergeStatus, check: s.queueCheck, above: s.queueAbove }, prQueue(s), now);
+  return queueState({ open: s.state === "OPEN", inMergeQueue: s.inMergeQueue, entry: s.queueEntry, labels: s.labels, events: s.queueEvents, graphiteStatus: s.graphiteMergeStatus, check: s.queueCheck, above: s.queueAbove, next: s.queueNext }, prQueue(s), now);
 }
