@@ -144,6 +144,10 @@ export function createHomeExtras(client: PluginClientContext) {
     return readView.out as ContextRequest[];
   };
   const readContext = async () => setContext((await client.rpc(contextListRpc, {})).requests);
+  // The home feed's value carries the asks and pushes each change (one-read-per-key-at-mount): while it's up nothing reads
+  // them. Asked for before its first value: read only if that value has none (an older worker) or the feed goes down.
+  let contextFed: boolean | null = null, contextWanted = false;
+  const readWanted = () => { if (!contextWanted) return; contextWanted = false; void readContext().then(moved => { if (moved && !stopped) emit(); }, () => undefined); };
   const agents = new Map<string, AgentLite>();
   let version = 0;
   let stopped = false;
@@ -245,7 +249,8 @@ export function createHomeExtras(client: PluginClientContext) {
       reportInstalledVersion(event.version);
       heard = true;
       priorities = event.priorities; rank = event.rank; overseer = event.overseer; day = event.day ?? null;
-      if (event.context) setContext(event.context);
+      contextFed = !!event.context;
+      if (event.context) { setContext(event.context); contextWanted = false; } else readWanted();
       if (event.notes) notes = event.notes;
       if (event.dispatches) dispatches = event.dispatches;
       if (event.prStats !== undefined) prStatsOn = event.prStats;
@@ -260,7 +265,7 @@ export function createHomeExtras(client: PluginClientContext) {
       if (event.usageLive && usagePolls) { usagePolls(); usagePolls = null; }
       emit();
     },
-    down: () => { if (usagePolls) { usagePolls(); usagePolls = null; } homePolls ??= pollHome(); },
+    down: () => { if (usagePolls) { usagePolls(); usagePolls = null; } homePolls ??= pollHome(); readWanted(); },
     up: () => { homePolls?.(); homePolls = null; },
   });
   // The Display document comes from the Display store's feed (client/display.tsx), which reads it while that feed is
@@ -446,8 +451,8 @@ export function createHomeExtras(client: PluginClientContext) {
     helperOnly: () => helperOnly,
     /** A dismissal on a 0.15 host (or with the feed down): read the answer once now; the feed pushes it itself. */
     refreshQueue: (force = false) => { if (home && !homePolls && !force) return; void client.rpc(prioritiesRpc, {}).then(a => { if (stopped) return; const q = setQueue(a.queue ?? NO_QUEUE), al = setAlerts(a.alerts); if (q || al) emit(); }).catch(() => undefined); },
-    /** Reads the asks once (Catch up opening or moving on, so a 0.15 host or a dropped feed is never stale for long). */
-    async refreshContext() { if (await readContext().catch(() => false)) emit(); },
+    /** Catch up opening or moving on, and the first question card: reads the asks once on a 0.15 host or while the feed is down. */
+    async refreshContext() { if (home?.live && contextFed !== false) { contextWanted ||= contextFed === null; return; } if (await readContext().catch(() => false)) emit(); },
     /** Asks the Overseer or the card's agent; the ask shows at once, its answer arrives on the feed. */
     async askContext(input: RpcInput<typeof contextAskRpc>) {
       const out = await client.rpc(contextAskRpc, input);

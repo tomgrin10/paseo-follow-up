@@ -751,6 +751,12 @@ export default texts(() => ({
       orphaned: ["Your dictation finished after its box closed. It's saved in Settings → Dictation.",
         "Toast when dictated words arrive after the box they were for closed."],
     },
+    releaseNotes: {
+      reading: ["Reading the release notes",
+        "What a screen reader hears in What's new while the notes load."],
+      readFailed: ["Couldn't read the release notes: {{error}}",
+        "Shown in What's new in place of the notes when they can't be read."],
+    },
     iconLabel: {
       notesOnGitHub: ["Release notes on GitHub",
         "Hover, long-press and screen-reader name of the link icon in What's new: opens every version's changelog."],
