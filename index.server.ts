@@ -529,11 +529,15 @@ export default function contribute(host: PluginServerContext) {
     snapshot: () => store.snapshot(),
     mutateWorkspace: (id, work) => store.mutateWorkspace(id, work),
     agent: async id => {
+      // A held pass never lists Paseo's agents: one the directory doesn't have is unknown until the hold ends.
+      if (!gateway.directory.cached(id) && governor.level() !== "ok") throw new Error("not read while the machine is busy");
       const a = gateway.directory.cached(id) ?? (await gateway.directory.read({ fresh: "agents" })).agents.find(r => r.agent.id === id)?.agent;
       return a ? { status: a.status, archived: !!a.archivedAt, workspaceId: a.workspaceId ?? null, parentAgentId: a.parentAgentId ?? a.labels?.["paseo.parent-agent-id"] ?? null } : null;
     },
     toOwner: () => gate("parked-wakes:owner"),
     running: () => ({ startedAt, held: governor.heldSpans() }),
+    hold: () => { const level = governor.level(); return level === "ok" ? null : level; },
+    loaded: id => gateway.directory.loadedNow(id),
   });
   // The job register (Follow-up activity) times each pass of the scheduled tasks; the engine calls it after every tick.
   engine.scheduledTasks = { evaluate: ids => jobRuns().track("scheduled-tasks", () => scheduledTasks.evaluate(ids), () => Date.now() + TICK_MS) };
