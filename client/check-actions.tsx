@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Text } from "./text";
 import { useToast } from "@getpaseo/plugin/client/ui";
 import { useRoutedRpc as useRpc } from "./fleet";
+import { usePrRpc } from "./prs-fleet";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { Pr } from "../shared/model";
 import { controlRpc, rerunChecksRpc } from "../shared/contracts";
@@ -61,7 +62,7 @@ export function RerunChecksButton({ workspaceId, pr, theme, compact }: { workspa
  */
 export function AddCheckToRepairs({ workspaceId, prKey, prRef, check, added, theme, compact }: { workspaceId: string; prKey: string; prRef: string; check: string; added: boolean; theme: Theme; compact: boolean }) {
   const tr = useText();
-  const control = useRpc(controlRpc); const toast = useToast(); const cache = useQueryClient();
+  const control = usePrRpc(controlRpc); const toast = useToast(); const cache = useQueryClient();
   const run = useMutation({ mutationFn: () => control({ workspaceId, repairCheck: { prKey, check } }),
     onSuccess: () => { toast.show(`${check} is in the next message to the main agent`, { variant: "success" }); void cache.invalidateQueries({ queryKey: ["follow-up"] }); }, onError: e => toast.error(errorText(e)) });
   if (added || run.isSuccess) return <Text style={[text(theme.colors, compact).small, { flexShrink: 0 }]}>{tr("prs.checks.inRepairs")}</Text>;
