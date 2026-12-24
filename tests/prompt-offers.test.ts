@@ -9,7 +9,7 @@ import { tempDir } from "./support/store-temp-dir";
 import { until } from "./support/until";
 
 // Invariant 147: a changed workspace text reaches the agent once, and counts as given only when the session got it. A
-// plugin reload runs the open of a live session again and keeps only its tools (Paseo 0.18+): `reattach` below. A real
+// plugin reload runs the open of a live session again and keeps only its tools (Paseo 0.17.5+): `reattach` below. A real
 // one launches a session with the prompt it returned: `reopen`.
 
 const ENV = { FOLLOW_UP_TOOLS: "native", FOLLOW_UP_ROOT: "1", FOLLOW_UP_BRIEF: "opencode" };
