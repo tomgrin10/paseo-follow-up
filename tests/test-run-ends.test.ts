@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { tempDir } from "./support/store-temp-dir";
 import { until } from "./support/until";
@@ -11,6 +11,8 @@ import { fileURLToPath } from "node:url";
 // an assertion before their unmount, and the view they left mounted kept its timers: their files never exited and CI's
 // verify sat for 4 h 20 min instead of failing. tests/hermetic-env.mjs ends a file that outlives its tests.
 const root = fileURLToPath(new URL("..", import.meta.url));
+/** The homes tests/hermetic-env.mjs made in a run's own temp dir: a run that stops itself removes its own too. */
+const homes = (dir: string) => readdirSync(dir).filter(name => name.startsWith("fu-home-"));
 
 test("a test file that leaves a timer behind fails within seconds, it never hangs the run", { timeout: 60_000 }, async () => {
   const started = Date.now();
@@ -71,16 +73,18 @@ test("without /proc, a ps probe that fails is no news: the run goes on; one that
   const run = async (flip: "fail" | "nobody") => {
     await writeFile(mode, "");
     const child = spawn(process.execPath, ["--import", "./tests/hermetic-env.mjs", "tests/fixtures/outlives-a-probe.mjs"],
-      { cwd: root, env: { ...env, HERMETIC_PROBE: "ps", PATH: `${dir}:${env.PATH}` }, stdio: ["ignore", "pipe", "pipe"] });
+      { cwd: root, env: { ...env, HERMETIC_PROBE: "ps", PATH: `${dir}:${env.PATH}`, TMPDIR: dir }, stdio: ["ignore", "pipe", "pipe"] });
     let out = ""; child.stdout.on("data", d => { out += d; }); child.stderr.on("data", d => { out += d; });
     const exit = new Promise<{ code: number | null; signal: string | null }>(res => child.on("exit", (code, signal) => res({ code, signal })));
     await until(() => out.includes("ready"), "the fixture started");
+    assert.equal(homes(dir).length, 1, "the run made a home");
     await writeFile(mode, flip);
-    return { ...await exit, out };
+    return { ...await exit, out, left: homes(dir) };
   };
   const failed = await run("fail");
   assert.deepEqual([failed.code, /is gone/.test(failed.out), /survived/.test(failed.out)], [0, false, true], failed.out);
   const nobody = await run("nobody");
   assert.match(nobody.out, /is gone, so this run was killed/, "a probe that answers without the launcher still stops the run");
   assert.doesNotMatch(nobody.out, /survived/);
+  assert.deepEqual([failed.left, nobody.left], [[], []], "neither run leaves its home behind");
 });
