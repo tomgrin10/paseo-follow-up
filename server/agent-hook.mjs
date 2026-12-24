@@ -286,6 +286,26 @@ export async function runAsks(file, workspaceId, agentId, main) {
 }
 /** Whether the agent was launched by this data dir's worker (`FOLLOW_UP_DATA_DIR`); unstamped counts as ours. Pure. */
 export function ownAgent(stamp, own) { return !stamp || resolve(stamp) === resolve(own); }
+/** The CLIs whose hooks or shells this file knows: an agent on one of them never runs another's as its own session. */
+const CLIS = ["claude", "codex", "pi", "omp", "opencode"];
+/**
+ * a-hook-acts-only-for-the-agents-own-session: a model CLI the agent runs itself (`codex exec`, `claude -p`) inherits
+ * PASEO_AGENT_ID, and its hooks run here too. Its environment also names the session it was started from: Codex's shell
+ * sets CODEX_THREAD_ID, Claude Code's sets CLAUDE_CODE_SESSION_ID, and FOLLOW_UP_SESSION is ours (nameSession), because
+ * Claude Code gives its hooks its own id. Every launch starts with all three empty (NO_SESSION, server/session-mcp.ts);
+ * an agent opened before that (no FOLLOW_UP_SESSION) is served as before. Pure.
+ */
+export function nestedSession(event, e) {
+  if (e.session === undefined || !event.session_id) return false;
+  if ([e.session, e.codex, e.claude].some(id => id && id !== event.session_id)) return true;
+  const cli = e.claude ? "claude" : event.turn_id || /[\\/]rollout-[^\\/]*$/.test(event.transcript_path ?? "") ? "codex" : null;
+  return !!cli && CLIS.includes(e.provider) && cli !== e.provider;
+}
+/** Claude Code sources this file before every command it runs, so a CLI started there carries this session's id. */
+async function nameSession(event) {
+  const file = process.env.CLAUDE_ENV_FILE;
+  if (event.hook_event_name === "SessionStart" && file && /^[\w-]+$/.test(event.session_id ?? "")) await appendFile(file, `\nexport FOLLOW_UP_SESSION=${event.session_id}\n`).catch(() => undefined);
+}
 async function main() {
   const agentId = process.env.PASEO_AGENT_ID;
   if (!agentId || !/^[\w-]+$/.test(agentId) || env("RECOVERY") === "1") return;
@@ -297,6 +317,8 @@ async function main() {
   for await (const chunk of process.stdin) { input += chunk; if (input.length > 2_000_000) return; }
   const event = JSON.parse(input);
   if (event.agent_id || event.hook_event_name === "SubagentStop") return;
+  if (nestedSession(event, { session: env("SESSION"), codex: process.env.CODEX_THREAD_ID, claude: process.env.CLAUDE_CODE_SESSION_ID, provider: env("PROVIDER") })) return;
+  await nameSession(event);
   const lease = await json(join(directory, "hooks-enabled.json"));
   if (lease.expiresAt < Date.now() || !lease.clientEntry) return;
   // A Paseo 0.16 background agent (another plugin's helper) gets nothing from Follow-up: no context, no Stop-hook

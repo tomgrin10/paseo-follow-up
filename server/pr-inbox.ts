@@ -1,7 +1,7 @@
 import { clipText } from "../shared/clip-text";
 import { isBotActor } from "../shared/bot";
 import { randomUUID } from "node:crypto";
-import { CHECK_COUNTS, checkVerdict, latestChecks, pastPage } from "../shared/latest-checks";
+import { CHECK_COUNTS, CHECK_SOURCE, checkName, checkVerdict, latestChecks, pastPage } from "../shared/latest-checks";
 import { readFile } from "node:fs/promises";
 import type { RerunTarget } from "./pr-actions";
 import { withGithub } from "./github-usage";
@@ -92,7 +92,7 @@ const PR_FIELDS = `
   mergeQueueEntry { position state }
   queueEvents: timelineItems(last: 6, itemTypes: [ADDED_TO_MERGE_QUEUE_EVENT, REMOVED_FROM_MERGE_QUEUE_EVENT, LABELED_EVENT, UNLABELED_EVENT]) { nodes { __typename ... on AddedToMergeQueueEvent { createdAt } ... on RemovedFromMergeQueueEvent { createdAt reason } ... on LabeledEvent { createdAt label { name } actor { __typename } } ... on UnlabeledEvent { createdAt label { name } actor { __typename } } } }
   commits(last: 1) { nodes { commit { committedDate statusCheckRollup { contexts(first: 50) { ${CHECK_COUNTS} nodes {
-    __typename ... on CheckRun { name status conclusion title detailsUrl databaseId startedAt } ... on StatusContext { context state description targetUrl } } } } } } }
+    __typename ... on CheckRun { name status conclusion title detailsUrl databaseId startedAt ${CHECK_SOURCE} } ... on StatusContext { context state description targetUrl } } } } } } }
   reviewRequests(first: 20) { nodes { requestedReviewer { __typename ... on User { login name } ... on Team { combinedSlug } ... on Bot { login } } } }
   latestReviews(first: 20) { nodes { state submittedAt commit { oid } author { __typename login ... on User { name } } } }
   reviewThreads(first: 50) { totalCount nodes { isResolved first: comments(first: 1) { nodes { author { login } } } comments(last: 1) { nodes { author { login } } } } }
@@ -152,7 +152,7 @@ export const CHECKS_PAGE = 100;
 const FACT_FIELDS = `assignees(first: 10) { nodes { login name } }
   closingIssuesReferences(first: ${PR_ISSUES_MAX}) { nodes { number title url state repository { nameWithOwner } } }
   commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: ${CHECKS_PAGE}) { totalCount nodes {
-    __typename ... on CheckRun { name status conclusion detailsUrl databaseId startedAt } ... on StatusContext { context state targetUrl } } } } } } }`;
+    __typename ... on CheckRun { name status conclusion detailsUrl databaseId startedAt ${CHECK_SOURCE} } ... on StatusContext { context state targetUrl } } } } } } }`;
 
 /** The facts the pane's read carries (invariant 376), in the shapes PrDetail keeps. */
 export function factsOf(pr: Node, queue: RepoQueue | null = null): Pick<PrDetail, "assignees" | "checks" | "checksTotal"> & { closing: PrIssueLink[] } {
@@ -217,7 +217,7 @@ export function parsePrNode(n: Node, logins: readonly string[], requested: Reado
   const me = (login: unknown) => typeof login === "string" && logins.some(l => l.toLowerCase() === login.toLowerCase());
   const commit = n.commits?.nodes?.[0]?.commit;
   const split = splitQueueCheck<Node>(commit?.statusCheckRollup?.contexts?.nodes ?? [], queue);
-  const queueCheck = n.state === "OPEN" ? queueCheckOf(latestChecks<Node>(split.queue).at(-1)) : null;
+  const queueCheck = n.state === "OPEN" ? queueCheckOf(latestChecks<Node>(split.queue, checkName).at(-1)) : null;
   const contexts: Node[] = latestChecks<Node>(split.checks);
   let passed = 0, failed = 0, running = 0; const failedNames: string[] = []; const cancelledRuns: string[] = [];
   // One rule for every reader (`checkVerdict`, invariant 855): a cancelled run counts as nothing, never as failed.

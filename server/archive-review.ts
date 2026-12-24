@@ -137,6 +137,8 @@ function within<T>(ms: number, what: string, work: Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout>;
   return Promise.race([work, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`${what} took too long`)), ms); })]).finally(() => clearTimeout(timer));
 }
+/** Ends a stopped worker's archive; never shown, since its row is left to the next worker. */
+const STOPPED = "Follow-up stopped";
 /** Work in a workspace, from Paseo's own list: a turn, a prompt that waits, or work it waits on (`waiting-is-working`). */
 export const atWork = (agents: readonly Agent[]): boolean => agents.some(a => !a.archivedAt && (isLive(a) || a.pendingPermissions?.length > 0));
 
@@ -477,12 +479,17 @@ export class ArchiveReview {
     for (const id of ids) this.queue = this.queue.then(() => this.archivePicked(id)).catch(e => this.d.log?.(`[follow-up] archive review: ${errorText(e)}`)).finally(() => { this.busy.delete(id); this.d.onChange(); });
   }
 
+  /**
+   * A stop at any step archives nothing and leaves the row to the next worker, which says a restart cut the pick short:
+   * `gone` is asked again after each read, the last time with nothing awaited between it and Paseo's archive.
+   */
   private async archivePicked(id: string): Promise<void> {
-    if (this.stopped) return;
+    const gone = () => this.stopped;
+    if (gone()) return;
     const row = (await this.store.read()).rows.find(r => r.workspaceId === id);
     if (!row?.pick || row.outcome || row.verdict === "loose_ends") return;
     const ms = this.d.rereadMs ?? REREAD_MS;
-    const settle = (kind: "archived" | "stayed", line: string | null) => this.patch(id, r => { r.outcome = { kind, line, at: this.iso() }; });
+    const settle = async (kind: "archived" | "stayed", line: string | null) => gone() ? undefined : this.patch(id, r => { r.outcome = { kind, line, at: this.iso() }; });
     let w: Workspace | null;
     try {
       w = await this.d.workspace(id);
@@ -490,6 +497,7 @@ export class ArchiveReview {
       if (!w?.enable_tracking) return await settle("stayed", UNFOLLOWED);
       w = await within(ms, "Reading its pull requests", this.d.refreshPrs(w));
     } catch (e) { return settle("stayed", `Couldn't check it again: ${errorText(e)}`); }
+    if (gone()) return;
     // An edit an earlier try couldn't put back goes first, so it is compared, and never replaced by a later one.
     const kept = await this.putBack(id);
     if (kept) return settle("stayed", kept);
@@ -506,6 +514,7 @@ export class ArchiveReview {
       // `review-rereads-before-archive`: agents, git, PRs and tasks as they are now, against what the verdict saw.
       check: async git => {
         const now = await within(ms, "Reading its agents and git", this.look(live, true, { git, was: row.seen }));
+        if (gone()) return STOPPED;
         if (atWork(now.agents)) return "An agent is at work";
         // Unfollowed while it was being read: the developer's own word on it, newer than the pick.
         const x = await latest();
@@ -517,9 +526,12 @@ export class ArchiveReview {
         // Tasks and questions as the store has them after those reads, not from before them.
         return changedSince(row.seen, await seenNow(x, now.agents, git, now.facts, this.d.locate));
       },
-      saveMcp: async () => { if (!mcp) throw new Error(".mcp.json couldn't be read, so it wasn't touched"); await this.patch(id, r => { r.mcpHeld = { path: mcp!.path, content: mcp!.content }; }); },
-      putBackMcp: () => this.putBack(id), latest,
+      saveMcp: async () => { if (gone()) throw new Error(STOPPED); if (!mcp) throw new Error(".mcp.json couldn't be read, so it wasn't touched"); await this.patch(id, r => { r.mcpHeld = { path: mcp!.path, content: mcp!.content }; }); },
+      putBackMcp: () => this.putBack(id),
+      latest: async () => { const x = await latest(); if (gone()) throw new Error(STOPPED); return x; },
     });
+    // Archived is a fact whoever asked for it; anything else is the next worker's to say.
+    if (gone() && out.outcome !== "archived") return;
     await this.patch(id, r => { r.outcome = { kind: out.outcome === "archived" ? "archived" : "stayed", line: out.line, at: this.iso() }; if (out.outcome === "archived") r.mcpHeld = null; });
   }
   private patch(id: string, change: (r: Row) => void): Promise<void> { return this.store.mutate(f => { const r = f.rows.find(x => x.workspaceId === id); if (r) change(r); }); }
