@@ -1,4 +1,4 @@
-import { existsSync, realpathSync, openSync, readSync, fstatSync, closeSync, mkdirSync, readdirSync, copyFileSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, realpathSync, openSync, readSync, fstatSync, closeSync, mkdirSync, readdirSync, copyFileSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join, resolve } from "node:path";
 import { homedir } from "node:os";
@@ -15,10 +15,44 @@ import { homedir } from "node:os";
  * and used in place: ~/paseo-harness/logins/claude as the Claude agent's CLAUDE_CONFIG_DIR, ~/paseo-harness/logins/codex
  * as the Codex agent's CODEX_HOME. Without it a check fails fast with NoHarnessLogin's message, never falls back.
  * HARNESS_CLAUDE_LOGIN / HARNESS_CODEX_LOGIN move them. tests/harness-agents.test.ts fails when a check reads a live one.
+ *
+ * Claude's is a one-year token (`claude setup-token`) in the login dir's CLAUDE_TOKEN_FILE (`a-harness-login-lasts`).
+ * 2026-12-16..24: the saved login there died four times, each time first seen as "access token has been revoked" by the
+ * pinned older CLI, though its sign-in was good for weeks. The token has nothing to renew, so no run can use it up.
+ * Only harnessEnv's `claude` (writeClaudeWithToken) reads it, as that process starts: it is in no config, log or report.
  */
 export const LOGIN_SCRIPT = { claude: "~/paseo-harness/tools/harness-claude-login.sh", codex: "~/paseo-harness/tools/harness-codex-login.sh" };
 const LOGIN_FILE = { claude: ".credentials.json", codex: "auth.json" };
 const LOGIN_ENV = { claude: "HARNESS_CLAUDE_LOGIN", codex: "HARNESS_CODEX_LOGIN" };
+
+/** The one-year token, beside the saved login it replaces. Made by LOGIN_SCRIPT.claude. */
+export const CLAUDE_TOKEN_FILE = "setup-token";
+const HOME = homedir(); // as the script starts: a check's applyEnv moves HOME into its temp root later
+const claudeLoginDir = env => resolve(env.HARNESS_CLAUDE_LOGIN ?? join(HOME, "paseo-harness", "logins", "claude"));
+
+/** A token file must be this login's own: a link could be a live one, and nobody else may read it. Never opens it. */
+function assertOwnTokenFile(file) {
+  const s = lstatSync(file);
+  if (!s.isFile() || s.nlink !== 1) throw new Error(`${file} is a link or not a plain file; a harness never shares a login (${LOGIN_SCRIPT.claude} makes its own)`);
+  if (s.mode & 0o077) throw new Error(`${file} can be read by others; make it mode 600`);
+}
+
+/**
+ * Writes `<bin>/claude` for a run that keeps the real CLI: it starts `real`, and only an agent on the harness login's
+ * config dir gets that login's token, read from its file at that moment.
+ */
+export function writeClaudeWithToken(bin, real, { env = process.env } = {}) {
+  const q = v => `'${String(v).replace(/'/g, "'\\''")}'`;
+  let dir = claudeLoginDir(env); try { dir = realpathSync(dir); } catch { /* none yet: the plain CLI */ }
+  writeFileSync(join(bin, "claude"), `#!/bin/sh
+dir=${q(dir)}
+if [ "$CLAUDE_CONFIG_DIR" = "$dir" ] && [ -f "$dir/${CLAUDE_TOKEN_FILE}" ]; then
+  CLAUDE_CODE_OAUTH_TOKEN=$(cat "$dir/${CLAUDE_TOKEN_FILE}") || exit 1
+  export CLAUDE_CODE_OAUTH_TOKEN
+fi
+exec ${q(real)} "$@"
+`, { mode: 0o700 });
+}
 
 export class NoHarnessLogin extends Error {
   constructor(provider, dir) {
@@ -36,9 +70,11 @@ export function liveLoginDirs({ env = process.env, home = homedir() } = {}) {
 /** The harness-only login dir for `provider`, or a NoHarnessLogin error. Never a live login dir. */
 export function harnessLogin(provider, { env = process.env, home = homedir(), required = true } = {}) {
   const dir = resolve(env[LOGIN_ENV[provider]] ?? join(home, "paseo-harness", "logins", provider));
-  if (!existsSync(join(dir, LOGIN_FILE[provider]))) { if (required) throw new NoHarnessLogin(provider, dir); return null; }
+  const token = provider === "claude" ? join(dir, CLAUDE_TOKEN_FILE) : null, hasToken = !!token && existsSync(token);
+  if (!hasToken && !existsSync(join(dir, LOGIN_FILE[provider]))) { if (required) throw new NoHarnessLogin(provider, dir); return null; }
   const real = realpathSync(dir);
   if (liveLoginDirs({ env, home }).includes(real)) throw new Error(`${LOGIN_ENV[provider]}=${dir} is a live login; a harness uses its own (${LOGIN_SCRIPT[provider]})`);
+  if (hasToken) assertOwnTokenFile(token);
   return real;
 }
 

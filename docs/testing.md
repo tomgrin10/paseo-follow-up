@@ -310,6 +310,13 @@ helper ([resources.md](resources.md)).
   and `check-wait-for-checks` print it as their SKIP, and `--live` makes it a FAIL); an `ANTHROPIC_API_KEY` (CI's
   secret) needs no login dir. Transcripts move from the login's `projects/` into the run's evidence.
   `tests/harness-agents.test.ts` fails on a script that reads a live dir.
+- **The harness's Claude login lasts a year** (`a-harness-login-lasts`, invariant 983). `harness-claude-login.sh` keeps a
+  `claude setup-token` token in `~/paseo-harness/logins/claude/setup-token` (mode 600, never a link). `harnessEnv` with
+  `real: ["claude"]` puts a small `claude` first on the run's PATH; it reads the token only for an agent whose
+  `CLAUDE_CONFIG_DIR` is that login dir, as the process starts, so the token is in no config, log, report or check env.
+  The caller's own Claude tokens are stripped. The saved login before it died four times in 2026-12-16..24, each time
+  first seen by the pinned older CLI (2.1.220) though the sign-in was good for weeks; a setup token has nothing to renew.
+  It can't be used with `--bare`, Remote Control or claude.ai connectors; no check needs those.
 - **Timelines read through `timelineReader`** (`timeline-reads-await`). Paseo 0.19 made `AgentManager.getTimeline`
   async: a synchronous `.slice`/`.some` on the Promise threw inside every wait, so each turn timed out though the agent
   had finished in seconds (check-agent-guidance in #495, then the other four). `timelineReader` in
