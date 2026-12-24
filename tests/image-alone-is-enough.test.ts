@@ -369,7 +369,7 @@ test("Cancel while an image is still being read drops it: it never lands in the 
 });
 
 test("every field whose words reach an agent asks the one rule, never its words alone", () => {
-  for (const file of ["brief", "catch-up", "more-context", "your-questions", "reply-box", "home-chrome"]) {
+  for (const file of ["brief", "catch-up", "more-context", "your-questions", "reply-box", "home-chrome", "item-reply"]) {
     const s = readFileSync(`client/${file}.tsx`, "utf8");
     assert.match(s, /\bsendable\(/, `${file}: whether it can send comes from sendable()`);
     assert.match(s, /\bwordsToSend\(/, `${file}: what it sends comes from wordsToSend()`);

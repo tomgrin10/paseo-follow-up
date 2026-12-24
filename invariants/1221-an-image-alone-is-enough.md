@@ -1,6 +1,6 @@
 1221. **An image alone is enough** (`an-image-alone-is-enough`). Anywhere Follow-up takes the developer's words and an
-   image (a question's Something else, a pick's note, Reply instead, Add note, the brief card's answer and Reply, the
-   Assistant's and an agent's box, More context, Your questions, Catch up, Home's search, New), an image with no words
+   image (a question's Something else, a pick's note, Reply instead, the Reply on any item or card,
+   Add note, the brief card's answer and Reply, the Assistant's and an agent's box, More context, Your questions, Catch up, Home's search, New), an image with no words
    sends. One rule decides it (`sendable`, `client/image-attach.tsx`): words or an image, no image still being read, a
    recipient that takes them. The words are then a plain line naming the images (`imageLine`, `shared/images.ts`:
    "The answer is the attached image."), filled by the client and again by the worker (agent tools), so no recorded

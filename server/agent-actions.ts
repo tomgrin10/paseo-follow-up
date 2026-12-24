@@ -36,7 +36,7 @@ import { readImageFiles } from "./image-store";
 import { base64Bytes, imageLine, imagesPlanLine, wordsOrImages, type ImageLineKind } from "../shared/images";
 
 /** The words field of each one-RPC tool that sends the developer's words, and what those words are. */
-const IMAGE_WORDS: Record<string, [field: string, kind: ImageLineKind]> = { overseer_ask: ["text", "message"], ask_context: ["ask", "question"], question_action: ["text", "message"] };
+const IMAGE_WORDS: Record<string, [field: string, kind: ImageLineKind]> = { overseer_ask: ["text", "message"], ask_context: ["ask", "question"], question_action: ["text", "message"], reply_item: ["words", "message"] };
 import { confirmedResult, touchedBefore } from "../shared/plan-change";
 import { waitNote, type WaitStatus } from "../shared/wait";
 import { reportInputSchema } from "./report-issue";
