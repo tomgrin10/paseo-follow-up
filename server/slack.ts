@@ -218,8 +218,8 @@ export class SlackChannel {
   }
 
   /**
-   * A file's bytes (a clip's, an image's) as they download, with the bot token: only from Slack's file host (or the API's own host, for the
-   * local fake), at most `max` bytes by its declared size and again while it streams. Only the developer's files get
+   * A file's bytes (a clip's, an image's) as they download, with the bot token: only from Slack's file host (or the
+   * local fake's own), at most `max` bytes by its declared size and again while it streams. Only the developer's files get
    * here (the one-user rule runs in handle, before onMessage).
    */
   async *download(clip: SlackClip | Pick<SlackClip, "url" | "size">, max: number, signal?: AbortSignal, tooLarge = (): Error => new UnreadableVoice(`larger than ${Math.round(max / 1024 / 1024)} MB`)): AsyncGenerator<Uint8Array> {
@@ -227,11 +227,13 @@ export class SlackChannel {
     const url = new URL(clip.url);
     const apiHost = new URL(this.o.base ?? process.env.FOLLOW_UP_SLACK_API ?? SLACK_API).host;
     // The bot token goes only over HTTPS to Slack's file host. Plain HTTP only to the local fake (a loopback API base).
-    const slackFile = (u: URL) => u.protocol === "https:" ? u.host === "files.slack.com" || u.host === apiHost
+    const slackFile = (u: URL) => u.protocol === "https:" ? u.host === "files.slack.com"
       : u.protocol === "http:" && u.host === apiHost && LOOPBACK.test(u.hostname);
     if (!slackFile(url)) throw new NotSlackFile();
     const bot = await this.botToken();
     if (!bot) throw new Error("Slack isn't connected.");
+    // Already over (its deadline passed, or the line stopped, while it waited its turn or the token was read): its event is gone.
+    if (signal?.aborted) throw new Error("The download was stopped before it began.");
     const abort = new AbortController();
     const timer = setTimeout(() => abort.abort(), 120_000);
     const stop = () => abort.abort();

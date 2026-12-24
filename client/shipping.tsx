@@ -26,7 +26,7 @@ import { overviewKey } from "./keys";
 import { Field } from "./field";
 import { useText } from "./i18n";
 import { forgeOf } from "../shared/forge";
-import { GRAPHITE_DEFAULT_LABEL, queueLineShown, queueSettingsLine, type MergeQueueSetting } from "../shared/merge-queue";
+import { GRAPHITE_DEFAULT_LABEL, labelClashes, queueLineShown, queueSettingsLine, type MergeQueueSetting } from "../shared/merge-queue";
 
 export const shippingKey = ["follow-up", "pr-workflow"];
 type Write = z.input<typeof setPrWorkflowInputSchema>;
@@ -240,31 +240,78 @@ function ReviewFixSelect({ label, value, inherited, theme, compact, onSave }: { 
 function QueueSelect({ row, theme, compact, onSave }: { row: RepoWorkflowView; theme: Theme; compact: boolean; onSave: (setting: MergeQueueSetting | null, label: string) => void }) {
   const c = theme.colors; const t = text(c, compact); const tr = useText();
   const setting = row.queueSetting;
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(setting?.kind === "graphite" ? setting.label : row.queue?.label ?? GRAPHITE_DEFAULT_LABEL);
-  const valid = /^\S(.{0,48}\S)?$/.test(draft.trim());
+  const [editing, setEditing] = useState<"graphite" | "label" | "other" | null>(null);
+  const [draft, setDraft] = useState(setting && "label" in setting ? setting.label : row.queue?.label ?? (row.queue?.kind === "other" ? "" : GRAPHITE_DEFAULT_LABEL));
+  const [needsYou, setNeedsYou] = useState(row.queue?.needsYou ?? ""); const [fast, setFast] = useState(row.queue?.fast ?? "");
+  const [every, setEvery] = useState(setting?.kind === "label" && !!setting.every);
+  const [check, setCheck] = useState((setting?.kind === "label" || setting?.kind === "other" ? setting.check : undefined) ?? row.queue?.check ?? "");
+  const named = (v: string) => /^\S(.{0,48}\S)?$/.test(v.trim());
+  // One label can't mean two things: the queue would be joined, or asked for help, by the wrong one.
+  const clashes = editing === "label" ? labelClashes([draft, needsYou, fast]) : [];
+  const twice = (v: string) => clashes.includes(v.trim().toLowerCase());
+  const valid = editing === "other" ? !!check.trim() : named(draft) && !clashes.length;
   const line = row.queue ? queueSettingsLine(row.queue, tr) : null;
   const hint = line ? `${line.text} · ${line.from}` : tr("prs.queue.settings.fromNone");
-  const shown = editing ? "graphite" : setting ? setting.kind : "auto";
-  const save = () => { onSave({ kind: "graphite", label: draft.trim() }, tr("prs.queue.settings.graphite", { label: draft.trim() })); setEditing(false); };
+  const shown = editing ?? (setting ? setting.kind : "auto");
+  const save = () => {
+    const label = draft.trim();
+    if (editing === "label") onSave({ kind: "label", label, ...(check.trim() ? { check: check.trim() } : {}), ...(needsYou.trim() ? { needsYou: needsYou.trim() } : {}), ...(fast.trim() ? { fast: fast.trim() } : {}), ...(every ? { every: true } : {}) }, tr(every ? "prs.queue.settings.byLabelEvery" : "prs.queue.settings.byLabel", { label }));
+    else if (editing === "other") onSave({ kind: "other", check: check.trim() }, tr("prs.queue.settings.byCheck", { check: check.trim() }));
+    else onSave({ kind: "graphite", label }, tr("prs.queue.settings.graphite", { label }));
+    setEditing(null);
+  };
+  // A label queue has four fields, so each says what it is: filled in, its placeholder is gone.
+  const field = (label: string, value: string, change: (v: string) => void, placeholder: string, o: { max: number; focus?: boolean; bad?: boolean }) => {
+    const named = editing !== "graphite";
+    const input = <Field accessibilityLabel={label} value={value} onChangeText={change} placeholder={placeholder} placeholderTextColor={c.foregroundMuted} autoCapitalize="none" autoCorrect={false} autoFocus={o.focus} maxLength={o.max}
+      style={{ flex: compact || named ? undefined : 1, minWidth: 0, minHeight: compact ? 44 : 32, paddingHorizontal: 10, borderRadius: 6, borderWidth: 1, borderColor: o.bad ? c.statusDanger : c.border, color: c.foreground, fontSize: compact ? 15 : 13, backgroundColor: c.surface0 }} />;
+    return named ? <View style={{ flex: compact ? undefined : 1, minWidth: 0, gap: 4 }}><Text style={t.meta}>{label}</Text>{input}</View> : input;
+  };
+  const buttons = <View style={{ flexDirection: "row", gap: 8 }}>
+    <Button shortcut theme={theme} compact={compact} grow={compact} kind="primary" title={tr("prs.queue.settings.save")} disabled={!valid} onPress={save} />
+    <Button theme={theme} compact={compact} grow={compact} kind={compact ? "secondary" : "ghost"} title={tr("prs.queue.settings.cancel")} onPress={() => setEditing(null)} />
+  </View>;
+  const pair = compact ? { gap: 8 } as const : { flexDirection: "row", alignItems: "center", gap: 8 } as const;
+  // What GitHub says of the repository's labels, best first: a press fills the field; only Save sets it (invariant 1234).
+  const suggest = (words: string, labels: readonly string[], value: string, pick: (l: string) => void) => {
+    const left = labels.filter(l => l !== value.trim()); if (editing !== "label" || !left.length || words !== tr("prs.queue.settings.likely") && value.trim()) return null;
+    return <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, paddingHorizontal: compact ? 16 : 14, paddingBottom: 12 }}>
+      <Text style={t.meta}>{words}</Text>
+      {left.map(l => <Button key={l} theme={theme} compact={compact} kind="secondary" title={l} onPress={() => pick(l)} />)}
+    </View>;
+  };
   return <View style={{ paddingLeft: REPO_INSET }}>
-    <SettingsSelect<"auto" | "none" | "github" | "graphite"> label={tr("prs.queue.settings.title")} hint={hint} value={shown}
+    <SettingsSelect<"auto" | "none" | "github" | "graphite" | "label" | "other"> label={tr("prs.queue.settings.title")} hint={hint} value={shown}
       options={[{ value: "auto" as const, label: tr("prs.queue.settings.auto") }, { value: "none" as const, label: tr("prs.queue.settings.pickNone") }, { value: "github" as const, label: tr("prs.queue.settings.pickGithub") },
-        { value: "graphite" as const, label: setting?.kind === "graphite" ? `${tr("prs.queue.settings.pickGraphite")} · ${setting.label}` : tr("prs.queue.settings.pickGraphite") }]}
+        { value: "graphite" as const, label: setting?.kind === "graphite" ? `${tr("prs.queue.settings.pickGraphite")} · ${setting.label}` : tr("prs.queue.settings.pickGraphite") },
+        { value: "label" as const, label: setting?.kind === "label" ? `${tr("prs.queue.settings.pickLabel")} · ${setting.label}` : tr("prs.queue.settings.pickLabel") },
+        { value: "other" as const, label: tr("prs.queue.settings.pickStatus") }]}
       onValueChange={next => {
-        if (next === "graphite") { setEditing(true); return; }
-        setEditing(false);
+        if (next === "graphite" || next === "label" || next === "other") { setEditing(next); return; }
+        setEditing(null);
         onSave(next === "auto" ? null : { kind: next }, next === "auto" ? tr("prs.queue.settings.auto") : next === "none" ? tr("prs.queue.settings.none") : tr("prs.queue.settings.github"));
       }} />
-    {editing && <SubmitScope enabled={valid} onSubmit={save} style={compact ? { gap: 8, paddingHorizontal: 16, paddingBottom: 12 } : { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14, paddingBottom: 12 }}>
-      <Field accessibilityLabel={tr("prs.queue.settings.label")} value={draft} onChangeText={setDraft} placeholder={tr("prs.queue.settings.labelHint")} placeholderTextColor={c.foregroundMuted} autoCapitalize="none" autoCorrect={false} autoFocus maxLength={50}
-        style={{ flex: 1, minWidth: 0, minHeight: compact ? 44 : 32, paddingHorizontal: 10, borderRadius: 6, borderWidth: 1, borderColor: draft && !valid ? c.statusDanger : c.border, color: c.foreground, fontSize: compact ? 15 : 13, backgroundColor: c.surface0, ...(compact ? { flex: undefined } : {}) }} />
-      <View style={{ flexDirection: "row", gap: 8 }}>
-        <Button shortcut theme={theme} compact={compact} grow={compact} kind="primary" title={tr("prs.queue.settings.save")} disabled={!valid} onPress={save} />
-        <Button theme={theme} compact={compact} grow={compact} kind={compact ? "secondary" : "ghost"} title={tr("prs.queue.settings.cancel")} onPress={() => setEditing(false)} />
+    {editing && <SubmitScope enabled={valid} onSubmit={save} style={{ gap: 8, paddingHorizontal: compact ? 16 : 14, paddingBottom: 12 }}>
+      <View style={pair}>
+        {editing === "other" ? field(tr("prs.queue.settings.check"), check, setCheck, tr("prs.queue.settings.checkNeeded"), { max: 100, focus: true }) : field(tr("prs.queue.settings.label"), draft, setDraft, editing === "label" ? tr("prs.queue.settings.mergeLabel") : tr("prs.queue.settings.labelHint"), { max: 50, focus: true, bad: !!draft && (!named(draft) || twice(draft)) })}
+        {editing === "label" && field(tr("prs.queue.settings.check"), check, setCheck, tr("prs.queue.settings.checkHint"), { max: 100 })}
+        {editing === "graphite" && buttons}
       </View>
+      {editing === "label" && <View style={pair}>
+        {field(tr("prs.queue.settings.needsYou"), needsYou, setNeedsYou, tr("prs.queue.settings.needsYouHint"), { max: 50, bad: twice(needsYou) })}
+        {field(tr("prs.queue.settings.fast"), fast, setFast, tr("prs.queue.settings.fastHint"), { max: 50, bad: twice(fast) })}
+      </View>}
+      {!!clashes.length && <Text accessibilityLiveRegion="polite" style={[t.meta, { color: c.statusDanger }]}>{tr("prs.queue.settings.clash")}</Text>}
+      {editing === "label" && <View style={{ marginHorizontal: compact ? -16 : -14 }}>
+        <SettingsSelect<"top" | "every"> label={tr("prs.queue.settings.goesOn")} value={every ? "every" : "top"} onValueChange={v => setEvery(v === "every")}
+          options={[{ value: "top", label: tr("prs.queue.settings.goesOnTop") }, { value: "every", label: tr("prs.queue.settings.goesOnEvery") }]} />
+      </View>}
+      {editing !== "graphite" && buttons}
     </SubmitScope>}
-    {editing && <Text style={[t.meta, { paddingHorizontal: compact ? 16 : 14, paddingBottom: 10 }]}>{tr("prs.queue.settings.labelHint")}</Text>}
+    {editing === "graphite" && <Text style={[t.meta, { paddingHorizontal: compact ? 16 : 14, paddingBottom: 10 }]}>{tr("prs.queue.settings.labelHint")}</Text>}
+    {suggest(tr("prs.queue.settings.likely"), row.queueLabels ?? [], draft, setDraft)}
+    {suggest(tr("prs.queue.settings.needsYou"), row.queueOthers?.needsYou ?? [], needsYou, setNeedsYou)}
+    {suggest(tr("prs.queue.settings.fast"), row.queueOthers?.fast ?? [], fast, setFast)}
   </View>;
 }
 

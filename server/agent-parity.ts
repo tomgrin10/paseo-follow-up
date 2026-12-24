@@ -139,7 +139,8 @@ export const RPC_TOOLS: readonly RpcTool[] = [
     input: z.strictObject({ key: prKeySchema("Use owner/repo#number keys from pr_inbox."), op: z.enum(REVIEW_OPS), quote: z.string().trim().min(1).max(QUOTE_MAX).optional(),
       image: z.number().int().min(1).max(REVIEW_IMAGES_MAX).optional(), box: boxSchema.strict().optional(), body: z.string().trim().min(1).max(REPLY_MAX).optional(),
       id: z.string().min(1).max(64).optional(), event: z.enum(REVIEW_EVENTS).optional(), summary: z.string().max(REPLY_MAX).optional(), ...confirm }), toRpc: a => reviewArgs(a) },
-  { name: "pr_batch", rpc: "follow.pr-batch", kind: "planned", before: { rpc: "follow.pr-batch-plan", input: a => ({ action: a.action, keys: a.keys, ...(a.reviewers ? { reviewers: a.reviewers } : {}) }) },
+  { name: "pr_batch", rpc: "follow.pr-batch", kind: "planned", before: { rpc: "follow.pr-batch-plan", input: a => ({ action: a.action, keys: a.keys, ...(a.reviewers ? { reviewers: a.reviewers } : {}), by: "agent" }) },
+    toRpc: a => ({ action: a.action, keys: a.keys, ...(a.reviewers ? { reviewers: a.reviewers } : {}), by: "agent" }),
     input: z.strictObject({ action: z.enum(BATCH_ACTIONS), keys: z.array(prKeySchema("Use owner/repo#number keys from pr_inbox.")).min(1).max(BATCH_KEYS_MAX), reviewers: z.array(reviewerLoginSchema).min(1).max(MAX_REVIEWERS).optional(), ...confirm })
       .refine(a => !a.reviewers || a.action === "add_reviewers" || a.action === "remove_reviewers", { message: "reviewers goes only with add_reviewers (Pick reviewers…) or remove_reviewers." })
       .refine(a => a.action !== "remove_reviewers" || !!a.reviewers?.length, { message: "remove_reviewers needs reviewers: the logins whose review request to take back." }) },
@@ -489,6 +490,7 @@ export const PARITY: Record<string, { tools: readonly string[]; note?: string } 
   "follow.set-linked-items": { tools: ["set_linked_items", "link_item", "unlink_item"] },
   // What agents show in the workspace view (client/shown-cards.tsx, docs/cards.md).
   "follow.cards": { tools: ["workspace_cards"] },
+  "follow.endpoint-key": { exempt: "The MCP endpoint's key typed into Settings' masked box goes to the worker only (invariant 930: no secret passes through an agent). An agent sets the endpoint with set_compass inputs.endpoint and the path of a key file." },
   "follow.slack-token": { exempt: "A Slack token typed into Settings' masked box goes to the worker only, and Change there drops it again (invariant 930: no secret passes through an agent). An agent connects with slack_act connect and the files request_secrets wrote." },
   "follow.secret-reveal": { exempt: "A given secret's eye and Copy return its value to the developer's screen only (invariant 1020, and invariant 930: no value reaches an agent). The agent that gave it has its store path from show_card's reply; any agent reads that path with workspace_cards and uses the file by path." },
   "follow.card-act": { tools: ["card_action", "show_card"], note: "The card's ⋯ menu: Remove (with Undo) and Keep are card_action's remove, undo, keep and unkeep; the card's own agent removes it with show_card remove: true and keeps it current by showing it again." },

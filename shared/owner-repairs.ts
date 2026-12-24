@@ -4,7 +4,7 @@ import { handedOff } from "./coordination";
 import { finishedPr } from "./finished";
 import { ownerRepairText } from "./agent-text.mjs";
 import { openOwnerRepair, ownerRepairFor } from "./owner-line";
-import { backlogOnly, conditionId, holdsQueue, IN_PROGRESS_MAX_MS, inProgressHolds, readSince, SETTLE_MS, UNACKNOWLEDGED_MS } from "./send-decision";
+import { backlogOnly, conditionId, holdsQueue, IN_PROGRESS_MAX_MS, inProgressHolds, queueTask, readSince, SETTLE_MS, UNACKNOWLEDGED_MS } from "./send-decision";
 import { isRepair, sendItems } from "./send-words";
 export { openOwnerRepair };
 
@@ -13,7 +13,7 @@ export { openOwnerRepair };
  * registered a PR has the context to fix it, so what Auto-send would send the main agent about that PR goes to that
  * agent, wherever it runs. It gets one try per condition; everything else stays with the main agent, as before:
  * Auto-send off, a hold, the backlog, a PR no single task's agent registered, an agent that is archived, gone or unused,
- * and a condition its try left open.
+ * a PR its merge queue can't land, and a condition its try left open.
  *
  * One agent per PR: while an entry here is open the main agent's messages (batches) carry no repair of its PRs, and
  * while a condition either of them already tried on a PR is still open, everything new on that PR is the main agent's.
@@ -92,9 +92,10 @@ export function planOwnerRepairs(w: Workspace, tasks: readonly Task[], agents: R
   // One try each: a condition any message carried before, to either agent, is the main agent's from then on.
   const tried = new Set([...w.batches.filter(b => b.sentAt).flatMap(b => b.tasks), ...list.filter(r => r.state !== "queued").flatMap(r => r.tasks)].map(conditionId));
   const theirs = withOwner({ ownerRepairs: list.filter(r => r.state !== "queued") });
-  // The PR is the main agent's: it is on it now, or a condition someone already tried there is still open.
+  // The PR is the main agent's: it is on it now, or a condition someone already tried there is still open, or its merge
+  // queue can't land it, which gets one repair and then the developer (invariant 1235), never a second agent's try.
   const withMain = new Set([...w.batches.filter(b => holdsQueue(b) || b.state === "pending" && o.mainQueued(b.id) || inProgressHolds(w, b, o.now)).flatMap(b => b.tasks),
-    ...tasks.filter(t => isRepair(t) && tried.has(conditionId(t)) && !theirs.has(conditionId(t)))].map(t => t.target));
+    ...tasks.filter(t => queueTask(t) || isRepair(t) && tried.has(conditionId(t)) && !theirs.has(conditionId(t)))].map(t => t.target));
   const fresh = new Map<string, Task[]>();
   for (const t of tasks) {
     const agentId = isRepair(t) ? owners.get(t.target) : undefined;

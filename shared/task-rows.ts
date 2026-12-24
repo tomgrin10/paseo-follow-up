@@ -3,7 +3,7 @@ import type { Workspace as FullWorkspace } from "./model";
 import type { ListBatch as Batch, ListObligation as Obligation, ListWorkspace as Workspace } from "./list";
 import { completionCheck } from "./model";
 import { recoveryBatch } from "./follow-up";
-import { inProgressHolds, sendDecision } from "./send-decision";
+import { inProgressHolds, queueTask, sendDecision } from "./send-decision";
 
 /**
  * Repairs are tasks (Q49). A PR condition Follow-up found (a conflict, review feedback, a failing required check, a
@@ -124,7 +124,7 @@ export function repairRows(w: Workspace, doneLimit = 20, now = Date.now()): { op
   // The agent said it's already on these (Batch.inProgress): they wait for that work, never queued again meanwhile. The
   // strip says who is on it (message-rows-say-it-once), so the row says only "Sent".
   for (const b of w.batches.filter(b => inProgressHolds(w, b, now)).reverse()) for (const t of b.tasks) add(t, "sent", "Sent");
-  for (const h of w.heldTasks ?? []) add(h.task, h.held, h.held === "capped" ? "Needs you · sent twice, no change on GitHub" : h.held === "person" ? "Needs you · waits on a person, not the agent" : "Auto off · stays with you");
+  for (const h of w.heldTasks ?? []) add(h.task, h.held, h.held === "capped" ? `Needs you · sent ${queueTask(h.task) ? "once" : "twice"}, no change on GitHub` : h.held === "person" ? "Needs you · waits on a person, not the agent" : "Auto off · stays with you");
   const done: RepairRow[] = [];
   // Newest settled message first; a task key still open (another fingerprint) isn't done.
   const settled = w.batches.filter(b => b.state === "completed" && !b.inProgress && b.sentAt && message(b)).sort((a, b) => Date.parse(b.settledAt ?? b.sentAt!) - Date.parse(a.settledAt ?? a.sentAt!));

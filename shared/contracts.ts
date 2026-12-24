@@ -17,6 +17,7 @@ import type { Turn } from "./turn";
 import { briefPlanInputSchema, compassSetSchema, planChangeSchema, queueChangeSchema } from "./morning-brief";
 import { connectInputSchema } from "./source-setup";
 import { sourcesChangeSchema } from "./brief-sources";
+import { endpointKeyAnswerSchema, endpointKeyInputSchema } from "./http-mcp";
 import { noteActionSchema } from "./compass";
 import { projectSchema } from "./settings";
 import { renameResultSchema, renameStatusSchema } from "./rename";
@@ -697,9 +698,9 @@ export const prSectionsRpc = defineRpc({ name: "follow.pr-sections", input: lazy
 export const setPrSectionsRpc = defineRpc({ name: "follow.set-pr-sections", input: prSectionsSchema, output: prSectionsSchema });
 /** Pick reviewers... (invariant 371): add_reviewers asks these logins (or org/team) instead of the saved list. */
 const batchReviewers = lazySchema(() => z.array(reviewerLoginSchema).min(1).max(MAX_REVIEWERS).optional());
-export const prBatchPlanRpc = defineRpc({ name: "follow.pr-batch-plan", input: lazySchema(() => z.object({ action: batchKindSchema, keys: z.array(prKeyInput).min(1).max(BATCH_KEYS_MAX), reviewers: batchReviewers })), output: lazySchema(() => z.object({ action: batchKindSchema, runs: z.array(z.object({ key: z.string(), head: z.string(), reviewers: z.array(z.string()).optional() })), refused: z.array(refusalSchema), first: z.array(z.string()) })) });
-/** ack: reply once queued; the rows and the Undo then follow follow.pr-inbox's outcomes for `batch` (a-page-batch-replies-once-queued). card: the Assistant card pressed (docs/assistant-cards.md). */
-export const prBatchRpc = defineRpc({ name: "follow.pr-batch", input: lazySchema(() => z.object({ action: batchKindSchema, keys: z.array(prKeyInput).min(1).max(BATCH_KEYS_MAX), reviewers: batchReviewers, ack: z.boolean().optional(), card: cardIdSchema.optional() })), output: lazySchema(() => z.object({ results: z.array(z.object({ key: z.string(), state: z.string(), result: z.string(), reviewers: z.array(z.string()).optional() })), refused: z.array(refusalSchema), batch: z.string().optional(), boot: z.string().optional() })) });
+export const prBatchPlanRpc = defineRpc({ name: "follow.pr-batch-plan", input: lazySchema(() => z.object({ action: batchKindSchema, keys: z.array(prKeyInput).min(1).max(BATCH_KEYS_MAX), reviewers: batchReviewers, by: z.literal("agent").optional() })), output: lazySchema(() => z.object({ action: batchKindSchema, runs: z.array(z.object({ key: z.string(), head: z.string(), reviewers: z.array(z.string()).optional() })), refused: z.array(refusalSchema), first: z.array(z.string()) })) });
+/** ack: reply once queued; the rows and the Undo then follow follow.pr-inbox's outcomes for `batch` (a-page-batch-replies-once-queued). card: the Assistant card pressed (docs/assistant-cards.md). by: an agent's pr_batch, which may not put a label queue's label on a PR a person merges (invariant 1234.3). */
+export const prBatchRpc = defineRpc({ name: "follow.pr-batch", input: lazySchema(() => z.object({ action: batchKindSchema, keys: z.array(prKeyInput).min(1).max(BATCH_KEYS_MAX), reviewers: batchReviewers, ack: z.boolean().optional(), card: cardIdSchema.optional(), by: z.literal("agent").optional() })), output: lazySchema(() => z.object({ results: z.array(z.object({ key: z.string(), state: z.string(), result: z.string(), reviewers: z.array(z.string()).optional(), undo: z.boolean().optional() })), refused: z.array(refusalSchema), batch: z.string().optional(), boot: z.string().optional() })) });
 
 // PR statistics (docs/pr-stats.md): the model the page and pr_stats read, Settings -> PR statistics, and its writes.
 export const prStatsRpc = defineRpc({ name: "follow.pr-stats", input: prStatsInputSchema, output: prStatsOutputSchema });
@@ -823,6 +824,8 @@ export const setBriefPlanRpc = defineRpc({ name: "follow.set-brief-plan", input:
 // The brief's sources (shared/brief-sources.ts, server/brief-sources.ts): `check` asks mcpproxy what it has now (Settings
 // sends it on open).
 export const briefSourcesRpc = defineRpc({ name: "follow.brief-sources", input: lazySchema(() => z.strictObject({ check: z.boolean().optional() })), output: lazySchema(() => z.unknown()) });
+/** The MCP endpoint's key from Settings' masked box (docs/morning-brief.md#the-mcp-endpoint): checked at its address, kept in Follow-up's own file, never answered back. */
+export const endpointKeyRpc = defineRpc({ name: "follow.endpoint-key", input: endpointKeyInputSchema, output: lazySchema(() => z.object({ answer: endpointKeyAnswerSchema, view: z.unknown() })) });
 export const setBriefSourcesRpc = defineRpc({ name: "follow.set-brief-sources", input: sourcesChangeSchema, output: lazySchema(() => z.unknown()) });
 // Setup by conversation (shared/source-setup.ts, server/source-setup.ts): the Overseer's setup tools and its cards.
 /** What connecting gives you and what the agent CLIs list, with health: no turn, no read. */

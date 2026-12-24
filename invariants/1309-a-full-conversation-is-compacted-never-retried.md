@@ -4,7 +4,8 @@
    itself and there is no card; never both. What the full conversation refused is in the queue's file before `/compact`
    leaves, goes once each and in order (each after the one before it shows in the chat) as who wrote it, and never as the developer's words when an agent wrote it. Only
    this press's own `/compact`, found in the chat by its ids, says how compacting went: never an older one, never another
-   turn, and never a completed turn whose text says it failed (that turn, Smart Session's too, isn't the agent finishing). A compaction that failed or was given up sends none of it,
+   turn, and never a completed turn whose text says it failed (that turn, Smart Session's too, isn't the agent finishing), nor an
+   error about an earlier, stopped message (invariant 1300: its turn goes on). A compaction that failed or was given up sends none of it,
    takes back a `/compact` still queued and says so; the next try finds it in the chat again, under ids of its own press
    (else it sent nothing). Codex shows a failed one as completed with the error right behind it, so completed alone is read
    once more. `follow.full-conversation` tells Smart Session whether there is a card and which `/compact` was Follow-up's,

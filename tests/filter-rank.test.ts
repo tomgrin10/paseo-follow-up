@@ -54,6 +54,17 @@ test("Home's search and the sidebar filter call one function; only Home adds the
   assert.doesNotMatch(search, /export function filterHome/, "the grouped in-place filter is gone");
 });
 
+test("the matcher and the ranking are the kit's workspace-search: Follow-up keeps no copy of its own", async () => {
+  const kit = await import("../shared/workspace-search/index.mjs");
+  const own = await import("../shared/search");
+  for (const name of ["byRank", "excerpt", "FIELD_LABEL", "indexDocs", "queryTokens", "tokenMatch", "withinOneEdit"] as const) assert.equal(own[name], kit[name], name);
+  for (const file of ["shared/search.ts", "shared/settings-search.mjs"]) {
+    const text = await readFile(new URL(`../${file}`, import.meta.url), "utf8");
+    assert.match(text, /from "\.\/workspace-search\/index\.mjs"/, file);
+    assert.doesNotMatch(text, /(?:function|const) (?:tokenize|tokenMatch|withinOneEdit|byRank)\b|FIELD_TIER\[/, `${file} matches or ranks on its own`);
+  }
+});
+
 test("drawn, the filter is Home's result list: no group headers, the Assistant row first only when it's asked for", () => {
   const { model, index } = fixture();
   const results = homeSearchResults(index, "usage", { now: NOW });

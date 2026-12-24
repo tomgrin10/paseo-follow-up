@@ -105,7 +105,7 @@ async function world(t: T, o: { compact?: "works" | "fails" | "codex" | "codex-f
   /** What the agent did, by its own answers. */
   const did = () => rows.map(r => (r.item as { text?: string }).text ?? "").filter(x => x.startsWith("Did: ")).map(x => x.slice(5));
   return { late, refuses, did, handOver: async () => { for (const h of held.splice(0)) await h(); }, inbox, q, sent, compactIds: (id: string) => follower.compactIds(id), rows, smart, agents, receive, ended, settle, pass, now, card, entry: async () => (await inbox.store.snapshot()).entries.map!,
-    fill: () => { full = true; }, errorLater: () => { let write = () => {}; lateError = w => { write = w; }; return () => write(); }, setCompact: (c: NonNullable<typeof compact>) => { compact = c; },
+    fill: () => { full = true; }, empty: () => { full = false; }, errorLater: () => { let write = () => {}; lateError = w => { write = w; }; return () => write(); }, setCompact: (c: NonNullable<typeof compact>) => { compact = c; },
     press: async () => { const b = (await card())!; await inbox.briefAction("map", { briefId: b.id, move: "retry", answerId: "a-press" + b.id }); await settle(); },
     reload: () => { follower.stop(); follower = new FullConversations(deps); },
     toMap: () => sent.filter(s => s.to === "map").map(s => s.text), notices: (id: string) => sent.filter(s => s.to === id).map(s => s.text) };
@@ -298,6 +298,29 @@ test("an agent that answers has room again, whatever its chat shows of a compact
   const w = await world(t, { compact: "words" });
   await stuck(w); await w.press(); await w.pass(60_000);
   assert.deepEqual(w.toMap(), ["/compact", "Add the night boat.", "The tides changed on pier 7.", "And the winter hours."]);
+});
+
+test("a stopped prompt's error on the /compact turn is about an earlier message: the compaction goes on, and the messages follow", async t => {
+  const w = await world(t, { compact: "hangs" });
+  await stuck(w); await w.press();
+  const stopped = "prompt_check: the turn was stopped before its prompt was checked", turnId = w.rows.at(-1)!.turnId!;
+  assert.deepEqual(w.toMap(), ["/compact"]);
+  w.rows.push({ item: { type: "assistant_message", text: `[System Error] ${stopped}` }, turnId });
+  await w.ended({ kind: "failed", error: { message: stopped } }, turnId); await w.settle(); await w.pass(20_000);
+  assert.ok((await w.entry()).compacting, "still compacting"); assert.deepEqual(w.toMap(), ["/compact"], "nothing goes before there is room");
+  w.setCompact("works"); w.empty(); w.rows.push({ item: { type: "compaction", status: "completed" }, turnId });
+  await w.pass(60_000);
+  assert.deepEqual(w.did(), ["Draw the harbour.", ...THREE]);
+  assert.equal((await w.card())?.kind === "error" && (await w.card())!.state === "open", false, "no error card");
+});
+
+test("a stopped prompt's error behind a completed compaction says nothing about it: the provider's own error does, in either order", () => {
+  const row = (text: string): RowEntry => ({ item: { type: "assistant_message", text } });
+  const note = row("[System Error] prompt_check: the turn was stopped before its prompt was checked"), real = row(`[System Error] ${FULL}`);
+  const chat = (...behind: RowEntry[]): RowEntry[] => [{ item: { type: "user_message", text: "/compact", messageId: "c1" } }, { item: { type: "compaction", status: "completed" } }, ...behind];
+  for (const behind of [[note, real], [real, note]]) assert.deepEqual(compactionResult(chat(...behind), ["c1"]), { state: "failed", reason: FULL });
+  assert.deepEqual(compactionResult(chat(note), ["c1"]), { state: "done", sure: false }, "alone it is read once more");
+  assert.deepEqual(compactionResult(chat(note, row("There is room again.")), ["c1"]), { state: "done", sure: true });
 });
 
 test("a compaction that never ends comes back as a card", async t => {

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // An invented MCP server over stdio with an odd shape: notes need a space's id, which only another read tool gives.
+// BIG: the spaces come with that many characters of description.
 // SHAPE=renamed: the notes tool has a new name and one more required input (what a server's update looks like).
 import readline from "node:readline";
 import { appendFileSync, readFileSync } from "node:fs";
@@ -15,7 +16,7 @@ const tools = () => [
 const NOTES = { notes: [{ title: "Confirm the pear delivery slot", waitingOn: "you", due: new Date(Number(process.env.NOW_MS ?? Date.now()) + 86_400_000).toISOString().slice(0, 10), url: "https://notes.example.com/n/pear-slot" }, { title: "Crate labels are printed", waitingOn: null }] };
 const call = (name, a) => {
   if (!tools().some(t => t.name === name)) return null;
-  if (name === "list_spaces") return { spaces: [{ id: "sp-orchard-771", name: "Orchard" }, { id: "sp-cellar-204", name: "Cellar" }] };
+  if (name === "list_spaces") return { spaces: [{ id: "sp-orchard-771", name: "Orchard" }, { id: "sp-cellar-204", name: "Cellar" }], ...(process.env.BIG ? { about: "pear ".repeat(process.env.BIG / 5) } : {}) };
   const f = name === "search_notes" ? a.filter ?? {} : a;
   if (name === "search_notes" && !["newest", "oldest"].includes(a.order)) return null;
   return f.spaceId === "sp-orchard-771" ? NOTES : f.spaceId === "sp-cellar-204" ? { notes: [] } : null;

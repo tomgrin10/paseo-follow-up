@@ -1,3 +1,6 @@
+import { StoppedPrompts } from "./server/stopped-prompts";
+import { endsOnStoppedPrompt } from "./shared/stopped-prompt";
+import type { TurnEntry } from "./shared/turn-rows";
 import { FullConversations } from "./server/full-conversations";
 import { smartHandles, type RowEntry } from "./shared/full-conversation";
 import { conversationFull, refusesNothing } from "./shared/full-words";
@@ -6,7 +9,7 @@ import { readSharedJson } from "./server/shared-file";
 import { machineCostOf, ownWindow, usageStats, type MeterWindow, type UsagePeriod, type UsageStats } from "./shared/usage-stats";
 import { FOLDED_CONTEXT_NOTE, foldedLinksNote } from "./shared/one-ask";
 import { picturesAsCards, type AskLink } from "./server/ask-pictures";
-import { NO_QUEUE, requeue, resolveQueue, type RepoQueue } from "./shared/merge-queue";
+import { labelQueue, needsCheck, NO_QUEUE, prQueueState, requeue, resolveQueue, statusOnly, type RepoQueue } from "./shared/merge-queue";
 import { mergeUsageStats, seenParts, type UsageHostInput, type UsageSeen } from "./shared/usage-fleet";
 import { githubUsage, ingestCommands, withGithub } from "./server/github-usage";
 import { jobRuns } from "./server/job-runs";
@@ -19,7 +22,7 @@ import { newestActivity } from "./shared/home-arrange";
 import { plainError } from "./shared/errors";
 import { TranscriptTitleLookup, TranscriptTitleStore, trackedTitleTranscripts } from "./server/transcript-titles";
 import { fillLinkedTitles, fillWorkspaceTitles, localTitles, workspaceNeedsTitles, type TitleIndex } from "./shared/local-titles";
-import { stopWorker } from "./server/teardown";
+import { settleWithin, stopWorker } from "./server/teardown";
 import { Alerts } from "./server/alerts";
 import { AgentApprovals } from "./server/approvals";
 import { hideStillNeeded, stillNeededDays, stillNeededList, stillNeededRow, stillNeededValues } from "./shared/still-needed";
@@ -57,7 +60,7 @@ import { buildHome, followUpLog, lastWorkdayEnd, raisedLeads, type Workstream } 
 import { arrangeHome, needsNow, parseHomeView } from "./shared/home-arrange";
 import { filterOf } from "./shared/filters";
 import { workspaceNow } from "./shared/now";
-import { assistantAlerts, liveNeedItems, needsYou } from "./shared/attention";
+import { assistantAlerts, liveNeedItems, needsYou, queueFixing } from "./shared/attention";
 import { homeReplies, issueRef, repliedAt, replyKey } from "./shared/item-reply";
 import { replyReader, sendReply, type ItemReplyDeps } from "./server/item-reply";
 import { stableMessageId } from "./server/delivery";
@@ -185,7 +188,10 @@ import { firstRunStamp, scopeWriter, workflowSummary } from "./server/scopes";
 import { turnPrint } from "./server/outside-runs/turn-print";
 import { maintainTasks, type NudgeReceipt } from "./shared/task-due";
 import { PrWorkflowStore } from "./server/pr-workflow";
-import { anyNoReview, commandName, handsMergeBack, reviewRules } from "./shared/pr-workflow";
+import { LabelQueues } from "./server/label-queues";
+import { QueueNext } from "./server/queue-next";
+import { QueueReads } from "./server/queue-reads";
+import { anyNoReview, commandName, handsMergeBack, mayLabel, reviewRules } from "./shared/pr-workflow";
 import { applyChange, configReviewRules, emptyPrWorkflowConfig, mergeMethodFor, noReviewRepos } from "./shared/workflows";
 import { gitProjectRepo } from "./server/daemon";
 import { cacheAge } from "./shared/cache-age";
@@ -215,6 +221,7 @@ import { RpcTiming } from "./server/rpc-timing";
 import { hostAtLeast, hostFeature, ROW_BADGES_SINCE, type ServerInfo } from "./server/host-features";
 import { WorkspaceStatePublisher } from "./server/workspace-state";
 import { workspaceStates as statesOf, WORKSPACE_STATE_KEY } from "./shared/workspace-state";
+import { PromptOffers, watchLaunches } from "./server/prompt-offers";
 import { CHANGED_INSTRUCTIONS_HEADER, CODEX_PROMPT_MIN, atLeast, changedInstructions, codexVersion, promptRecordPath, withSystemPrompt, type BridgeTexts, type PromptDeps, type PromptRecord } from "./server/session-prompt";
 import { configuredAutoAccept, launchConfig, picksOwnMode, type HelperLaunch } from "./shared/launch-mode";
 import { baseProvider, blockedTools, isAcp, openCapabilities, providerCaps, providerKinds, providerNotes, setProviderKinds } from "./shared/provider-support";
@@ -251,6 +258,7 @@ import { AgentReader, SourceToolsStore } from "./server/source-hosts";
 import { HttpMcpHost } from "./server/http-mcp";
 import { anySourceOn, SourceSetup, SourceSetupStore } from "./server/source-setup";
 import { countedAlerts, INVITE_KEY } from "./shared/source-setup";
+import { EndpointKeys } from "./server/endpoint-key";
 import { SecretRequests, withSecretWrites } from "./server/secret-requests";
 import { SECRET_SOURCE, secretLifetimeOf, secretRequestIdOf } from "./shared/secret-requests";
 import { SecretGuard, createSecretStore } from "./server/secret-core/index";
@@ -494,6 +502,26 @@ export default function contribute(host: PluginServerContext) {
   github.workflow = repo => prWorkflow.workflow(repo);
   // The developer's merge queue setting per repository (invariant 829); Settings and set_pr_workflow write it.
   github.queueSetting = repo => prWorkflow.queueSetting(repo);
+  // A queue a repository shows by itself, where only an app may push to main (invariant 1234): read once, kept on disk.
+  const labelQueues = new LabelQueues(directory, githubApi());
+  void labelQueues.load();
+  labelQueues.onChanged = repo => { github.fullReadNext(repoKey(repo)); prInboxKept?.queueChanged(); };
+  github.labelQueues = labelQueues;
+  const queueNext = new QueueNext(githubApi());
+  queueNext.onChanged = () => prInboxKept?.queueChanged();
+  github.queueNext = queueNext;
+  // What moves while a PR waits in a label queue (invariant 1239): one read for the engine and the page.
+  const queueReads = new QueueReads(githubApi(), {
+    tracked: async () => (await store.snapshot()).workspaces.filter(w => w.enable_tracking && !w.archived).flatMap(w => w.prs).flatMap(p => p.snapshot && (labelQueue(p.snapshot.queue) || statusOnly(p.snapshot.queue)) ? [{ repo: p.repo, number: p.number, head: p.snapshot.head, base: p.snapshot.base, labels: p.snapshot.labels ?? null, queue: p.snapshot.queue, state: prQueueState(p), check: p.snapshot.state === "OPEN" ? p.snapshot.queueCheck ?? null : null }] : []),
+    waited: () => checkWatches.watched(), resting: owner => github.resting(owner), spent: (owner, rate) => github.noteBudget(owner, rate),
+  });
+  queueReads.onMoved = (keys, search) => {
+    github.readNext(keys);
+    if (search) prInboxKept?.queueChanged();
+    // The engine's own read runs right before its pass; the page's asks for one.
+    if (queueReads.looking()) void engine.nudge().catch(() => undefined);
+  };
+  github.queueReads = queueReads;
   workspaceRepos = gateway.workspaceRepos;
   prWorkflow.paths = async () => {
     const paths = new Map<string, string[]>();
@@ -907,6 +935,12 @@ export default function contribute(host: PluginServerContext) {
   const alerts = new Alerts(directory, store, callAlertPlugin, Date.now, writeHealth);
   const queue = new MessageQueue(directory, { deliverTo: (target, text, messageId, by, images, from) => gateway.deliverTo(target, text, messageId, by, images, from), arrived: (agentId, messageId, since, marker) => gateway.arrivedMessage(agentId, messageId, since, marker), probe: () => gateway.probe() }, { health: writeHealth, images: imageStore });
   engine.attachQueue(queue);
+  // a-stopped-prompt-is-not-a-failed-turn: the message that never ran, as a row with Resend.
+  const stoppedPrompts = new StoppedPrompts({
+    entries: agentId => withDaemon(async client => (await client.fetchAgentTimeline(agentId, { direction: "tail", limit: 200, projection: "canonical", timeout: 10_000 })).entries as TurnEntry[]),
+    keyOf: agentId => gateway.directory.cached(agentId)?.workspaceId ?? `agent:${agentId}`,
+    park: item => queue.park(item),
+  });
   // a-full-conversation-is-compacted-never-retried, and a-refused-message-is-told.
   const smartCompactions = () => readSharedJson(join(paseoHome, "plugin-data/smart-session/compactions.json"), raw => raw).catch(() => null);
   const fullConversations = new FullConversations({
@@ -920,6 +954,7 @@ export default function contribute(host: PluginServerContext) {
   // alone marks Follow-up's turn (sentTurn). A delivery confirmed late never clears a turn that runs now.
   queue.onSent = (items, to, recovered) => {
     if (!to) return;
+    if (!recovered) stoppedPrompts.sent(items, to);
     fullConversations.sent(items);
     const turn = sentTurn(items, { recovered, running: runningTurns.has(to) });
     if (turn === "own") { if (!recovered) repairTurns.delete(to); void noteInUse(to).catch(() => undefined); }
@@ -1378,6 +1413,7 @@ export default function contribute(host: PluginServerContext) {
     await ready;
     if (stopped || loadError) return;
     if (engine.paused()) jobRuns().hold("pr-check", "memory", Date.now() + TICK_MS);
+    if (!engine.paused()) await queueReads.tick().catch(() => undefined);
     await jobRuns().track("pr-check", () => engine.tick({ background: true }), () => Date.now() + TICK_MS).catch(() => undefined);
     feeds.workspaces();
     // Due PR-stats syncs ride this loop (no timer of their own) and are never awaited here.
@@ -2585,7 +2621,10 @@ export default function contribute(host: PluginServerContext) {
     for (const p of prInboxKept?.lastPrs() ?? []) if (p.queue && !newest.has(repoKey(p.repo))) newest.set(repoKey(p.repo), { at: "", value: p.queue });
     return newest;
   };
-  const prWorkflowView = async (fresh = false) => { const [merges, access, queues] = await Promise.all([repoMerges(), repoAccess(), repoQueues()]); return prWorkflow.view(await prWorkflowRepos(), fresh, repo => merges.get(repo)?.value ?? null, repo => access.get(repo)?.canMerge ?? null, repo => queues.get(repo)?.value ?? null); };
+  const prWorkflowView = async (fresh = false) => {
+    // Check again asks the repositories whose main takes pushes from an app only what merges there (invariant 1234).
+    if (fresh) await settleWithin(Promise.allSettled([...await prWorkflowRepos()].filter(r => labelQueues.asked(r) || prWorkflow.queueSetting(r)?.kind === "label").map(r => labelQueues.detect(r, true))), 5_000);
+    const [merges, access, queues] = await Promise.all([repoMerges(), repoAccess(), repoQueues()]); return prWorkflow.view(await prWorkflowRepos(), fresh, repo => merges.get(repo)?.value ?? null, repo => access.get(repo)?.canMerge ?? null, repo => { const read = queues.get(repo)?.value; return read && read.from !== "setting" ? read : labelQueues.known(repo); }, repo => labelQueues.likely(repo), repo => labelQueues.others(repo)); };
   handle(rpc.prWorkflowRpc, async ({ refresh }) => {
     await requireReady();
     const view = await prWorkflowView(!!refresh);
@@ -2604,14 +2643,16 @@ export default function contribute(host: PluginServerContext) {
     if (input.mergeQueue !== undefined && input.repo) {
       const key = repoKey(input.repo);
       const setting = prWorkflow.queueSetting(input.repo);
+      if (needsCheck(setting)) labelQueues.want(input.repo);
       github.fullReadNext(key);
       await store.mutate(state => {
         for (const w of state.workspaces) for (const p of w.prs) {
           const snap = p.snapshot; if (!snap || repoKey(p.repo) !== key) continue;
-          const queue = requeue(snap, setting);
+          const queue = requeue(snap, setting, labelQueues.known(p.repo));
           if (JSON.stringify(queue) !== JSON.stringify(snap.queue)) p.snapshot = { ...snap, queue };
         }
       });
+      prInboxKept?.queueChanged();
     }
     return prWorkflowView();
   });
@@ -2699,9 +2740,19 @@ export default function contribute(host: PluginServerContext) {
     // Graphite label only where the repository ships through Graphite.
     // Copy link copies Graphite's page where the repository ships through Graphite (Shipping PRs' workflow).
     shipsViaGraphite: async repo => await prWorkflow.workflow(repo).catch(() => "github") === "graphite",
+    labelQueues: {
+      known: repo => { const setting = prWorkflow.queueSetting(repo); return setting ? resolveQueue({ setting, graphite: false, found: labelQueues.known(repo) }) : labelQueues.known(repo); },
+      want: repo => { const setting = prWorkflow.queueSetting(repo); if (!setting || needsCheck(setting)) labelQueues.want(repo); },
+    },
+    queueNext, queueReads, queueFixingOf: async (workspaceId, key) => { const w = (await store.snapshot()).workspaces.find(x => x.id === workspaceId); return !!w && queueFixing(w, key); },
+    // Invariant 1234.3: only in a No review repository, and never a PR handed back.
+    agentMayMerge: async key => { const p = (await store.snapshot()).workspaces.filter(w => !w.archived).flatMap(w => w.prs).find(x => samePrKey(x.key, key)); return mayLabel(p ?? { repo: repoOfKey(key) }); },
     queueFor: async (repo, found) => {
       const setting = prWorkflow.queueSetting(repo);
-      if (setting) return resolveQueue({ setting, githubQueue: found.kind === "github", graphite: false });
+      if (setting) return resolveQueue({ setting, githubQueue: found.kind === "github", graphite: false, found: labelQueues.known(repo) });
+      const shown = labelQueues.known(repo);
+      if (shown && found.kind !== "github") return shown;
+      if (found.from === "history" || found.from === "rules") return NO_QUEUE;
       if (found.kind !== "graphite") return found;
       return await prWorkflow.workflow(repo).catch(() => "github") === "graphite" ? found : NO_QUEUE;
     },
@@ -2717,7 +2768,7 @@ export default function contribute(host: PluginServerContext) {
     },
     // Invariant 327: a tracked PR's merge, auto-merge and reviewers go through its workspace, so its panel, Home and
     // Needs you move with it; anything else goes through the page's own inventory, read fresh first.
-    act: async (action, chain, heads, workspace, reviewers, base) => {
+    act: async (action, chain, heads, workspace, reviewers, base, by) => {
       const target = chain.at(-1)!;
       if (workspace && (action === "merge" || action === "auto_merge" || action === "auto_merge_off")) {
         // Merged already is what Merge asked for (merged-stays-merged), so the row says Merged, never "failed" with a Retry.
@@ -2727,11 +2778,11 @@ export default function contribute(host: PluginServerContext) {
         const blocked = [...plan.blockers, ...plan.prs.flatMap(p => p.blockers.map(b => `${refOf(p.repo, p.number)}: ${b}`))];
         // Refused only because an earlier request is still unconfirmed: said as that (Check, never a blind Retry).
         if (blocked.length) return { state: plan.pending ? "uncertain" as const : "failed" as const, result: blocked[0]! };
-        return actions.confirm(plan.id, action === "merge" && plan.prs.length > 1 ? "downstack" : "target");
+        return actions.confirm(plan.id, action === "merge" && plan.prs.length > 1 ? "downstack" : "target", by);
       }
       if (workspace && action === "add_reviewers") return actions.requestReviewers(workspace, target.key, reviewers);
       // Retarget (invariant 1014) goes straight to the forge for a tracked PR too: its next read moves the workspace.
-      return actions.inboxAct(action, chain, heads, reviewers, base);
+      return actions.inboxAct(action, chain, heads, reviewers, base, by);
     },
   }));
   // Invariant 398 (`the-pr-page-opens-on-its-last-list`): with the page on, the worker keeps its list warm every 10
@@ -2811,8 +2862,8 @@ export default function contribute(host: PluginServerContext) {
   });
   handle(rpc.prSectionsRpc, async () => (await prInbox()).sections());
   handle(rpc.setPrSectionsRpc, async input => (await prInbox()).setSections(input));
-  handle(rpc.prBatchPlanRpc, async ({ action, keys, reviewers }) => { await requireReady(); return (await prInbox()).plan(action, keys, reviewers); });
-  handle(rpc.prBatchRpc, async ({ action, keys, reviewers, card, ack }) => {
+  handle(rpc.prBatchPlanRpc, async ({ action, keys, reviewers, by }) => { await requireReady(); return (await prInbox()).plan(action, keys, reviewers, by); });
+  handle(rpc.prBatchRpc, async ({ action, keys, reviewers, card, ack, by }) => {
     await requireReady();
     // A press on one of the Assistant's cards: kept for its next turn with GitHub's answers (docs/assistant-cards.md).
     // Queued (ack), it is recorded once its writes ran, so the line never says "running"; refused PRs go with it.
@@ -2820,7 +2871,7 @@ export default function contribute(host: PluginServerContext) {
       if (card && overseer) void overseer.recordCardClick({ card, at: new Date().toISOString(), action, keys, ...(reviewers?.length ? { reviewers } : {}), results: [...results.map(r => ({ key: r.key, state: r.state, result: r.result })), ...refused.map(r => ({ key: r.key, state: "refused", result: r.why }))] }).catch(() => undefined);
     };
     let refused: { key: string; why: string }[] = [];
-    const out = await (await prInbox()).batch(action, keys, reviewers, { ack, ...(ack && card ? { onSettled: results => record(results, refused) } : {}) });
+    const out = await (await prInbox()).batch(action, keys, reviewers, { ack, ...(by ? { by } : {}), ...(ack && card ? { onSettled: results => record(results, refused) } : {}) });
     refused = out.refused;
     if (!ack) record(out.results, out.refused);
     else if (!out.results.length) record([], out.refused);
@@ -3566,7 +3617,7 @@ export default function contribute(host: PluginServerContext) {
   sourceDirectory().useHttp(new HttpMcpHost(async () => (await morningBriefStore.read()).sources.endpoint ?? null));
   // The brief's sources (server/brief-sources.ts): what the host has, the switches, each source's health, Retry.
   briefSources = new BriefSources({
-    store: morningBriefStore, tools: sourceDirectory(), deviceZone: () => clientTimeZone,
+    store: morningBriefStore, tools: sourceDirectory(), deviceZone: () => clientTimeZone, keys: new EndpointKeys(join(directory, "mcp-endpoint")),
     ranker: async () => { const s = await ranker!.state(); return { lastRunAt: s.lastRunAt, health: s.health, errors: s.errors }; },
     sweep: () => linearQueue!.lastSweep(),
     githubAccounts: () => githubApi().accounts(),
@@ -3800,6 +3851,7 @@ export default function contribute(host: PluginServerContext) {
   handle(rpc.readCompassRpc, async (_input, context) => { await requireReady(); if (!await gate("compass:read")) throw new Error(featureOffMessage("compass")); const r = await compass!.readWithin(actorOf(context).kind === "agent" ? "agent" : "manual"); return { ...r, view: await compassAll() }; });
   // Compass off: Settings -> Compass opening asks the host nothing, and Retry, Check again and Preview are refused.
   handle(rpc.briefSourcesRpc, async ({ check }) => { await requireReady(); return briefSources!.view({ check: !!check && await gate("compass:read") }); });
+  handle(rpc.endpointKeyRpc, async input => { await requireReady(); return briefSources!.setKey(input); });
   handle(rpc.setBriefSourcesRpc, async input => { await requireReady(); return setInputs(input); });
   // Setup by conversation: the Overseer's setup tools (sources_scan, source_test, source_connect, source_sign_in) and
   // the panel's cards run these. A scan lists only; a test is one read the developer's setup asked for.
@@ -4799,6 +4851,11 @@ export default function contribute(host: PluginServerContext) {
   // and the hook leaves it out (server/session-prompt.ts). Codex takes it from 0.121.
   const hostPrompt = hostFeature("checkoutWorktreeList", () => withDaemon(async client => (client as ServerInfoClient).getLastServerInfoMessage?.()));
   let codexPrompt: Promise<boolean> | null = null;
+  const promptOffers = new PromptOffers({
+    read: async id => /^[\w-]+$/.test(id) ? JSON.parse(await readFile(join(directory, promptRecordPath(id)), "utf8")) as PromptRecord : null,
+    write: async (id, record) => { if (/^[\w-]+$/.test(id)) await writeFileAtomic(join(directory, promptRecordPath(id)), JSON.stringify(record), { mode: 0o600 }); },
+    watch: launched => watchLaunches(launched),
+  });
   const promptDeps: PromptDeps = {
     // A Codex session: Follow-up's hooks in the home it uses, and whether Codex runs them, asked before the session
     // opens (at most CODEX_OPEN_WAIT_MS; unknown keeps the hook, as before).
@@ -4817,9 +4874,7 @@ export default function contribute(host: PluginServerContext) {
       if (!entry || entry.role === "recovery") return null;
       return agentText.workspaceText({ contributor: entry.role === "contributor", workflow: entry.workflow, native, clientEntry: clientEntry(), bridge, off: agentText.featuresOff(await inboxSettings()) });
     },
-    record: async (agentId, hash) => {
-      if (/^[\w-]+$/.test(agentId)) await writeFile(join(directory, promptRecordPath(agentId)), JSON.stringify({ hash, at: Date.now() } satisfies PromptRecord), { mode: 0o600 });
-    },
+    record: (agentId, hash, reason) => promptOffers.opened(agentId, hash, reason),
   };
   // A workspace text that changed since the session's system prompt leads the agent's next Follow-up tool result, once.
   const restartNotice = async (agentId: string, native: boolean): Promise<string | null> => {
@@ -4833,8 +4888,7 @@ export default function contribute(host: PluginServerContext) {
   };
   changedLead = async agentId => {
     const text = await changedInstructions(agentId, {
-      recorded: async id => /^[\w-]+$/.test(id) ? JSON.parse(await readFile(join(directory, promptRecordPath(id)), "utf8")) as PromptRecord : null,
-      workspace: promptDeps.workspace!, record: promptDeps.record!,
+      workspace: promptDeps.workspace!, tell: (id, hash) => promptOffers.tell(id, hash),
     });
     const run = await runLineFor(agentId, true).catch(() => null);
     // Invariant 921: a role that lists tools this session wasn't opened with is said plainly, once per role, whichever
@@ -4927,6 +4981,9 @@ export default function contribute(host: PluginServerContext) {
     server.on("agent.permission_resolved", async event => gateway.directory.permissionResolved(event.agent.id, event.requestId)),
     server.on("agent.archived", async event => gateway.directory.agentArchived(event.agent.id, event.archivedAt)),
     server.on("agent.closed", async event => gateway.directory.agentClosed(event.agent.id)),
+    () => promptOffers.stop(),
+    server.on("agent.closed", async event => promptOffers.forget(event.agent.id)),
+    server.on("agent.archived", async event => promptOffers.forget(event.agent.id)),
     // 0.16: the background flag first shows up here (it isn't in session_open yet), so the hook learns it now.
     server.on("agent.created", async (event, { paseo }) => { const background = ready.then(() => isBackground(event.agent.id, paseo)); taskLinks.created({ id: event.agent.id, parentAgentId: event.agent.parentAgentId, workspaceId: event.agent.workspaceId, title: event.agent.title, background }); await background; await gateway.directory.agentCreated(event.agent); }),
     // a-hand-off-carries-its-task: a new agent's first turn reads its first prompt once and links the task it names.
@@ -4945,6 +5002,7 @@ export default function contribute(host: PluginServerContext) {
     // 111), and a dormant workspace becomes active again.
     server.on("agent.turn_started", async event => {
       turnStartedAt.set(event.agent.id, Date.now());
+      stoppedPrompts.turnStarted(event.agent.id, event.turnId ?? null);
       if (event.turnId) { startedTurns.set(event.agent.id, event.turnId); runningTurns.set(event.agent.id, event.turnId); }
       engine.outsideTurnStarted(event.agent.id);
       await ready;
@@ -5019,8 +5077,12 @@ export default function contribute(host: PluginServerContext) {
     server.on("agent.turn_ended", async (event, { paseo, signal }) => {
       if (!event.turnId || runningTurns.get(event.agent.id) === event.turnId) runningTurns.delete(event.agent.id);
       repairTurns.delete(event.agent.id);
+      const settled = stoppedPrompts.turnEnded(event.agent.id, event.outcome, event.turnId ?? null);
       await ready;
       if (stopped || loadError) return;
+      await settled.catch(error => console.warn(`[follow-up] couldn't look up a stopped message: ${error instanceof Error ? error.message : String(error)}`));
+      // This turn goes on, so nothing failed: no hold, no stopped recovery, and an ask still waits for its answer.
+      if (endsOnStoppedPrompt(event.outcome)) { gateway.markDirty(event.agent.id); return; }
       const interruption = event.outcome.kind === "canceled" || event.outcome.kind === "failed" ? { turnId: event.turnId, at: new Date().toISOString(), kind: event.outcome.kind } : null;
       const assigned = (await store.snapshot()).workspaces.find(w => w.enable_tracking && w.batches.some(b => b.recipientAgentId === event.agent.id && b.tasks.every(t => t.kind === "inventory") && ["sending", "sent", "uncertain"].includes(b.state)));
       if (assigned) {
@@ -5038,8 +5100,8 @@ export default function contribute(host: PluginServerContext) {
       const guarded = !!interruption && await sessionGuardOwnsInterruption(event.agent.id, interruption).catch(() => false);
       // Only the developer's Stop holds (shared/status.ts cancelCause): a turn already replaced by a newer one (the
       // developer's or another agent's message), a /compact, or a closed or reloaded session never does.
-      const started = startedTurns.get(event.agent.id);
-      const newerTurn = !!started && started !== event.turnId;
+      // Asked when the hold is written: the turn that took this one's place can start during the reads here.
+      const newerTurn = () => { const started = startedTurns.get(event.agent.id); return !!started && started !== event.turnId; };
       // Smart Session's own record of a /compact it just delivered: the canceled turn was that compaction.
       const compaction = event.outcome.kind === "canceled" && await compactionJustDelivered(event.agent.id, Date.parse(interruption!.at)).catch(() => false);
       // Invariant 247: a cancel right after Follow-up's own send to this agent is that send's, never the developer's Stop.
@@ -5078,7 +5140,7 @@ export default function contribute(host: PluginServerContext) {
     // outlives it can't write, because the store closes before the lock is released. Nothing is awaited before
     // stopWorker: a wait here has a deadline of its own on top (2026-12-22: 1.5 s for the secrets guard, past Paseo's 2 s).
     engineLink.close();
-    await stopWorker({ prs: prInboxKept ?? undefined, files: [contextRequests, checkWatches, reviewerStore, agentSettings, prWorkflow, queue, prStats, alerts, prInboxFile, githubUsage(), jobRuns()], ready, guard: () => secretsStarted.then(() => secretGuard.stop()), hooks: hooksStarted ? () => agentHooks.stop() : undefined, actions, closeConnections, engine, store, inbox: inbox.store, unlock: async () => store.releaseLock() });
+    await stopWorker({ prs: prInboxKept ?? undefined, files: [contextRequests, checkWatches, reviewerStore, agentSettings, prWorkflow, labelQueues, queue, prStats, alerts, prInboxFile, githubUsage(), jobRuns()], ready, guard: () => secretsStarted.then(() => secretGuard.stop()), hooks: hooksStarted ? () => agentHooks.stop() : undefined, actions, closeConnections, engine, store, inbox: inbox.store, unlock: async () => store.releaseLock() });
   })();
   return stop;
 }

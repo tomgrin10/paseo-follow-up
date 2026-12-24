@@ -11,7 +11,7 @@ import { OBSERVATION_FRESH_MS } from "./poll";
 import { followUpObligations, deployState, recoveryBatch } from "./follow-up";
 import { communicationSchema, replyRecorded } from "./communication";
 import { taskTriggerSchema } from "./task-trigger";
-import { queueEntrySchema, queueEventSchema, repoQueueSchema } from "./merge-queue";
+import { queueCheckSchema, queueEntrySchema, queueEventSchema, repoQueueSchema } from "./merge-queue";
 import { blockedOnDeveloper, deferredNow, isOpen as questionOpen, questionLinkSchema, questionSchema, waitsOnDeveloper, type Question } from "./questions";
 /** The most conditions an Auto-send baseline keeps (invariant 203); past it, the rest count as new. */
 export const AUTO_BASELINE_MAX = 2000;
@@ -124,6 +124,14 @@ export const snapshotSchema = lazySchema(() => z.object({
   queueEntry: queueEntrySchema.nullable().optional(),
   labels: z.array(z.string().max(100)).max(100).optional(),
   queueEvents: z.array(queueEventSchema).max(10).optional(),
+  /** A label queue (invariant 1234): what its own check says on this PR (never one of the PR's checks). */
+  queueCheck: queueCheckSchema.optional(),
+  /** In a label queue through the label on a PR above it in the stack: that PR's number. */
+  queueAbove: z.number().int().positive().optional(),
+  /** What the queue says to do about this PR, read only while it has the queue's needs-a-person label (invariant 1235). */
+  queueNext: z.string().max(300).optional(),
+  /** When a read saw the head or base of a PR in a queue move: the queue is landing it, so nothing starts (`landing`). */
+  queueMovedAt: z.string().optional(),
   /**
    * An open PR's changed files (paths, the first 100), asked on GitHub's full read only when none are stored or a
    * probe saw the head move (server/github.ts needsFiles; a push is what changes them). Coordination's lanes and hot
@@ -495,7 +503,9 @@ export const workspaceSchema = lazySchema(() => z.object({
    * didn't go out: Failed, or Queued past MESSAGE_STUCK_MS. The message queue writes it (server/message-queue.ts) and
    * clears an entry once its item is sent or cancelled; Needs you shows each with Retry and Cancel.
    */
-  undelivered: z.array(z.object({ id: z.string().max(400), agentId: idSchema, agentTitle: z.string().nullable(), state: z.enum(["queued", "failed"]), reason: z.string().nullable(), since: z.string() })).max(20).optional(),
+  undelivered: z.array(z.object({ id: z.string().max(400), agentId: idSchema, agentTitle: z.string().nullable(), state: z.enum(["queued", "failed"]), reason: z.string().nullable(), since: z.string(),
+    /** Only a message stopped before it ran (STOPPED_REASON): its words, so the row shows what Resend sends. */
+    text: z.string().max(1_000).optional() })).max(20).optional(),
   /**
    * Follow-up is holding back its GitHub reads for this workspace's PRs until `until` (GitHub's reset): the account's
    * GraphQL budget is under the reserve Follow-up leaves for agents (shared/poll.ts). Null or absent: reads run.

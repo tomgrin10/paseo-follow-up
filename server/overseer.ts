@@ -1,3 +1,4 @@
+import { sendToAgent } from "../shared/send-behavior";
 import { clipText } from "../shared/clip-text";
 import { picksOwnMode, withoutFacts, type HelperLaunch } from "../shared/launch-mode";
 import { workspaceName } from "../shared/workspace-name";
@@ -296,7 +297,7 @@ export class Overseer {
     const ask = text.trim();
     if (!ask) throw new Error("Type what you want the Assistant to do.");
     const s = await this.begin(paseo);
-    await paseo.agents.ref(s.agentId!).send(ask, ...(images?.length ? [{ images }] : []));
+    await sendToAgent(paseo.agents.ref(s.agentId!), ask, images?.length ? { images } : {});
     return s;
   }
 
@@ -589,7 +590,7 @@ export class Overseer {
     // bubble, never a bubble that reads as the developer's typing; the words still open with whose they are.
     if (this.d.enqueue) this.d.enqueue(args.agentId, text, messageId, sender === "developer" ? "developer" : undefined, s.agentId ?? undefined);
     else {
-      try { await paseo.agents.ref(args.agentId).send(text, { messageId }); }
+      try { await sendToAgent(paseo.agents.ref(args.agentId), text, { messageId }); }
       catch (error) { if (conversationGone(error)) throw new Error(`${agent.title ?? args.agentId}'s conversation is gone; it can't take messages. Offer the developer a new workspace instead.`); throw error; }
     }
     const lites = await this.d.workspaces().catch(() => []);

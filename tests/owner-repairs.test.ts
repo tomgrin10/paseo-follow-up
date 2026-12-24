@@ -244,6 +244,21 @@ test("one agent per PR: the main agent's message leaves out a PR its own agent i
   assert.deepEqual((await f.get()).heldTasks!.map(h => h.held), ["manual"]);
 });
 
+test("a PR its merge queue can't land is the main agent's, once: the PR's own agent never gets that repair", async t => {
+  const stuck: Partial<Snapshot> = { queue: { kind: "label", label: "merge", check: "acme-queue", needsYou: "merge-blocked", from: "setting" }, labels: ["merge", "merge-blocked"], queueCheck: { title: "Failed in batch 7", url: null } };
+  // Also when its own agent had a repair waiting there: one agent per PR.
+  const f = await fixture(t, [lead()]);
+  await f.tick(1000); assert.equal((await f.get()).ownerRepairs!.length, 1);
+  await f.show({ ...stuck, failedChecks: [] });
+  for (let i = 0; i < 4; i++) await f.tick();
+  assert.deepEqual([f.sent.length, f.main.length], [0, 1]); assert.match(f.main[0]!, /merge queue says "Failed in batch 7"/);
+  // The queue's line moves by itself: still the same problem, so nobody hears of it again (invariant 1235).
+  await f.edit(w => { const b = w.batches.at(-1)!; b.state = "completed"; b.settledAt = b.sentAt; });
+  await f.show({ queueCheck: { title: "Testing in batch 8", url: null } });
+  for (let i = 0; i < 15; i++) await f.tick();
+  assert.deepEqual([f.sent.length, f.main.length], [0, 1]);
+});
+
 test("a wait that never clears ends: the turn is freed and the main agent gets it, unless the agent's own turn runs", async t => {
   const other = workspace({ id: "two", mainAgentId: "two-main", enable_auto_sends: true, prs: [pr({ key: "example/two#1", repo: "example/two", number: 1, snapshot: failing() })] });
   const f = await fixture(t, [lead(), other], 1);

@@ -118,16 +118,18 @@ export async function waitForChecksAnswer(input: Input, deps: Deps): Promise<Ans
   clearTimeout(timer);
   const done: Answer["done"] = [];
   const waiting: string[] = [];
+  const queued: string[] = [];
   for (const watch of watches) {
-    const { fire } = await deps.watches.check(watch).catch(() => ({ fire: null }));
+    const { fire, next } = await deps.watches.check(watch).catch(() => ({ fire: null, next: watch }));
     await deps.watches.answered(watch.id, !!fire);
     if (fire) done.push({ pr: watch.prKey, result: fire.kind, text: routedVerdictText(fire.text, fire.kind, routes[watch.prKey] ?? repairAgentOf(w, watch.prKey) ?? undefined, input.agentId) });
-    else waiting.push(watch.prKey);
+    else { waiting.push(watch.prKey); if (next?.queued) queued.push(watch.prKey); }
   }
   const lines = [
     ...done.map(d => d.text),
     handedLine,
     waiting.length ? `Waiting on ${waiting.join(", ")}. End your turn now: Follow-up sends you one message when the checks on the current head finish (or it merges, closes or conflicts), from the reads it already makes. Don't poll GitHub meanwhile.` : null,
+    queued.length ? `In the merge queue: ${queued.join(", ")}. For ${queued.length === 1 ? "it" : "those"} the message comes when it merges, leaves the queue, needs a fix or only waits for an approval.` : null,
     notFollowed.length ? `Not followed by Follow-up: ${notFollowed.join(", ")}.${reasons.length ? " " + reasons.join(" ") : ""} ${unseenAdvice(await deps.hostVersion())}` : null,
   ].filter(Boolean);
   return { text: lines.join("\n"), waiting, done, notFollowed };

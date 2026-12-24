@@ -1,3 +1,4 @@
+import { endsOnStoppedPrompt } from "../shared/stopped-prompt";
 import type { TurnLoad } from "./turn-load";
 import { realPrError } from "../shared/pr-error";
 import { withLiveStatus } from "../shared/agent-load";
@@ -29,7 +30,7 @@ import { changingTurn } from "./turn-end";
 import { isCompactCommand } from "../shared/status";
 import { STALE_BRIEF } from "../shared/errors";
 import type { Question } from "../shared/questions";
-import { OFFLINE_FINISH, askExpired, cardHoldsRow, briefAnswer, briefReply, briefAsks, briefAnswers, briefOrigin, briefQuestionsEvent, briefStep, sealedStep, pickBrief, shouldReopen, validPick, wholeBrief, type Brief, type BriefEvent, type BriefKind, type BriefSources, type NeedsYouRecord, type PrState } from "../shared/brief";
+import { reportsStoppedPrompt, OFFLINE_FINISH, askExpired, cardHoldsRow, briefAnswer, briefReply, briefAsks, briefAnswers, briefOrigin, briefQuestionsEvent, briefStep, sealedStep, pickBrief, shouldReopen, validPick, wholeBrief, type Brief, type BriefEvent, type BriefKind, type BriefSources, type NeedsYouRecord, type PrState } from "../shared/brief";
 import { OTHER_LABEL, isOther } from "../shared/questions";
 import { foldPointerBrief } from "../shared/needs-block";
 import { compactionFailed, RETRY_TEXT } from "../shared/full-conversation";
@@ -661,6 +662,14 @@ export class Inbox {
     // A turn whose start this worker missed (a reload) still reopens the row, once Paseo shows the agent unarchived:
     // a turn the archive itself ended leaves it archived.
     if (!root.subagent) await this.apply(await this.reopening(root.rootId, false));
+    // a-stopped-prompt-is-not-a-failed-turn: the error is about an earlier message, and this agent's turn goes on. No
+    // flag, no card and no "Earlier ask" line; a message that never ran has its own row (server/stopped-prompts.ts).
+    if (endsOnStoppedPrompt(outcome)) {
+      if (root.subagent) return;
+      this.turns.delete(agent.id);
+      await this.apply([{ agentId: root.rootId, event: { type: "turn_end", outcome: "canceled", guard: null, detail: "" } }]);
+      return;
+    }
     if (root.subagent) {
       // Subagent finishes are covered by the parent's own turn end; failures surface on the parent's brief.
       if (outcome.kind === "failed") {
@@ -1245,6 +1254,12 @@ export class Inbox {
         state.revision = REVISION;
       } else {
         if (state.revision < REVISION) migrateFirstRun(state, new Map(agents.map(a => [a.id, a])), now);
+        // A failed-turn card an older version made of a stopped prompt never reported a failure: it and its flag go.
+        for (const [id, e] of Object.entries(state.entries)) {
+          if (!e.brief || !reportsStoppedPrompt(e.brief)) continue;
+          const needs = e.brief.state === "open" ? withoutRunState(e.needs) : e.needs;
+          state.entries[id] = { ...e, brief: null, needs, snooze: needs ? e.snooze : null, seq: e.seq + 1 };
+        }
         // A failure or pause from before a restart is history for an agent that is running now (RUN_STATE_REASONS);
         // a 0.16 host resumes the turns a restart cut off, 0.15 leaves them stopped, so those flags stay.
         for (const { agent } of roots) {

@@ -1,3 +1,4 @@
+import { sendToAgent } from "../shared/send-behavior";
 import { workspaceKey } from "./keys";
 import { usePrLink } from "./pr-link";
 import { carriesBriefWords } from "../shared/one-ask";
@@ -783,7 +784,7 @@ function Reader(props: ReaderProps) {
   const reply = (agentId: string, about: string | null, name = "the main agent", inRow = false, item: { target: ReplyTarget; title: string } | null = null) => beside ? null : <View style={{ marginTop: inRow ? 0 : 20, marginHorizontal: -14 }}>
     {item && <ReplyMark reply={{ ...item, repliedAt: repliedAt(w.replies, replyKey(item.target), item.title) }} theme={theme} compact={compact} style={{ paddingHorizontal: 14, paddingBottom: inRow ? 0 : 8 }} />}
     <ReplyBox theme={theme} compact={compact} agentName={name} hint={null} placeholder={`Reply to ${name}`} target={{ kind: "agent", agentId }} about={item?.target} docked={inRow}
-      onSend={async (words, images) => { if (item) await sendReply(item, words, images); else await paseo.agents.ref(agentId).send(about ? `About ${about}: ${words}` : words, images?.length ? { images } : undefined); }} />
+      onSend={async (words, images) => { if (item) await sendReply(item, words, images); else await sendToAgent(paseo.agents.ref(agentId), about ? `About ${about}: ${words}` : words, images?.length ? { images } : undefined); }} />
   </View>;
   // The shared Reply where no box sits under the item: its link, then the field in place.
   const itemReply = (n: NeedItem) => { const r = replyOf(w, n); return r && <View style={{ gap: 8, marginTop: 8, alignItems: "flex-start" }}><ItemReplyLink reply={r} theme={theme} compact={compact} /><ItemReplyForm reply={r} theme={theme} compact={compact} /></View>; };
