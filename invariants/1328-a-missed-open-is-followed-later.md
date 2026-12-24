@@ -4,8 +4,9 @@
    opens early. The catch-up is one list read for all of them and never waits for the engine's tick, which the governor
    holds on a busy machine, as it is at a start. It follows only what would have been followed at its open and still
    would be: not when following was off then, and not when the workspace was opted out, archived, already followed or
-   handed to another agent meanwhile. It loads and messages no agent, and gives up on an agent Paseo never lists after
-   a few answered tries. Before the worker's first connection a refused try costs a short pause that doubles up to the
+   handed to another agent meanwhile. It loads and messages no agent. One workspace that can't be followed yet
+   (Paseo doesn't list it, or its read or write fails) never holds up the others, and is given up on after
+   `ANSWERED_TRIES` tries Paseo answered. Before the worker's first connection a refused try costs a short pause that doubles up to the
    gap a lost connection waits (`one-connect-per-probe-while-paseo-is-down`, invariant 2). 2026-12-24: a start-up
    read's refused connection held every call for 14 s, and the workspaces opened meanwhile were not followed. Guarded
    by `tests/worker-starts-before-paseo.test.ts` and `tests/worker-starts-long-before-paseo.test.ts` (the real worker,

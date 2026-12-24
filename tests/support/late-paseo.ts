@@ -19,7 +19,7 @@ export async function workerStartsBeforePaseo(t: TestContext, lateMs: number): P
   const host = await hangingHost(); t.after(() => host.close());
   // Only Paseo is away here: the outside CLIs fail at once instead of holding start-up for their real time limits.
   for (const tool of HUNG_TOOLS) await writeFile(join(host.root, "bin", tool), "#!/bin/sh\nexit 1\n");
-  const page = { hasMore: false, nextCursor: null }; let listening = false; let gone: string[] = [];
+  const page = { hasMore: false, nextCursor: null }; let listening = false; let gone: string[] = [], unlisted: string[] = [];
   const asked = new Set<string>(); let lists = 0; const listed: string[] = [];
   const agent = (id: string) => ({ id: `agent-${id}`, workspaceId: `ws-${id}`, provider: "claude", labels: {}, status: "closed", createdAt: "2026-01-05T00:00:00Z", archivedAt: null, lastUserMessageAt: null, pendingPermissions: [], cwd: host.root });
   const paseo: Record<string, unknown> = {
@@ -27,7 +27,7 @@ export async function workerStartsBeforePaseo(t: TestContext, lateMs: number): P
     async connect() { if (!listening) throw new Error("connect ECONNREFUSED"); },
     async close() {},
     getLastServerInfoMessage: () => ({ version: "0.22.4", features: {} }),
-    fetchWorkspaces: async () => { lists++; return { entries: listed.map(id => ({ id: `ws-${id}`, name: `Work ${id}`, projectId: "project-1", ...(gone.includes(id) ? { archivingAt: "2026-01-05T00:00:00Z" } : {}) })), pageInfo: page }; },
+    fetchWorkspaces: async () => { lists++; return { entries: listed.filter(id => !unlisted.includes(id)).map(id => ({ id: `ws-${id}`, name: `Work ${id}`, projectId: "project-1", ...(gone.includes(id) ? { archivingAt: "2026-01-05T00:00:00Z" } : {}) })), pageInfo: page }; },
     fetchAgents: async () => ({ entries: listed.map(id => ({ agent: agent(id) })), pageInfo: page }),
     listProjects: async () => ({ projects: [{ projectId: "project-1", projectKey: "acme", projectDisplayName: "Acme", projectRootPath: host.root, projectKind: "directory" }] }),
   };
@@ -53,13 +53,16 @@ export async function workerStartsBeforePaseo(t: TestContext, lateMs: number): P
 
   await call("follow.set-follow-settings", { enable_follow_every: false }); await open("off");
   await call("follow.set-follow-settings", { enable_follow_every: true });
-  await open("before"); await open("archived"); gone = ["archived"];
+  await open("before"); await open("archived"); gone = ["archived"]; await open("unlisted"); unlisted = ["unlisted"];
   await pass(lateMs); assert.equal(await main("before"), undefined, "Paseo can't say yet whether it is followed");
   listening = true; await open("after");
   const took = await pass(16_000, async () => !!await main("before") && !!await main("after"));
   assert.equal(await main("before"), "agent-before", "opened before Paseo listened"); assert.equal(await main("after"), "agent-after", "opened right after");
   assert.ok(took < 15_000, `followed ${took} ms after Paseo listens`);
-  await pass(5_000); assert.equal(lists, 1, "one list read answers for every missed workspace");
+  assert.ok(lists <= 4, `one list read answers for every listed workspace, the others look for the unlisted one: ${lists}`);
+  assert.equal(await main("unlisted"), undefined, "Paseo doesn't list it yet"); unlisted = [];
+  await pass(16_000, async () => !!await main("unlisted")); assert.equal(await main("unlisted"), "agent-unlisted", "listed only on a later read");
+  await pass(5_000);
   assert.equal(await main("off"), undefined, "following was off when it opened"); assert.equal(await main("archived"), undefined, "archived meanwhile");
   assert.deepEqual([...asked].filter(c => /send|prompt|timeline|refresh|resume|create/i.test(c)), [], "no agent is written to, loaded or read");
 }

@@ -1318,12 +1318,16 @@ export default function contribute(host: PluginServerContext) {
    * Follows the workspace of an agent that opens, when it is followed by default. `asOpened`, the state at an open that
    * couldn't be read (a-missed-open-is-followed-later), means this comes later: only what would have been followed then
    * and still would be, and nothing already followed, archived or handed to another agent meanwhile. It answers false
-   * while Paseo doesn't list the agent, and rejects when Paseo can't be read.
+   * while Paseo doesn't list the workspace or its agent, and rejects when a read or write fails.
    */
   const followOpened = async (opening: OpeningAgent, asOpened?: Awaited<ReturnType<typeof store.snapshot>>): Promise<boolean> => {
     const id = opening.workspaceId, saved = await store.snapshot();
     if (asOpened && saved.workspaces.some(w => w.id === id && (w.archived || w.enable_tracking || w.mainAgentId !== opening.id))) return true;
-    for (const state of asOpened ? [asOpened, saved] : [saved]) if (!(await gateway.projectForWorkspace(state, id))?.enable_default_tracking || optedOut(state, id)) return true;
+    for (const state of asOpened ? [asOpened, saved] : [saved]) {
+      const project = await gateway.projectForWorkspace(state, id);
+      if (!project && asOpened) return false;
+      if (!project?.enable_default_tracking || optedOut(state, id)) return true;
+    }
     const rows = await gateway.discover(saved, id, undefined, asOpened ? undefined : opening);
     if (asOpened && !rows.length) return false;
     await store.mutate(state => applyDiscovery(state, rows.filter(row => followsByDefault(state, row)), Date.now()));

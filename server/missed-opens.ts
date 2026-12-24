@@ -1,30 +1,33 @@
-import { FIRST_OPEN_RETRY_MS, REOPEN_GAP_MS } from "./daemon";
-/** How often a workspace whose agent Paseo doesn't list is asked about before the engine's tick has it to itself. */
-export const UNLISTED_TRIES = 5;
+import { DaemonConnectError, FIRST_OPEN_RETRY_MS, REOPEN_GAP_MS } from "./daemon";
+/**
+ * How often one workspace is asked about while Paseo answers but it can't be followed yet (Paseo doesn't list it, or a
+ * read or write failed), before the engine's tick has it to itself: over three minutes, for a busy start.
+ */
+export const ANSWERED_TRIES = 20;
 /**
  * a-missed-open-is-followed-later: workspaces whose agent opened while Paseo couldn't be read, so nothing could say
  * whether Follow-up follows them. Each is asked about again until Paseo answers, however late that is. The tick would
  * find them too, but the governor holds it while the machine is busy, as it is when Paseo has just started.
  */
 export class MissedOpens {
-  private missed = new Map<string, { follow: () => Promise<boolean>; unlisted: number }>();
+  private missed = new Map<string, { follow: () => Promise<boolean>; answered: number }>();
   private timer: NodeJS.Timeout | null = null;
   private running = false;
   private again = false;
   private tries = 0;
   private stopped = false;
-  /** `follow` rejects when Paseo can't be read, and answers false while Paseo doesn't list the agent yet. */
+  /** `follow` answers false while Paseo doesn't list the workspace or its agent. Only a DaemonConnectError means Paseo is away. */
   add(workspaceId: string, follow: () => Promise<boolean>): void {
     if (this.stopped) return;
-    if (!this.missed.has(workspaceId)) this.missed.set(workspaceId, { follow, unlisted: 0 });
+    if (!this.missed.has(workspaceId)) this.missed.set(workspaceId, { follow, answered: 0 });
     this.tries = 0; this.schedule();
   }
-  /** Paseo answers again: no need to wait for the timer. */
+  /** Paseo answers again: no need to wait for the timer, and what it can't say yet is asked again soon. */
   now(): void {
     if (this.stopped || !this.missed.size) return;
     if (this.running) { this.again = true; return; }
     if (this.timer) clearTimeout(this.timer);
-    this.timer = null; void this.run();
+    this.timer = null; this.tries = 0; void this.run();
   }
   stop(): void { this.stopped = true; this.missed.clear(); if (this.timer) clearTimeout(this.timer); this.timer = null; }
   private schedule(): void {
@@ -37,9 +40,10 @@ export class MissedOpens {
     do {
       this.again = false;
       for (const [id, open] of [...this.missed]) {
-        const settled = await open.follow().catch(() => null);
-        if (settled === null) break; // Paseo is away for the others too
-        if (settled || ++open.unlisted >= UNLISTED_TRIES) this.missed.delete(id);
+        const result = await open.follow().catch((error: unknown) => error);
+        if (result instanceof DaemonConnectError) break; // away for the others too
+        // Any other failure is this workspace's own: the others get their turn.
+        if (result === true || ++open.answered >= ANSWERED_TRIES) this.missed.delete(id);
       }
     } while (this.again && !this.stopped);
     this.running = false; this.schedule();
