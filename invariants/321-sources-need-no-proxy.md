@@ -11,9 +11,8 @@
    servers are Claude Code's) on the Summaries role's model when it is Claude, else Haiku, with `--setting-sources ""`
    (no hooks, settings, skills or CLAUDE.md; the connectors still load), user-scoped servers passed by `--mcp-config`,
    and the job guard granting exactly ToolSearch and the planned tool; the temp folder and the tool results Claude Code
-   keeps on disk for it are removed after each turn. They never create or wake a Paseo agent. A Codex-only server is
-   listed but not read ("Reads need Claude Code or mcpproxy."): Codex binds a per-run tool allowlist
-   (`-c mcp_servers.<name>.enabled_tools`, verified 2026-12-08) but has no per-call guard yet. A background read of the
+   keeps on disk for it are removed after each turn. They never create or wake a Paseo agent. A Codex-only server
+   is listed and read by Codex itself, with no turn and no model (a-read-needs-no-model). A background read of the
    same call reuses its result for `READ_REUSE_MS` (3 h), so the ranker's hourly run costs no new turns; a Retry reads
    again. No string the developer sees says mcpproxy (a row shows only the server it reads), nor Compass or Morning brief (`tests/no-concept-names.test.ts`).
    **An MCP endpoint is tried first** (`an-mcp-endpoint-is-tried-first`): when the developer sets one (`sources.endpoint`:

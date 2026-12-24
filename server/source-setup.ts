@@ -159,7 +159,6 @@ export class SourceSetup {
     let view = await this.d.sources.view();
     let row = view.sources.find(s => s.server === server);
     if (!row) throw new Error(`${server} isn't one of the servers your agent CLI lists. Run sources_scan for the names.`);
-    if (row.via === "codex") return done({ ok: false, error: "Reads need Claude Code or mcpproxy." });
     if (row.via === "pi") return done({ ok: false, error: piOnly() });
     if (row.health === "sign-in") {
       // The health may predate a sign-in made outside Follow-up (/mcp in Claude Code): ask the CLI again first,

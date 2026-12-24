@@ -19,6 +19,7 @@ import { bindOpenPrPage } from "./client/pr-link";
 import { linkParams } from "./shared/pr-link";
 import { contributePrsRow, prsEntryShown, prsNoun, PRS_SCREEN, subscribePrsNoun, subscribePrsOffered } from "./client/prs-entry";
 import { PrsPage } from "./client/prs";
+import { restorePaseoSidebar } from "./client/paseo-sidebar";
 import { useViewChoice } from "./client/view-choice";
 import { openSettingAt } from "./client/settings-reveal";
 import { openFold } from "./client/fold";
@@ -319,6 +320,7 @@ export default function contribute(host: PluginClientContext) {
   bindOpenLarge((workspaceId, card) => client.openScreen({ screenId: CARD_SCREEN, params: { workspaceId, card } }));
   // A PR link's press opens its page in Pull requests (invariant 462): the PR and that it came from a link.
   bindOpenPrPage(target => client.openScreen({ screenId: PRS_SCREEN, params: linkParams(target, Date.now()) }));
+  restorePaseoSidebar(PRS_SCREEN);
   const removers: (() => unknown)[] = [
     registerOpenOverseer(openOverseer),
     registerOpenAssistantChat(openAssistantChat),

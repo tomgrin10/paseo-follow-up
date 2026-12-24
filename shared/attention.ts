@@ -1,5 +1,6 @@
 import { STOPPED_REASON } from "./stopped-prompt";
 import { MERGE_QUEUED_STATUSES as QUEUED, checksState } from "./pr-status";
+import { dateText } from "./kept-intl";
 export { mergeQueued } from "./pr-status";
 import { sendItems } from "./send-words";
 import { githubOffLine } from "./github-setup";
@@ -802,7 +803,7 @@ export function ago(iso: string | null | undefined, now = Date.now()): string {
   const h = Math.floor(m / 60);
   if (h < 24) return m % 60 && h < 6 ? `${h}h ${m % 60}m ago` : `${h}h ago`;
   const d = Math.floor(h / 24);
-  return d < 30 ? `${d}d ago` : new Date(at).toLocaleDateString([], { month: "short", day: "numeric" });
+  return d < 30 ? `${d}d ago` : dateText(new Date(at), [], { month: "short", day: "numeric" });
 }
 
 /** "Fix checks on acme/app#4" reads as "Fix checks on #4" when the workspace only has one repository. */

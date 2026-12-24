@@ -2,6 +2,7 @@ import { sendItems } from "./send-words";
 import type { ListBatch as Batch, ListWorkspace as Workspace } from "./list";
 import { completionCheck, CANCEL_CAUSES, FAILED_TURN_HOLD } from "./model";
 import { quotaStop } from "./quota-stop";
+import { conversationFull } from "./full-words";
 import { recoveryBatch } from "./follow-up";
 import { SETTLE_MS, sendDecision } from "./send-decision";
 import { prRef } from "./forge";
@@ -87,7 +88,7 @@ export function holdOnTurnEnd(w: Workspace, e: { agentId: string; turnId: string
   if (e.outcome.kind === "canceled" && !cancelHolds(cancelCause({ reason: e.outcome.reason, prompt: e.prompt, newerTurn: e.newerTurn, compaction: e.compaction, ourSend: e.ourSend }))) return false;
   const kind = e.outcome.kind;
   const quota = e.outcome.kind === "failed" && !!quotaStop(e.outcome.error.message);
-  w.hold = interruptionHold(kind); w.interruption = { turnId: e.turnId, at: e.at, kind, agentId: e.agentId, ...(kind === "canceled" ? { cause: "stop" as const } : {}), ...(quota ? { quota: true } : {}) }; w.completion = null; w.declaration = null;
+  w.hold = interruptionHold(kind); w.interruption = { turnId: e.turnId, at: e.at, kind, agentId: e.agentId, ...(kind === "canceled" ? { cause: "stop" as const } : {}), ...(quota ? { quota: true } : {}), ...(e.outcome.kind === "failed" && conversationFull(e.outcome.error.message) ? { full: true } : {}) }; w.completion = null; w.declaration = null;
   return true;
 }
 /**

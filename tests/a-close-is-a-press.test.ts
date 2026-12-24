@@ -9,7 +9,6 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { testQueryClient } from "./support/query-client";
 import type { OnboardingView } from "../shared/onboarding";
 import { NOTES_SEEN_KEY } from "../shared/changelog";
-import { SETUP_CLOSED_KEY } from "../shared/setup-popup";
 import { act, create, createElement, theme, type Rendered } from "./support/render";
 import { until } from "./support/until";
 
@@ -62,7 +61,7 @@ async function phone(gate: unknown, { home = true, drawerOpen = false } = {}) {
 const press = (r: Rendered) => act(async () => { r.root.findAll(n => n.type === Modal && n.props.open).forEach(n => n.props.onOpenChange(false)); });
 
 test("a reopened setup shows on Home though the closed sidebar mounted first, and nothing says it was closed", async () => {
-  setup = reopened(); resetSetupSession(); deviceStorage.set(SETUP_CLOSED_KEY, null as never);
+  setup = reopened(); resetSetupSession();
   const before = calls("follow.set-onboarding");
   const { r } = await phone(SetupGate);
   await shows(() => setupShown(r), "setup is on screen");
@@ -86,7 +85,7 @@ test("What's new isn't marked read by a sidebar nobody sees", async () => {
 });
 
 test("with only the closed sidebar mounted, setup waits and shows once the sidebar opens", async () => {
-  setup = reopened(); resetSetupSession(); deviceStorage.set(SETUP_CLOSED_KEY, null as never);
+  setup = reopened(); resetSetupSession();
   const before = calls("follow.set-onboarding");
   const { r, set } = await phone(SetupGate, { home: false });
   assert.equal(setupShown(r), false);
@@ -99,7 +98,7 @@ test("with only the closed sidebar mounted, setup waits and shows once the sideb
 // Setup's own reads go stale while it waits, so a retry that mounted it would read them again (invariant 18).
 for (const [name, gate] of [["setup", SetupGate], ["What's new", WhatsNewGate]] as const) {
   test(`behind a closed drawer, ${name} asks the host again and again without one RPC`, async t => {
-    resetSetupSession(); deviceStorage.set(SETUP_CLOSED_KEY, null as never);
+    resetSetupSession();
     setup = gate === SetupGate ? reopened() : over();
     seeNotesAgain();
     t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });

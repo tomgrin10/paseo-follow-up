@@ -29,6 +29,12 @@ export const LEGACY_LAST_KNOWN_PREFIX = "follow-up:last-known:";
  * nothing.
  */
 export const LAST_KNOWN_MAX_CHARS = 400_000;
+/** A record past that which its store marks `large` is kept in IndexedDB instead, on web and desktop, up to this (client/kept-large.ts). */
+export const LAST_KNOWN_MAX_LARGE_CHARS = 16_000_000;
+/** Between two keeps of a large record while the app is on screen. */
+export const LARGE_KEEP_MS = 30_000;
+/** How long the list's first read waits for its large record: past this it asks for the whole list, as without one. */
+export const LARGE_WAIT_MS = 250;
 /** Every store together; a store that would go past it keeps nothing (stores are kept in registration order). */
 export const LAST_KNOWN_MAX_TOTAL_CHARS = 900_000;
 /**
@@ -62,6 +68,14 @@ export function decodeLastKnown<S extends z.ZodTypeAny>(text: string | null, sch
   if (host && typeof record.host === "string" && record.host !== host) return null;
   const parsed = schema.safeParse(record.value);
   return parsed.success ? parsed.data : null;
+}
+
+/** localStorage's stand-in for a record kept in IndexedDB: a record with no value, so any reader that doesn't know it draws nothing. */
+export const encodeLargeMark = (now: number, host: string | null): string => JSON.stringify({ format: LAST_KNOWN_FORMAT, at: now, value: null, large: true, ...(host ? { host } : {}) });
+/** Whether `text` is that stand-in. A real record starts with a value, so it is never parsed here. */
+export function isLargeMark(text: string | null): boolean {
+  if (!text || text.length > 1_000) return false;
+  try { return (JSON.parse(text) as { large?: unknown }).large === true; } catch { return false; }
 }
 
 /** The host a stored record was kept for, or null (none named, or not a record). */

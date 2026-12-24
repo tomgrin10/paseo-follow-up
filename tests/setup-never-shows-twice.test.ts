@@ -1,7 +1,6 @@
 // setup-never-shows-twice (invariant 244): setup's popup opens only when the host says setup is under way and nobody
 // put it away, never while either is unknown, and a settled setup goes back to under way only on the developer's
-// Set up again. A phone opening Paseo used to pop the welcome page: the device's saved Close loads after the first
-// paint (the gate decided on "not closed" meanwhile), Close was per device (the desktop's never reached the phone), and
+// Set up again. A phone opening Paseo used to pop the welcome page: Close was per device (the desktop's never reached the phone), and
 // a settled host record could sit on the welcome page again. Fixtures are fictional.
 import test, { type TestContext } from "node:test";
 import assert from "node:assert/strict";
@@ -12,7 +11,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { testQueryClient } from "./support/query-client";
 import { tempDir } from "./support/store-temp-dir";
 import { applyOnboarding, initialOnboarding, onboardingView, repairReopened, type OnboardingFile, type OnboardingView } from "../shared/onboarding";
-import { SETUP_CLOSED_KEY, finishSetupLine, setupPopup } from "../shared/setup-popup";
+import { finishSetupLine, setupPopup } from "../shared/setup-popup";
 import { OnboardingStore } from "../server/onboarding";
 import { act, create, createElement, theme } from "./support/render";
 
@@ -20,7 +19,7 @@ type Node = { type: unknown; props: Record<string, unknown> };
 type Root = { root: { findAll(f: (n: Node) => boolean): Node[] }; unmount(): void };
 const { rpc, rpcCalls } = await import("./support/native/plugin-client.mjs" as string) as { rpc: { reply: (name: string, input: unknown) => unknown }; rpcCalls: { name: string; input: unknown }[] };
 const { SetupGate, resetSetupSession } = await import("../client/setup-gate");
-const { deviceStorage, setDeviceBackend, setViewStatus } = await import("../shared/settings-nav");
+const { setViewStatus } = await import("../shared/settings-nav");
 
 const view = (over: Partial<OnboardingView> = {}): OnboardingView => ({ install: "fresh", status: "active", step: "connect", show: true, offer: false, holdsAutoSends: false, closed: false, reopened: false, ...over });
 const T0 = new Date("2031-04-02T08:00:00Z");
@@ -29,16 +28,15 @@ const settledFile = (): OnboardingFile => ({ ...initialOnboarding("fresh", T0), 
 
 // ---------- the rules ----------
 
-test("never decides while this device's Close is still loading", () => {
-  assert.equal(setupPopup({ view: view(), closed: undefined, done: false }), "none", "unknown is not open");
-  assert.equal(finishSetupLine(view(), undefined), null);
-  assert.equal(setupPopup({ view: view(), closed: true, done: false }), "closed", "a Close already cached decides at once");
+test("never decides before the host's answer; a Close made in this session holds", () => {
+  assert.equal(setupPopup({ view: undefined, closed: false, done: false }), "none", "unknown is not open");
+  assert.equal(finishSetupLine(undefined, false), null);
+  assert.equal(setupPopup({ view: view(), closed: true, done: false }), "closed");
   assert.equal(setupPopup({ view: view(), closed: false, done: false }), "open");
 });
 
 test("a Close made on any device keeps the popup away on every device", () => {
   assert.equal(setupPopup({ view: view({ closed: true }), closed: false, done: false }), "closed");
-  assert.equal(setupPopup({ view: view({ closed: true }), closed: undefined, done: false }), "closed");
   assert.deepEqual(finishSetupLine(view({ closed: true }), false), { label: "Finish setup", step: "connect" });
 });
 
@@ -136,40 +134,37 @@ async function mount(el: unknown): Promise<Root> {
 const dialogs = (r: Root) => r.root.findAll(n => typeof n.props.title === "string" && (n.props.title as string).startsWith("Set up Follow-up") && n.props.open === true && typeof n.props.onOpenChange === "function").length;
 const phone = true;
 
-test("phone: the popup a device put away never flashes while its device document loads", async () => {
-  // The phone's local cache is empty (no localStorage in the app); its device document, loading, holds the Close.
-  current = view(); resetSetupSession(); setDeviceBackend(null); setViewStatus("none"); deviceStorage.set(SETUP_CLOSED_KEY, "");
-  setViewStatus("loading");
-  const gate = await mount(createElement(SetupGate, { surface: "home", theme, compact: phone }));
-  assert.equal(dialogs(gate), 0, "nothing opens while this device's Close is unknown");
-  const doc = new Map([[SETUP_CLOSED_KEY, "1"]]);
-  await act(async () => { setDeviceBackend({ get: k => doc.get(k) ?? null, set: (k, v) => { doc.set(k, v); } }); }); await tick();
-  assert.equal(dialogs(gate), 0, "the document says closed: still nothing");
-  assert.deepEqual(rpcCalls.filter(c => c.name === "follow.set-onboarding").at(-1)?.input, { action: "close" }, "the device's Close reaches the host once");
-  await act(async () => { gate.unmount(); });
-  setDeviceBackend(null); setViewStatus("none"); deviceStorage.set(SETUP_CLOSED_KEY, "");
+test("phone: a popup put away never flashes while the host's answer is on its way", async () => {
+  // One mark on the phone used to stand in for the host's Close, and the popup waited for the phone's own document.
+  let answer!: (v: OnboardingView) => void; const reply = rpc.reply;
+  rpc.reply = (name, input) => name === "follow.onboarding" ? new Promise(r => { answer = r; }) : reply(name, input);
+  try {
+    resetSetupSession(); setViewStatus("loading");
+    const gate = await mount(createElement(SetupGate, { surface: "home", theme, compact: phone }));
+    assert.equal(dialogs(gate), 0, "nothing opens while the host's Close is unknown");
+    await act(async () => { answer(view({ closed: true })); }); await tick();
+    assert.equal(dialogs(gate), 0, "the host says closed: still nothing");
+    await act(async () => { gate.unmount(); });
+  } finally { rpc.reply = reply; setViewStatus("none"); }
 });
 
 test("phone: a Close from the desktop keeps the popup away on a phone that never closed it", async () => {
-  current = view({ closed: true }); resetSetupSession(); setViewStatus("none"); deviceStorage.set(SETUP_CLOSED_KEY, "");
+  current = view({ closed: true }); resetSetupSession(); setViewStatus("none");
   const gate = await mount(createElement(SetupGate, { surface: "home", theme, compact: phone }));
   assert.equal(dialogs(gate), 0);
   await act(async () => { gate.unmount(); });
 });
 
-test("phone: setup still opens once the device is known and nobody closed it", async () => {
-  current = view(); resetSetupSession(); setViewStatus("none"); deviceStorage.set(SETUP_CLOSED_KEY, "");
-  setViewStatus("loading");
+test("phone: setup opens when the host says it is under way and nobody closed it, the device's document loaded or not", async () => {
+  current = view(); resetSetupSession(); setViewStatus("loading");
   const gate = await mount(createElement(SetupGate, { surface: "home", theme, compact: phone }));
-  assert.equal(dialogs(gate), 0);
-  await act(async () => { setDeviceBackend({ get: () => null, set: () => undefined }); }); await tick();
-  assert.equal(dialogs(gate), 1, "under way, not closed anywhere: it opens");
+  assert.equal(dialogs(gate), 1);
   await act(async () => { gate.unmount(); });
-  setDeviceBackend(null); setViewStatus("none");
+  setViewStatus("none");
 });
 
 test("phone: Close on a reopened setup leaves no popup and no Finish setup line, and tells the host", async () => {
-  current = view({ install: "existing", step: "intro", reopened: true }); resetSetupSession(); setViewStatus("none"); deviceStorage.set(SETUP_CLOSED_KEY, "");
+  current = view({ install: "existing", step: "intro", reopened: true }); resetSetupSession(); setViewStatus("none");
   const { FinishSetupLine } = await import("../client/setup-gate");
   const gate = await mount(createElement(Fragment, null, createElement(SetupGate, { surface: "home", theme, compact: phone }), createElement(FinishSetupLine, { theme, compact: phone })));
   assert.equal(dialogs(gate), 1);
@@ -178,6 +173,5 @@ test("phone: Close on a reopened setup leaves no popup and no Finish setup line,
   assert.equal(dialogs(gate), 0);
   assert.deepEqual(rpcCalls.filter(c => c.name === "follow.set-onboarding").at(-1)?.input, { action: "close" });
   assert.equal(gate.root.findAll(n => n.props.accessibilityLabel === "Finish setup").length, 0, "nothing to finish: it is done again");
-  assert.notEqual(deviceStorage.get(SETUP_CLOSED_KEY), "1", "no device Close left behind");
   await act(async () => { gate.unmount(); });
 });

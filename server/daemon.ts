@@ -1,5 +1,6 @@
 import { isRunningStatus, isSlashCommand, LIVE_TURN_ROWS, sendBehavior, sendWith, TurnBusy, type SendBehavior } from "../shared/send-behavior";
-import { agentNoteId, forwardUnderSender } from "../shared/message-sender";
+import { agentNoteId, forwardUnderSender, messageSender } from "../shared/message-sender";
+import { sentAgainFor } from "../shared/full-conversation";
 import type { OutsideRuns } from "./outside-runs";
 import { MAIN_UNAVAILABLE } from "../shared/coordination";
 import type { OutsideRun } from "../shared/outside-run";
@@ -252,6 +253,10 @@ async function openDaemon(): Promise<Daemon> {
   const client = traceDaemon(new module.DaemonClient(options));
   try { await client.connect(); return client; }
   catch (error) { await client.close().catch(() => undefined); throw new DaemonConnectError(String(options.url), error); }
+}
+/** Paseo's own API over one of the worker's clients: what a handler's `paseo` is, on a connection that sees everything. */
+export function apiOver(client: Daemon): object {
+  return (require(["@getpaseo", "client"].join("/")) as { createPaseoApi(client: unknown): object }).createPaseoApi(client);
 }
 /** A daemon connection that didn't open, with the client's own reason (logged once by sharedDaemon). */
 export class DaemonConnectError extends Error {
@@ -800,7 +805,9 @@ export class PaseoGateway implements Gateway {
         // As the sender only where Paseo can name it (assistant-forwards-come-from-the-assistant); otherwise today's plain
         // message with the long line, never dropped and never an error.
         const sender = from && await namedSender(client, from) ? from : null;
-        const body = sender ? forwardUnderSender(words) : words;
+        // An agent's own message sent again (server/full-conversations.ts) must never read as the developer's: with no header to say so, its first line does.
+        const unsigned = !sender && !!from && by === `agent:${from}` && messageSender(words).kind === "developer";
+        const body = sender ? forwardUnderSender(words) : unsigned ? sentAgainFor(from!, (await client.fetchAgent(from!).catch(() => null))?.agent?.title ?? null, words) : words;
         try { receipt = await sendWith(behavior, running, activeTurnBehavior => client.sendMessage(id, body, { messageId, activeTurnBehavior, ...(sender ? { sourceAgentId: sender } : {}), ...(images?.length && support?.ok ? { images } : {}) })); }
         catch (error) { if (error instanceof TurnBusy) throw new DeliveryDeferred("waiting for the agent's turn to end"); if (conversationGone(error)) throw new ConversationGone(id, error instanceof Error ? error.message : String(error)); throw error; }
         return { to: id, receipt: deliveryReceipt(receipt) };

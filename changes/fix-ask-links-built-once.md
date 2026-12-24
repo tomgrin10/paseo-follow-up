@@ -1,0 +1,1 @@
+- Follow-up uses less CPU while idle.

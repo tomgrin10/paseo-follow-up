@@ -728,8 +728,10 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
   archived agent or gone agent cancels, and the row says why ("Didn't go out · the agent was archived") in amber.
   Old stored cancellation reasons stay as recorded. The engine's untouched-pass skip ends at the earliest due time
   (`nextDue`), so it fires within a tick and never before; a worker down at the time fires it once on its first pass,
-  and the message says it is late. Paused with the rest of background work while the governor holds it, so a time
-  inside a hold goes out on the first pass after it. A message more than 5 min late says why (`lateReason`): Follow-up
+  and the message says it is late. While the governor holds background work the pass does nothing but look for due times
+  (`mayStart`): at `constrained` a reminder goes out on time to an agent Paseo has loaded, one at a time (the next
+  waits until that agent's turn is over or the agent is gone; another for the same agent goes with it), and one for an unloaded agent waits for the first pass after the hold, since
+  reopening it takes the memory the hold protects. At `critical` they all wait. A message more than 5 min late says why (`lateReason`): Follow-up
   only started after the time, or the machine was short on memory or CPU. When those leave more than 5 min unexplained
   it gives no reason. Developer lines (row "Sends 12:15", then "Sent 12:15"; the live line and Home's Waiting row "<title> · checks back 12:15")
   use the device's clock; what an agent reads is ISO. Once it went out, due by fact holds the task again.
