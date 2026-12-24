@@ -33,7 +33,15 @@ transport files and nothing else, so another channel fits later without new conc
 
 ### The token
 
-The developer attaches the bot token with Attach Secrets (`TELEGRAM_BOT_TOKEN`), and Connect (`follow.telegram-act` `connect`) gets that file's path. Attach Secrets deletes its file after a day, so the worker reads it once:
+In Settings the developer pastes it into one masked box (`follow.telegram-token`, `TelegramChannel.paste`): the token
+alone or BotFather's whole message with it. It is checked with Telegram as it is pasted and kept only when it works; the
+box is emptied with the answer, which is plain words and never the text. No agent tool reaches that call. A refused token
+changes nothing, so a working line stays up. With nobody paired, the one-time code is made at once.
+The call waits for Telegram's answer (15 s at most): the person is looking at "Checking…" for exactly that. A Disconnect, or
+a newer token that was kept, wins over a check that ends after it (the box's or Connect's): that token isn't saved, and the
+answer says so.
+
+An agent takes the file way: the developer attaches the token with Attach Secrets (`TELEGRAM_BOT_TOKEN`), and Connect (`follow.telegram-act` `connect`) gets that file's path. Attach Secrets deletes its file after a day, so the worker reads it once:
 only a regular, token-shaped file under `$PASEO_HOME/secrets`, never a link out of that folder. It checks the token
 with Telegram (`getMe`, which must be a bot) and keeps its own copy at `telegram/token`, mode 0600
 (`server/telegram.ts`, `TelegramChannel`).
@@ -43,7 +51,8 @@ with Telegram (`getMe`, which must be a bot) and keeps its own copy at `telegram
 - The copy stays out of settings sync, workspace transfer bundles and Report an issue's diagnostics. None of them
   reads `telegram/` (tests/telegram-pairing.test.ts guards it).
 - Disconnect (`follow.telegram-act` `disconnect`) deletes the copy, the offset, the journal and pairing. Connecting another
-  bot replaces the copy and resets pairing (the same bot again keeps it).
+  bot replaces the copy and resets pairing. The same bot keeps it, also with a new token (BotFather's /revoke): the bot's id
+  decides, not the token.
 
 ### Pairing
 
@@ -62,7 +71,8 @@ Its hints (what to send, a code used up, expired or not expected) go at most onc
 is open, at most 5 times per code. These answers go through the redaction rules like every text the line sends, and
 only through the bot that got the message. A paired person who sends `/start` or the code again
 hears "Already connected". Groups and other bots are never answered. Everything that didn't pair is counted. Unpair
-(`unpair`) removes one person or everyone.
+(`unpair`) removes one person or everyone: `who` is a name (everyone who shares it), a user id, or a pairing's `at` from the
+status, which is that person alone. Settings' Remove sends `at`.
 
 **Consumed (invariant 1021).** An update the pairing step handles, whatever came of it, never reaches the Assistant: its
 id is saved as consumed in the same write as its effect (`pairing.json`), so the poller's replay or retry of it does
@@ -70,6 +80,21 @@ nothing. The code that just paired someone stays known for an hour: the link pai
 after it is consumed too (beta.9 forwarded it to the Assistant).
 
 ### Settings and tools
+
+Settings → Agents → Telegram (`client/telegram-settings.tsx`, text in `shared/text/telegram.ts`) sets the line up on one
+card, without a chat or a Save button. Until then it is one row, **Set up**: nothing runs before a bot is connected, so
+there is no switch. Its steps:
+
+1. **Make your bot:** a button that opens BotFather's chat with `/newbot` already written.
+2. **Paste its token:** the masked box ([The token](#the-token)).
+3. **Say hello:** a button that opens the bot's chat with the one-time code in the link, so Start is all there is to press.
+   The code is under it for another device, with the tries left after a wrong one (`code` in the status), and **Get a new
+   code** once it is used up or ran out.
+
+Then it is one line, which bot it is and whom it answers, and **Open the chat**. **Details** has the people (Remove, Add
+someone), the reactions and questions switches, replacing the token, what a bot chat is, and Disconnect. A revoked token
+opens its box again; a bot another program reads says so. The status is read on open and on focus, every 1.5 s while a code
+waits, and every 5 s while the line is in trouble. Redaction rules are set by an agent only.
 
 `follow.telegram-status` (`telegram_status`) reads the channel. `follow.telegram-act` (`telegram_act`, planned) runs the
 same handler as each button: `connect` (it takes the secret's path, and the agent never reads the file), `pair`,
@@ -287,6 +312,8 @@ itself, without AI (`a-line-message-is-kept-until-answered`, `server/line-owed.t
 - **Stopped twice.** After a second stop of the same message someone stops it on purpose: it isn't sent again, and one
   plain line says so and to write again. A stop by Session Guard, or by Follow-up's own next message, doesn't count.
 - **First after a start.** Nothing else has to happen in Paseo first: the hand-over uses the worker's own connection until
+- **Is it in a turn?** Only its turn events say so (`server/turns-seen.ts`), in any order: turns that fail at once can have
+  their ends told before their starts, and an Assistant that looked busy for good would leave every message waiting.
   an event brings Paseo's API.
 - **Said once.** One plain line per outage on each line, in the message's thread: why (out of usage, stopped, an error,
   off, on another host, a permission in Paseo, Paseo not reachable), until when if that is known (in the developer's time
@@ -364,8 +391,8 @@ The developer chose (Q315, 2026-12-16): the Assistant's words go to Telegram eve
 - **The token is cut out always**, whether redaction is on or not (`TelegramChannel.outgoing`), however it is
   written (raw, or with entities), and the cut reads `<token>` in either mode. The worker reads no other secret.
 - **Agent parity.** `telegram_status` shows the setting. `telegram_act` action `redaction` (planned, audited) turns
-  it on or off and replaces the rules; it's the only control (there's no Settings screen for Telegram yet). Changes go
-  one at a time (`changeSettings`), so two at once both land.
+  it on or off and replaces the rules; it's the only control (Settings doesn't show the rules). Changes go one at a
+  time (`changeSettings`), so two at once both land.
 - **What it is, in plain words.** The status carries `privacy` (`settings.telegram.cloud`): Telegram bot chats are
   cloud chats, not end-to-end encrypted, and only the bot token is always cut out. The README says the same.
 
@@ -477,13 +504,31 @@ The manifest (`slackManifest`) can be pasted instead. It and the link are served
 isn't connected, so agents read both from `slack_status` and neither ships in the client: Socket Mode and interactivity on, the App Home's Messages tab on
 and writable, the bot subscribed to `message.im`, and three bot scopes, `chat:write`, `im:history` and `files:read` (only to fetch the voice clips and images the developer sends it). No
 channel, user or search scope: the app reads nothing but the DMs sent to it, their clips and their images. The app id comes from Socket Mode's hello
-and the workspace id from `auth.test`, so the "open this DM" link, `slack://app?team=<team>&id=<app>&tab=messages`
-(`slackDmLink`), is filled in once connected. Android has no built-in pin for a Slack conversation; a home-screen
-shortcut app takes this link.
+and the workspace id from `auth.test`, so the "open this DM" link (`slackDmLink`) is filled in once connected. Until the developer has written to the app it is
+`slack://app?team=<team>&id=<app>&tab=messages`, which on Android only opens Slack; from then on the line knows the DM
+(`SlackInbound.dm`, invariant 1338) and the link is `slack://channel?team=<team>&id=<DM>`, which opens the chat. Another app or member
+goes back to the first form until they write. Android has no built-in pin for a Slack conversation; a home-screen
+shortcut app takes this link ([steps](#the-chat-on-your-phones-home-screen)).
 
 **Voice and images.** See [Slack voice](#slack-voice) and [Images on a line](#images-on-a-line). The manifest asks for
 `files:read` for both; an app made before voice needs the scope added under OAuth & Permissions and a reinstall (until
 then a clip or an image gets a line saying so).
+
+### The chat on your phone's home screen
+
+On Android, a shortcut can open the DM with one tap (tried on one phone, 2026-12-24):
+
+1. Install the [HTTP Shortcuts](https://play.google.com/store/apps/details?id=ch.rmy.android.http_shortcuts) app (Google
+   Play calls it HTTP Request Shortcuts).
+2. In it, create a new shortcut of the type **Scripting Shortcut**.
+3. Its whole script is one line, which Settings → Agents → Slack → Details has ready to copy, with your own ids in it, once
+   you have sent the app a message: `openUrl('slack://channel?team=<TEAM_ID>&id=<DM_CHANNEL_ID>', 'com.Slack');`
+4. Save it, then long-press the shortcut and place it on the home screen.
+
+Settings and `slack_status` (`homeScreen`: the steps, the app's link and the script, null until the DM is known) both take
+it from `homeScreen` in `server/slack-text.ts`, so the Assistant can hand you the same line. An iPhone, a computer and other
+launcher apps are untested. [Slack's docs](https://docs.slack.dev/interactivity/deep-linking) list `slack://` for iPhone,
+Android, Mac and Windows, and show `slack://channel` with a channel's id; they don't say it takes a DM's.
 
 ### Settings
 
@@ -503,7 +548,7 @@ without a chat or a Save button:
    (`slack.com/app_redirect`, `slackDmUrl`). The member id by hand is folded under it.
 
 Then it is one line, who it is connected to and **Open the DM**, with the rest under **Details**: the member id, Answer
-someone else, the DM link for a phone's home screen, the app's icon, replacing a token, Disconnect. A refused token opens its box
+someone else, the DM link, the steps that put it on a phone's home screen, the app's icon, replacing a token, Disconnect. A refused token opens its box
 again. The status is read on open and on focus, every 1.5 s while it connects or waits for the code, and every 5 s
 while the line reconnects.
 

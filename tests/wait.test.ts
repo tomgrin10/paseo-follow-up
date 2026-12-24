@@ -41,7 +41,7 @@ const call = async (wait: Wait, name: string, input: unknown, ctx: AgentToolCont
   const t = wait.tools.find(t => t.name === name)!;
   return (await t.execute(await t.input.parseAsync(input), ctx)).structuredContent as Record<string, any>;
 };
-const run = (command: string) => new Promise<number | null>((ok, bad) => { const child = spawn("bash", ["-c", command]); child.once("error", bad); child.once("exit", ok); });
+const run = (command: string) => new Promise<number | null>((ok, bad) => { const child = spawn("bash", ["--norc", "-c", command]); child.once("error", bad); child.once("exit", ok); });
 /**
  * A job the test holds open: its command writes `up` once its shell runs and ends only after `release()` removes that
  * file, then runs `then`. No machine is too slow for it: the job can't start late unseen or finish before the test's

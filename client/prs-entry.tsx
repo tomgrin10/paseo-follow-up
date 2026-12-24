@@ -15,6 +15,7 @@ import { prInboxBadgeRpc } from "../shared/contracts";
 import { buildInbox, olderView, pageNoun, pageOffered, reviewCount, type PageNoun, type PrInboxView } from "../shared/pr-inbox";
 import { useCallback, useEffect } from "react";
 import { subscribeClock } from "./home-data";
+import { sharedRead } from "./shared-read";
 
 /** The Pull requests page's Paseo screen (`addScreen`), beside Home's. */
 export const PRS_SCREEN = "prs";
@@ -42,6 +43,9 @@ const turns = new WeakMap<PrInboxView, PrInboxView["turn"]>();
 export const BADGE_KEY = ["follow-up", "prs-badge"];
 /** The badge reads the worker's copy at most this often (the worker reads GitHub for it only after the page was opened). */
 const BADGE_MS = 10 * 60_000;
+/** At start the row's gate and the count read the same view: one read serves both (one-read-per-key-at-mount). */
+const BADGE_SHARED_MS = 60_000;
+const firstBadge = (read: () => Promise<PrInboxView>) => sharedRead("follow.pr-inbox-badge", read, BADGE_SHARED_MS);
 export { PRS_NAME } from "../shared/pr-inbox";
 import { PRS_NAME } from "../shared/pr-inbox";
 
@@ -93,7 +97,7 @@ export function usePrsSummary(): { name: string; review: number; overDay: boolea
   const on = useFeatureOn("prs");
   const read = useRpc(prInboxBadgeRpc);
   const cache = useQueryClient();
-  const badge = useQuery({ queryKey: BADGE_KEY, queryFn: () => read({}), enabled: on, structuralSharing: newestPrs, refetchInterval: BADGE_MS, refetchIntervalInBackground: false, staleTime: BADGE_MS });
+  const badge = useQuery({ queryKey: BADGE_KEY, queryFn: () => cache.getQueryData(BADGE_KEY) ? read({}) : firstBadge(() => read({})), enabled: on, structuralSharing: newestPrs, refetchInterval: BADGE_MS, refetchIntervalInBackground: false, staleTime: BADGE_MS });
   const page = useHeldPrs(cache);
   const v = [page, badge.data].filter((x): x is PrInboxView => !!x?.at).sort((a, b) => (b.at ?? 0) - (a.at ?? 0))[0];
   const inbox = on && v ? buildInbox({ prs: v.prs, logins: v.logins, now: Date.now(), seen: v.seen, sections: v.sections, customKeys: v.customKeys }) : null;
@@ -133,7 +137,7 @@ export function contributePrsRow(client: Pick<PluginClientContext, "addSidebarHe
   const sync = () => row.set(rowRegistered("prs", { values, dispatch: false, prs: prsEntryShown(featureOnNow("prs")) }));
   // Whether the host has anything to list comes from the badge's read (no GitHub read: the worker answers from its
   // sign-in check). While the page isn't offered nothing else asks, so it asks again every BADGE_MS while visible.
-  const ask = () => client.rpc(prInboxBadgeRpc, {}).then(v => notePrsOffered(pageOffered(v)), () => { if (offered === undefined) notePrsOffered(true); });
+  const ask = () => firstBadge(() => client.rpc(prInboxBadgeRpc, {})).then(v => notePrsOffered(pageOffered(v)), () => { if (offered === undefined) notePrsOffered(true); });
   if (offered === undefined) void ask();
   const hidden = () => (globalThis as { document?: { hidden?: boolean } }).document?.hidden === true;
   const timer = setInterval(() => { if (offered === false && !hidden()) void ask(); }, BADGE_MS);

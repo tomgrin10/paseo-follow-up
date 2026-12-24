@@ -9,7 +9,7 @@ import { Pressable, Text } from "./text";
 import { Button, text, type Theme } from "./kit";
 import { finishSetupLine, setupOwner, setupPopup } from "../shared/setup-popup";
 import { Setup, TITLES, onboardingKey, useOnboarding, type SetupDeps } from "./onboarding";
-import { ReleaseNotesSheet, useReleaseNotes } from "./release-notes";
+import { ReleaseNotesSheet, useNotesStart } from "./release-notes";
 import { reopenSetup, resetSetupSession, setupSession, useSetupSession } from "./setup-ui";
 import { SheetProbe, useHostOverlayClear, useRefused } from "./layer";
 
@@ -26,7 +26,7 @@ export function SetupGate({ surface, theme, compact, deps = {} }: { surface: str
   const session = useSetupSession();
   const view = onboarding.data;
   const decision = setupPopup({ view, closed: session.closed, done: session.done });
-  const notes = useReleaseNotes().data;
+  const notes = useNotesStart();
   const [notesOpen, setNotesOpen] = useState(false);
   // Setup over (finished, skipped, or by an agent): forget Close, so the next Set up again opens the popup by itself.
   useEffect(() => { if (view && !view.show && !session.done) reopenSetup(); }, [view, session.done]);
