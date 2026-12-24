@@ -511,8 +511,8 @@ export function compareQuestions(a: QuestionShape, b: QuestionShape, swaps: Swap
   if (text < 0.3 || asksApart(a, b, swaps)) return null;
   const options = optionOverlap(a, b), otherNames = namesConflict(featuresOf(a).optionNames, featuresOf(b).optionNames);
   if (text >= 0.6) return options >= 0.67 && !otherNames ? "same" : "changed";
-  // A reworded question with the same options ("How should the gate's added cost be handled?" / "How should PR 6's gate
-  // handle the cost increase?", both memoize / as is / prefilter).
+  // A reworded question with the same options ("How should the glaze's added cost be handled?" / "How should PR 6's glaze
+  // handle the cost increase?", both memoize / as is / precheck).
   // Generic options (Yes / No, Keep / Defer) say nothing about which question it is, so they never carry a match.
   const specific = featuresOf(a).specific >= 3;
   if (specific && !otherNames && a.options.length >= 2 && options >= 0.99 && a.options.length === b.options.length) return "same";

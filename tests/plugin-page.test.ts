@@ -31,7 +31,7 @@ test("OVERVIEW.md is short, opens with README's line and has no release labels, 
   const opening = /^\*\*(.+?)\*\*\s*$/m.exec(await read("README.md"))?.[1];
   assert.ok(opening && text.includes(opening), "OVERVIEW says what README's opening says");
   assert.match(text, /^## Updates$/m, "how updates work, which the registry's review asked for");
-  for (const said of [/tells you when a new version is out/, /never updates on its own unless you\s+turn on Install automatically/, /moves Follow-up to npm/, /provenance and hash/, /goes back to the old version/, /Off there stops/]) assert.match(text, said);
+  for (const said of [/tells you when a new version is out/, /never updates on its own unless you\s+turn on Install automatically/, /gets only versions that list has reviewed/, /\*\*Move to npm\*\*/, /That then comes from npm/, /provenance and hash/, /goes back to the old version/, /Off there stops/]) assert.match(text, said);
   const lines = prose.split("\n");
   const bad = (re: RegExp) => lines.filter(l => re.test(l)).map(l => l.trim().slice(0, 120));
   assert.deepEqual(bad(/\(\s*v?\d+(\.\d+)+[^)]*\)|\bv?\d+\.\d+\.\d+-(beta|rc|alpha)\b/i), [], "no version-tagged labels such as (1.4 beta)");

@@ -120,8 +120,8 @@ export type OverseerDeps = {
    * contributor). Absent (tests of the plain forward), every send is a plain forward.
    */
   relay?(input: { agentId: string; ask: string; origin: RelayOrigin | null }): Promise<{ id: string } | { refused: string }>;
-  /** Whose chat a prompt from a line came from (a-line-answers-the-person-who-asked); null when that isn't known. */
-  asker?(channel: ChannelId, prompt: string): Promise<string | null>;
+  /** Whose chat a prompt from a line came from (a-line-answers-the-person-who-asked); null when several could have written it, undefined when there is nothing to keep. */
+  asker?(channel: ChannelId, prompt: string): Promise<string | null | undefined>;
   /** The permission part of an agent's launch config (shared/launch-mode.ts), from Paseo's catalog and config. */
   launch?: HelperLaunch;
   /** The "overseer" role from Settings -> Agents. Default: Claude, newest Opus, bypass. */
@@ -318,10 +318,11 @@ export class Overseer {
     return s;
   }
 
-  /** Why it can't take a message until the developer changes something, in words for them; null when it can. */
-  async away(): Promise<string | null> {
+  /** Why it can't take a message until the developer changes something, in words for them; null when it can. `line`: said on that line, with where to connect it. */
+  async away(line?: ChannelId): Promise<string | null> {
     if (!await this.d.enabled()) return "The Assistant is off. Turn it on in Follow-up settings.";
     const host = this.d.fleet?.elsewhere();
+    if (host && line) return `Your Assistant runs on ${host} now. Connect ${line === "slack" ? "Slack" : "this bot"} there, in Follow-up's settings under Agents.`;
     return host ? `The Assistant runs on ${host}. Ask it there.` : null;
   }
 
@@ -656,8 +657,8 @@ export class Overseer {
     const channel = channelOf(text);
     const from = channel === "slack" ? threadOf(text) : null;
     const origin: RelayOrigin | null = channel ? { channel, ...(from ? { thread: from } : {}) } : noticeOrigin(text);
-    const chat = origin?.channel === "telegram" ? await this.d.asker?.(origin.channel, text).catch(() => null) : null;
-    return origin && chat ? { ...origin, chat } : origin;
+    const chat = origin?.channel === "telegram" ? await this.d.asker?.(origin.channel, text).catch(() => undefined) : undefined;
+    return origin && chat !== undefined ? { ...origin, chat } : origin;
   }
 
   /**

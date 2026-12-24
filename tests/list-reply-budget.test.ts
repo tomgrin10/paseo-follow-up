@@ -75,10 +75,10 @@ test("a-list-carries-only-what-lists-draw: no list entry carries panel-only deta
 });
 
 test("a-list-carries-only-what-lists-draw: a blocked task keeps the evidence its list line reads", () => {
-  const w = { ...listFixture(), obligations: [{ id: "t1", title: "Wait on the vendor", status: "blocked" as const, afterPrs: [], evidence: "Waits for Q2 from the vendor.", enable_follow_up: false, revision: 1 }] };
+  const w = { ...listFixture(), obligations: [{ id: "t1", title: "Wait on the parcel", status: "blocked" as const, afterPrs: [], evidence: "Waits for Q2 from the parcel.", enable_follow_up: false, revision: 1 }] };
   const entry = listEntry(w);
   assert.ok(!isArchivedEntry(entry));
-  assert.equal(entry.obligations[0]?.evidence, "Waits for Q2 from the vendor.");
+  assert.equal(entry.obligations[0]?.evidence, "Waits for Q2 from the parcel.");
 });
 
 test("a-list-carries-only-what-lists-draw: an unchanged workspace's list form is reused, not projected and stringified again", async () => {

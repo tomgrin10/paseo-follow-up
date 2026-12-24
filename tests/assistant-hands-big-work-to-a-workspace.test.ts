@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { Overseer, type OverseerPaseo } from "../server/overseer";
+import { askersChat, keptChat } from "../server/telegram-people";
 import { Handoffs, HANDOFFS_FILE } from "../server/handoffs";
 import { asksForWork } from "../shared/overseer";
 import { channelInput } from "../shared/channel";
@@ -117,7 +118,26 @@ test("a handoff asked on Telegram keeps whose message it was, and what it says a
   assert.doesNotMatch(out.note!, /7001/, "never printed");
   const told: unknown[] = [], h = new Handoffs({ directory: await tempDir(t, "handoffs-"), now: () => NOW, tell: async (_text, key, chat) => { told.push([key, chat]); }, link: async () => null, name: async () => "Review queue" });
   await h.started({ workspaceId: "ws-9", title: "Review queue", origin: { channel: "telegram", chat: "7001" } }); await h.started({ workspaceId: "ws-10", title: "Old one", origin: { channel: "telegram" } });
-  assert.deepEqual(told, [["handoff:ws-9:started", "7001"], ["handoff:ws-10:started", null]]);
+  await h.started({ workspaceId: "ws-11", title: "Nobody known", origin: { channel: "telegram", chat: null } });
+  assert.deepEqual(told, [["handoff:ws-9:started", "7001"], ["handoff:ws-10:started", undefined], ["handoff:ws-11:started", null]]);
+});
+
+test("a handoff keeps that several people were there and nobody knows who asked, so it never becomes the one who is left", async t => {
+  const text = channelInput({ channel: "telegram", name: "Dana", items: [{ kind: "text", text: "go through the review queue and nudge the stale ones", at: NOW }] });
+  const [dana, sam] = [7001, 7002].map(id => ({ userId: id, chatId: id, name: id === 7001 ? "Dana" : "Sam", at: 1 }));
+  for (const [asker, kept, left] of [[null, { channel: "telegram", chat: null }, null], [undefined, { channel: "telegram" }, 7002]] as const) {
+    const f = await fixture(t, { asker: async () => asker });
+    f.typed(text);
+    await f.confirm((await f.start({ task: "Go through the review queue; nudge the stale ones.", pr: false })).planId!);
+    const { origin } = f.started[0] as { origin: { channel: "telegram"; chat?: string | null } };
+    assert.deepEqual(origin, kept);
+    const directory = await tempDir(t, "handoffs-"), make = () => new Handoffs({ directory, now: () => NOW, tell: async () => undefined, link: async () => null, name: async () => "Review queue" });
+    await make().started({ workspaceId: "ws-9", title: "Review queue", origin });
+    const after = await make().originOf("ws-9");
+    assert.equal(keptChat(after!.chat, [sam!]), left, "Dana left before the first decision; after a restart too");
+    assert.equal(askersChat(after!.chat, [sam!]), left, "and what the notice says");
+    assert.equal(keptChat(after!.chat, [dana!, sam!]), null);
+  }
 });
 
 test("Handoffs: the Assistant hears of the start, each new ask and the Done once, with the link; nothing is copied", async t => {

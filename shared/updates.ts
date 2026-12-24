@@ -22,7 +22,8 @@ export const MODE_HINT: Record<UpdateMode, string> = {
   off: "No checks on its own. You can still check and install from here.",
 };
 export const updatePhaseSchema = lazySchema(() => z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("current") }),
+  /** `problem`: this version didn't pass its first minutes and there was no safe way back, so it's still installed. */
+  z.object({ kind: z.literal("current"), problem: z.string().optional() }),
   z.object({ kind: z.literal("checking") }),
   z.object({ kind: z.literal("available"), version: z.string(), publishedAt: z.string().nullable() }),
   /** Ready and allowed, waiting for a quiet moment. `busy` is what it waits on ("2 agents are mid-turn"), or null while settling. */
@@ -44,6 +45,11 @@ export type HistoryEntry = z.infer<typeof historyEntrySchema>;
 export const updatesViewSchema = lazySchema(() => z.object({
   version: z.string(),
   installKind: z.enum(INSTALL_KINDS),
+  /**
+   * Set for a copy that belongs to Paseo's plugin list: it updates only to versions the list has reviewed. `parked`: it's
+   * on npm for now, after a bad version. `savedBeta`: Beta is the saved channel, which only Move to npm puts to use here.
+   */
+  catalog: z.object({ parked: z.boolean(), savedBeta: z.boolean() }).nullable().optional(),
   mode: z.enum(UPDATE_MODES),
   /** The mode was saved (Settings, setup, an agent); false while the default (Tell me) applies. */
   modeChosen: z.boolean().default(false),
@@ -61,7 +67,8 @@ export const updatesViewSchema = lazySchema(() => z.object({
   pendingNotes: z.array(noteSchema),
   history: z.array(historyEntrySchema),
   /** The Home line, if one should show (dismissed ones are already filtered out). */
-  notice: z.object({ id: z.string(), kind: z.enum(["available", "rolled-back"]), version: z.string(), from: z.string().nullable() }).nullable(),
+  notice: z.object({ id: z.string(), kind: z.enum(["available", "rolled-back"]), version: z.string(), from: z.string().nullable(),
+    /** `version` failed and is still installed: there was no way back. A flag, not a kind: an older app reads this view too. */ stayed: z.boolean().optional() }).nullable(),
   /** 2.0's one-time move to the new plugin id (shared/plugin-move.ts); absent or null when there's nothing to say. */
   move: moveViewSchema.nullable().optional(),
   /** What the app last saw of every host's Follow-up (invariant 493); absent or null with one host. */
@@ -69,7 +76,8 @@ export const updatesViewSchema = lazySchema(() => z.object({
 }));
 export type UpdatesView = z.infer<typeof updatesViewSchema>;
 
-export const setUpdatesInputSchema = lazySchema(() => z.strictObject({ mode: z.enum(UPDATE_MODES).optional(), channel: z.enum(["stable", "beta"]).optional(), enable_whats_new: z.boolean().optional() }));
+export const setUpdatesInputSchema = lazySchema(() => z.strictObject({ mode: z.enum(UPDATE_MODES).optional(), channel: z.enum(["stable", "beta"]).optional(), enable_whats_new: z.boolean().optional(),
+  /** "Reviewed versions only" for this copy (invariant 468). Its way out is Move to npm (`follow.install-update`). */ reviewed_only: z.literal(true).optional() }));
 export type UpdatesChange = z.infer<typeof setUpdatesInputSchema>;
 /** Settings → General's What's new switch: its label and the hint for each state. */
 export const WHATS_NEW_LABEL = "Show What's new after updates";
@@ -107,27 +115,19 @@ export type Tone = "success" | "warning" | "muted";
 export type StatusAction = "check" | "install" | "install-anyway" | "retry" | "copy-details" | "copy-command" | "copy-reinstall" | "view-npm" | "whats-new";
 
 /**
- * Which installs update themselves (invariants 468, 469). npm installs update in place. A registry install (Paseo's
- * plugin list) checks npm the same way; Paseo updates it only to the list's reviewed pin, so the installer reinstalls
- * it from npm under the same id, keeping its settings and data. A Git checkout, a local folder or an unknown source
- * can't: the controls stay, disabled, with why and the command below.
+ * Which installs update themselves (invariants 468, 469). npm installs update from npm. A copy from Paseo's plugin list
+ * updates to the version that list has reviewed. A Git checkout, a local folder or an unknown source can't: the controls
+ * stay, disabled, with why and the command below.
  */
 export const selfUpdates = (kind: InstallKind) => kind === "npm" || kind === "registry";
 /** The one command that turns any install into one that updates itself. */
 export const REINSTALL_COMMAND = "paseo plugin remove follow-up && paseo plugin install npm:paseo-follow-up";
 const INSTALLED_FROM: Record<InstallKind, string> = { npm: "npm", registry: "Paseo's plugin list", git: "a Git checkout", directory: "a local folder", unknown: "a source Follow-up can't tell" };
-/**
- * What the first update changes for a registry install, said wherever the developer installs one or turns automatic on
- * (setup's Updates row, Home's notice, the Hosts card, the status card). Null for every other install.
- */
-export const switchLine = (kind: InstallKind | undefined): string | null => kind === "registry"
-  ? "This copy came from Paseo's plugin list. The first update switches it to npm, so later versions don't wait for the list's review."
-  : null;
-/** The status card's own line: the same, and what stays. */
-export function sourceLine(view: Pick<UpdatesView, "installKind">): string | null {
-  const line = switchLine(view.installKind);
-  return line && `${line} Your settings and data stay.`;
-}
+/** Said beside an update on offer to a copy from Paseo's plugin list. */
+export const REVIEWED_LINE = "Reviewed by Paseo's plugin list.";
+/** What Move to npm (Settings → General) says before anything happens. */
+export const npmMoveConfirm = (view: Pick<UpdatesView, "catalog">) =>
+  `New versions will come straight from npm, before Paseo's team reviews them. ${view.catalog?.savedBeta ? "Your channel is Beta, so this installs the newest beta. " : "The Beta channel works too. "}Follow-up reloads for a few seconds; open agent chats lose its tools until you reopen them. Your settings and data stay.`;
 /** The hint on the disabled mode and channel controls. */
 export const updatesDisabledHint = (view: Pick<UpdatesView, "installKind">) =>
   `Works when Follow-up is installed from npm or from Paseo's plugin list. This copy came from ${INSTALLED_FROM[view.installKind]}; see Updates above.`;
@@ -136,6 +136,7 @@ export type StatusCopy = { icon: string; tone: Tone; title: string; detail: stri
 /** The status card: one glyph, one sentence, one line of why, and the actions that fit. */
 export function statusCopy(view: UpdatesView, now: number): StatusCopy {
   const p = view.phase;
+  const listed = !!view.catalog;
   if (!selfUpdates(view.installKind)) {
     return { icon: "Lock", tone: "muted", title: `Can't update itself: ${view.version}`,
       detail: `Installed from ${INSTALLED_FROM[view.installKind]}, which Follow-up can't update. To get updates and the beta channel, install it from npm: ${REINSTALL_COMMAND}. Your tracked work stays; display settings go back to their defaults.`,
@@ -143,11 +144,11 @@ export function statusCopy(view: UpdatesView, now: number): StatusCopy {
   }
   switch (p.kind) {
     case "checking":
-      return { icon: "RefreshCw", tone: "muted", title: "Checking for updates…", detail: `Asking npm for the newest ${view.channel === "beta" ? "beta" : "stable release"}.`, primary: null, secondary: [], spinning: true };
+      return { icon: "RefreshCw", tone: "muted", title: "Checking for updates…", detail: listed ? "Asking Paseo's plugin list for its newest reviewed version." : `Asking npm for the newest ${view.channel === "beta" ? "beta" : "stable release"}.`, primary: null, secondary: [], spinning: true };
     case "available":
-      if (view.mode === "auto") return { icon: "CircleArrowUp", tone: "muted", title: `Update available: ${p.version}`, detail: "Installs at the next quiet moment, when no agent is using Follow-up.", primary: null, secondary: ["install", "check"] };
+      if (view.mode === "auto") return { icon: "CircleArrowUp", tone: "muted", title: `Update available: ${p.version}`, detail: `${listed ? `${REVIEWED_LINE} ` : ""}Installs at the next quiet moment, when no agent is using Follow-up.`, primary: null, secondary: ["install", "check"] };
       return { icon: "CircleArrowUp", tone: "warning", title: `Update available: ${p.version}`,
-        detail: view.mode === "off" ? "Automatic updates are off." : `${p.publishedAt ? `Released ${dateText(new Date(p.publishedAt), undefined, { day: "numeric", month: "short" })}. ` : ""}Installing reloads Follow-up for a few seconds.`,
+        detail: view.mode === "off" ? `${listed ? `${REVIEWED_LINE} ` : ""}Automatic updates are off.` : listed ? `${REVIEWED_LINE} Installing reloads Follow-up for a few seconds.` : `${p.publishedAt ? `Released ${dateText(new Date(p.publishedAt), undefined, { day: "numeric", month: "short" })}. ` : ""}Installing reloads Follow-up for a few seconds.`,
         primary: "install", secondary: ["check"] };
     case "waiting": {
       const why = p.busy ? `${p.busy[0]!.toUpperCase()}${p.busy.slice(1)}.` : p.idleAt ? `Waiting for 5 idle minutes (${inAbout(p.idleAt - now)} left).` : "Waiting for 5 idle minutes.";
@@ -157,10 +158,13 @@ export function statusCopy(view: UpdatesView, now: number): StatusCopy {
     case "installing":
       return { icon: "Download", tone: "muted", title: `Installing ${p.version}…`, detail: "Follow-up reloads when it finishes, usually in under a minute. This page comes back by itself.", primary: null, secondary: [], spinning: true };
     case "settling":
+      if (p.from === p.version) return { icon: "CircleCheck", tone: "success", title: `Moved to npm: ${p.version}`, detail: `Follow-up watches it for ${within(p.until - now)}.`, primary: null, secondary: [] };
       return { icon: "CircleCheck", tone: "success", title: `Updated to ${p.version}`, detail: `${ago(now - p.at)[0]!.toUpperCase()}${ago(now - p.at).slice(1)}, from ${p.from}. If it fails within ${within(p.until - now)}, Follow-up goes back to ${p.from} by itself.`, primary: null, secondary: ["whats-new"] };
     case "updated":
       return { icon: "CircleCheck", tone: "success", title: `Up to date: ${p.version}`, detail: `Updated ${ago(now - p.at)} from ${p.from}.`, primary: null, secondary: ["check", "whats-new"] };
     case "rolled-back":
+      if (listed) return { icon: "Undo2", tone: "warning", title: `${p.version} had a problem, so Follow-up went back to ${view.version}`,
+        detail: `${sentence(p.reason)} ${view.catalog!.parked ? "This copy comes from npm until Paseo's plugin list has a newer version." : "Follow-up waits for a newer version on Paseo's plugin list."}`, primary: null, secondary: ["check", "copy-details"] };
       return { icon: "Undo2", tone: "warning", title: `Update to ${p.version} failed, rolled back`, detail: `${sentence(p.reason)} You're on ${p.from} again. Follow-up won't try ${p.version} again on its own; it waits for the next version.`, primary: null, secondary: ["copy-details", "retry"] };
     case "install-failed":
       return { icon: "TriangleAlert", tone: "warning", title: `Couldn't install ${p.version}`, detail: `${sentence(p.reason)} Nothing changed. Follow-up tries again at the next check.`, primary: null, secondary: ["retry", "copy-details"] };
@@ -168,18 +172,23 @@ export function statusCopy(view: UpdatesView, now: number): StatusCopy {
       return { icon: "ShieldAlert", tone: "warning", title: `Not installed: can't confirm where ${p.version} came from`, detail: `${sentence(p.reason)} Follow-up won't install it automatically. Install it by hand only if you trust it.`, primary: null, secondary: ["copy-command", "view-npm"] };
     case "current":
     default: {
+      if (p.kind === "current" && p.problem) return { icon: "TriangleAlert", tone: "warning", title: `${view.version} had a problem and is still installed`, detail: sentence(p.problem), primary: null, secondary: ["check", "copy-details"] };
+      if (listed && view.registryError) return { icon: "CloudOff", tone: "muted", title: "Can't tell whether there's a newer version", detail: `${sentence(view.registryError)} You're on ${view.version}.${view.checkedAt == null ? "" : ` Last good check ${ago(now - view.checkedAt)}.`}${view.nextCheckAt ? ` Follow-up tries again in about ${inAbout(view.nextCheckAt - now)}.` : ""}`, primary: null, secondary: ["check"] };
       if (view.registryError && view.checkedAt == null) return { icon: "CloudOff", tone: "muted", title: "Couldn't reach npm", detail: `${sentence(view.registryError)} Follow-up tries again later.`, primary: null, secondary: ["check"] };
       if (view.registryError) return { icon: "CloudOff", tone: "muted", title: "Couldn't reach npm", detail: `Last good check ${ago(now - view.checkedAt!)}.${view.nextCheckAt ? ` Follow-up tries again in about ${inAbout(view.nextCheckAt - now)}.` : ""}`, primary: null, secondary: ["check"] };
       if (view.mode === "off") return { icon: "CirclePause", tone: "muted", title: "Automatic updates are off", detail: `You're on ${view.version}. Follow-up doesn't check for updates on its own.`, primary: null, secondary: ["check"] };
       const next = view.nextCheckAt ? ` Next check in about ${inAbout(view.nextCheckAt - now)}.` : "";
       const ahead = view.channel === "stable" && (!view.channels.stable || compareVersions(view.channels.stable, view.version) < 0);
+      const reviewed = view.channels.stable;
+      if (listed) return { icon: "CircleCheck", tone: "success", title: `Up to date: ${view.version}`, detail: `${reviewed && compareVersions(reviewed, view.version) < 0 ? `Paseo's plugin list has ${reviewed}, which is older. You stay on ${view.version} until it has a newer one.` : "Paseo's plugin list has nothing newer."}${next}`, primary: null, secondary: ["check"] };
       return { icon: "CircleCheck", tone: "success", title: `Up to date: ${view.version}`, detail: `${ahead ? "Stable has nothing newer than this beta." : `${channelName(view.channel)} channel.`}${next}`, primary: null, secondary: ["check"] };
     }
   }
 }
 
 /** The Channel select's hint. Never assumes a stable release newer than a beta exists. */
-export function channelHint(view: Pick<UpdatesView, "channel" | "version" | "channels">): string {
+export function channelHint(view: Pick<UpdatesView, "channel" | "version" | "channels" | "catalog">): string {
+  if (view.catalog) return "Betas come from npm, before Paseo's review. To get them, move this copy to npm.";
   if (view.channel === "beta") return `New features first, updated often.${/-/.test(view.version) ? ` You're on Beta because ${view.version} is a beta.` : ""}`;
   const stable = view.channels.stable;
   if (!stable) return `No stable release yet. You stay on ${view.version} until one comes out.`;
@@ -202,9 +211,9 @@ export function generalSummary(view: Pick<UpdatesView, "version" | "installKind"
   }
 }
 
-/** Installing one version by hand. Paseo refuses `--version` for a registry install, so that one reinstalls from npm. */
+/** Installing one version by hand. Paseo takes no `--version` for a plugin-list install: it installs the reviewed one. */
 export const copyCommand = (version: string, kind: InstallKind = "npm") => kind === "registry"
-  ? `paseo plugin remove follow-up && paseo plugin install npm:paseo-follow-up@${version}`
+  ? "paseo plugin update follow-up"
   : `paseo plugin update follow-up --version ${version}`;
 export type { ReleaseNote } from "./changelog";
 

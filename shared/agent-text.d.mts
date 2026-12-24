@@ -3,6 +3,7 @@ export type Workflow = { mode?: string; reviewFix?: string | null; noReview?: bo
 export const TOOL_NAMES: string[];
 export function named(text: string, isNative: boolean): string;
 export const detachedNotice: string;
+export function toolsMissingLine(tools: readonly string[], provider: string | null | undefined): string;
 export const quietInstruction: string;
 export const REPORT_LINE: string;
 export const stopReason: string;
@@ -90,9 +91,13 @@ export function loadLine(agents: number, total: number, who?: { count: number; t
 export function hotFileLine(path: string, where: string): string;
 export function rollupLine(green: readonly string[], failing: number, who: string, running: number): string;
 export function doneRollupLine(n: number): string;
+export function mergedRollupLine(keys: readonly string[]): string;
 export function routedVerdictLine(who: string, failing: boolean): string;
 export function routedWaitLine(refs: readonly string[]): string;
 export const taskCardLine: (id: string, action: boolean) => string;
 export const dispositionLine: (time: string, turn: string) => string;
 export const NOTHING_NAMED_NOTE: string;
+export const deployNotWorkingNote: (faults: readonly { repo: string; reason: string }[]) => string;
+export const deployNoCheckNote: (repos: readonly string[]) => string;
+export const WAKES_DRY_RUN_NOTE: string;
 export const secondAskLine: (title: string) => string;

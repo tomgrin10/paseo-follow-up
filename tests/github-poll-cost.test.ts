@@ -195,13 +195,13 @@ test("the deploy probe reads the fleet once a minute in process, each serving re
     if (command === "gcloud" && args[0] === "auth") return "token";
     throw new Error(`unexpected ${command} ${args.join(" ")}`);
   }, (async (url: string) => { reads.push(String(url)); return { ok: true, status: 200, text: async () => JSON.stringify(
-    url.includes("/services?") ? { items: ["backend", "etl", "interpretation", "public-api", "web"].map(role => ({ metadata: { name: `acme-service-app-${role}-x`, labels: { "cloud.googleapis.com/location": "us-central1" } }, status: { conditions: [{ type: "Ready", status: "True" }], traffic: [{ revisionName: `${role}-r1`, percent: 100 }] } })) }
-    : url.includes("/revisions/") ? { spec: { containers: [{ name: "app", image: `us-central1-docker.pkg.dev/acme-prod/acme-docker/prod-app-backend@sha256:${"1".repeat(64)}` }] }, status: { conditions: [{ type: "Ready", status: "True" }] } }
+    url.includes("/services?") ? { items: ["api", "site", "jobs"].map(role => ({ metadata: { name: `acme-shop-${role}-x`, labels: { "cloud.googleapis.com/location": "us-central1" } }, status: { conditions: [{ type: "Ready", status: "True" }], traffic: [{ revisionName: `${role}-r1`, percent: 100 }] } })) }
+    : url.includes("/revisions/") ? { spec: { containers: [{ name: "app", image: `us-central1-docker.pkg.dev/acme-prod/shop-images/shop-api@sha256:${"1".repeat(64)}` }] }, status: { conditions: [{ type: "Ready", status: "True" }] } }
     : url.includes("/manifests/") ? { config: { digest: `sha256:${"3".repeat(64)}` } } : { config: { Labels: { "org.opencontainers.image.revision": sha } } }) }; }) as unknown as typeof fetch, () => now, { rest: async (_repo: string, path: string) => { compares.push(path); return { status: "ahead" }; } } as any, acmeDeploy);
-  const target = pr({ repo: "acme/acme-poc", key: "acme/acme-poc#1", snapshot: { ...pr().snapshot!, state: "MERGED", mergeCommit: "a".repeat(40) } });
+  const target = pr({ repo: "acme/parcel-tracker", key: "acme/parcel-tracker#1", snapshot: { ...pr().snapshot!, state: "MERGED", mergeCommit: "a".repeat(40) } });
   for (let minute = 0; minute < 10; minute++) { for (let t = 0; t < 4; t++) { await deployments.observe([target]); now += TICK_MS; } }
   assert.equal(reads.filter(u => u.includes("/services?")).length, 10, "one fleet read a minute");
-  assert.equal(reads.filter(u => u.includes("/revisions/")).length, 5, "each serving revision read once, not every minute");
+  assert.equal(reads.filter(u => u.includes("/revisions/")).length, 3, "each serving revision read once, not every minute");
   // 2026-11-13 live: the fleet read spawned gcloud (~1 s CPU, ~97 MB) ~0.8 times a minute; now only the token does.
   assert.deepEqual(calls, ["gcloud auth print-access-token"], "one token in 10 minutes; no gcloud run, no gh");
   assert.equal(compares.length, 1, "one compare per (merge, serving commit), cached");
@@ -373,12 +373,12 @@ test("an hour of ticks with failing REST reads: REST and failed requests stay bo
   const f = fakeGithub(rows, undefined, { restFails: true });
   let compares = 0, compareFails = 0;
   const deployments = new Deployments(async () => "token", (async (url: string) => ({ ok: true, status: 200, text: async () => JSON.stringify(
-    url.includes("/services?") ? { items: acmeDeploy("acme/acme-poc")!.roles.map((role: string) => ({ metadata: { name: `${acmeDeploy("acme/acme-poc")!.servicePrefix}${role}-x`, labels: { "cloud.googleapis.com/location": "us-central1" } }, status: { conditions: [{ type: "Ready", status: "True" }], traffic: [{ revisionName: "rev", percent: 100 }] } })) }
-    : url.includes("/revisions/") ? { spec: { containers: [{ name: "app", image: `${acmeDeploy("acme/acme-poc")!.registry}/${acmeDeploy("acme/acme-poc")!.imagePath}/${acmeDeploy("acme/acme-poc")!.images[0]}@sha256:${"1".repeat(64)}` }] }, status: { conditions: [{ type: "Ready", status: "True" }] } }
+    url.includes("/services?") ? { items: acmeDeploy("acme/parcel-tracker")!.roles.map((role: string) => ({ metadata: { name: `${acmeDeploy("acme/parcel-tracker")!.servicePrefix}${role}-x`, labels: { "cloud.googleapis.com/location": "us-central1" } }, status: { conditions: [{ type: "Ready", status: "True" }], traffic: [{ revisionName: "rev", percent: 100 }] } })) }
+    : url.includes("/revisions/") ? { spec: { containers: [{ name: "app", image: `${acmeDeploy("acme/parcel-tracker")!.registry}/${acmeDeploy("acme/parcel-tracker")!.imagePath}/${acmeDeploy("acme/parcel-tracker")!.images[0]}@sha256:${"1".repeat(64)}` }] }, status: { conditions: [{ type: "Ready", status: "True" }] } }
     : url.includes("/manifests/") ? { config: { digest: `sha256:${"3".repeat(64)}` } } : { config: { Labels: { "org.opencontainers.image.revision": "b".repeat(40) } } }) })) as unknown as typeof fetch,
     () => now, { rest: async () => { compares++; compareFails++; throw new Error("GitHub response exceeds the read limit"); } } as any, acmeDeploy);
   const github = new Github(undefined, undefined, deployments, f.api, () => now);
-  const done = pr({ repo: "acme/acme-poc", key: "acme/acme-poc#9", number: 9, snapshot: { ...pr().snapshot!, state: "MERGED", mergeCommit: "a".repeat(40), complete: true } });
+  const done = pr({ repo: "acme/parcel-tracker", key: "acme/parcel-tracker#9", number: 9, snapshot: { ...pr().snapshot!, state: "MERGED", mergeCommit: "a".repeat(40), complete: true } });
   const ticks = 3_600_000 / TICK_MS;
   for (let i = 0; i < ticks; i++) { await github.observe([...prs, done], { background: true }); now += TICK_MS; }
   // Rules: one branch in each of two repositories, each resting 1, 2, 4, 8, 16, 30 minutes: ~7 each. Compare: ~7.

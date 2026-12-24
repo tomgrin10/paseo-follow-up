@@ -42,6 +42,8 @@ const INPUT: Record<string, unknown> = {
   "follow.sweep-queue": { wait: false },
   // A role's agent (the screen's write): the load threshold alone, a write with no catalog, would reply at once.
   "follow.set-agent-setting": { role: "about", entry: null },
+  // The version is optional (Move to npm has none): without one it is refused before Paseo is asked, which would hide the wait.
+  "follow.install-update": { version: "99.0.0", anyway: true },
   // The endpoint is the developer's own and checked before a key is kept. A closed local port answers at once: no test calls the internet.
   "follow.endpoint-key": { url: "http://127.0.0.1:9", key: "made-up", header: "Authorization" },
 };

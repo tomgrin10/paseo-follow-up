@@ -99,29 +99,29 @@ test("groups: more than 10 open rows show 8 plus Show N more; 10 or fewer never 
 
 test("groups: the filter matches key, title and why, and shows done matches unfolded", () => {
   const items = [
-    item({ key: "ACME-1312", kind: "linear", title: "Okta SCIM sync drops nested groups", statusTone: "done" }),
-    item({ key: "ACME-1290", kind: "linear", title: "Retry budget", why: "split out of the SCIM work" }),
+    item({ key: "ACME-2468", kind: "linear", title: "Fern moss sync drops empty pots", statusTone: "done" }),
+    item({ key: "ACME-2900", kind: "linear", title: "Retry budget", why: "split out of the Moss work" }),
     item({ key: "slack:C1/1730000000.000100", kind: "slack", title: "#cs-escalations" }),
   ];
-  assert.deepEqual(linkedGroups(items, { query: "scim" }).flatMap(g => g.rows.map(i => i.key)), ["ACME-1290", "ACME-1312"]);
-  assert.deepEqual(linkedGroups(items, { query: "acme-1312" })[0].done, []);
+  assert.deepEqual(linkedGroups(items, { query: "moss" }).flatMap(g => g.rows.map(i => i.key)), ["ACME-2900", "ACME-2468"]);
+  assert.deepEqual(linkedGroups(items, { query: "acme-2468" })[0].done, []);
   assert.deepEqual(linkedGroups(items, { query: "nothing like it" }), []);
 });
 
 test("paste to add: a new key or URL is an Add row, a known one filters, a PR is refused, words are a filter", () => {
-  const items = [item({ key: "ACME-1312", kind: "linear" })];
-  assert.deepEqual(pasteToAdd("acme-1388", items), { action: "add", ref: "acme-1388", key: "ACME-1388", kind: "linear", label: "ACME-1388", hint: "Linear issue · checked with Linear" });
-  assert.equal(pasteToAdd("ACME-1312", items), null, "already linked: the filter shows it");
-  assert.equal(pasteToAdd("okta sync", items), null);
+  const items = [item({ key: "ACME-2468", kind: "linear" })];
+  assert.deepEqual(pasteToAdd("acme-8800", items), { action: "add", ref: "acme-8800", key: "ACME-8800", kind: "linear", label: "ACME-8800", hint: "Linear issue · checked with Linear" });
+  assert.equal(pasteToAdd("ACME-2468", items), null, "already linked: the filter shows it");
+  assert.equal(pasteToAdd("fern sync", items), null);
   assert.equal(pasteToAdd("", items), null);
-  const pr = pasteToAdd("https://github.com/acme/app/pull/1402", items)!;
+  const pr = pasteToAdd("https://github.com/acme/app/pull/7002", items)!;
   assert.equal(pr.action, "refuse");
   const slack = pasteToAdd("https://acme.slack.com/archives/C0123ABCD/p1730000000000100", items)!;
   assert.equal(slack.action === "add" && slack.kind, "slack");
   // Generic URLs count only when linked explicitly, and pasting one is explicit.
-  const generic = pasteToAdd("https://example.com/runbooks/scim", items)!;
+  const generic = pasteToAdd("https://example.com/runbooks/moss", items)!;
   assert.equal(generic.action === "add" && generic.kind, "link");
-  assert.equal(generic.action === "add" && generic.label, "example.com › scim");
+  assert.equal(generic.action === "add" && generic.label, "example.com › moss");
 });
 
 test("paste to add: at the cap there's no Add row, only the reason, and the spec doesn't count toward it", () => {
@@ -136,8 +136,8 @@ test("paste to add: at the cap there's no Add row, only the reason, and the spec
 
 test("rows: who linked it and why, Linear state glyphs, brand marks, no personal names", () => {
   const main = "agent-main";
-  const lin = linkedRow(item({ key: "ACME-1312", kind: "linear", title: "Okta SCIM sync drops nested groups", status: "In Progress", statusTone: "active", by: main, why: "started from this" }), main);
-  assert.deepEqual([lin.lead, lin.title, lin.meta, lin.glyph], ["ACME-1312", "Okta SCIM sync drops nested groups", "In Progress · main agent: started from this", { type: "state", tone: "active" }]);
+  const lin = linkedRow(item({ key: "ACME-2468", kind: "linear", title: "Fern moss sync drops empty pots", status: "In Progress", statusTone: "active", by: main, why: "started from this" }), main);
+  assert.deepEqual([lin.lead, lin.title, lin.meta, lin.glyph], ["ACME-2468", "Fern moss sync drops empty pots", "In Progress · main agent: started from this", { type: "state", tone: "active" }]);
   assert.equal(linkedRow(item({ key: "ACME-1", kind: "linear", origin: "manual", by: "developer" }), main).meta, "Added by you");
   assert.equal(linkedRow(item({ key: "ACME-2", kind: "linear", by: "agent-other" }), main).meta, "Linked by another agent");
   const slack = linkedRow(item({ key: "slack:C1/1730592000.000100", kind: "slack", title: "#eng-identity", origin: "extracted" }), main);
@@ -153,26 +153,26 @@ test("rows: who linked it and why, Linear state glyphs, brand marks, no personal
 });
 
 test("Home search: a linked key or title finds the workspace and says why on the second line", () => {
-  const model = { groups: [{ id: "working", items: [{ key: "ws:w1", workspaceId: "w1", title: "Vendor sync", agent: null, at: null, activityAt: null, project: null, line: null }] }], byKey: new Map() } as unknown as HomeModel;
-  const linked = { w1: [{ key: "ACME-1312", kind: "linear" as const, title: "Vendor sync drops SCIM groups" }, { key: "slack:C1/1.2", kind: "slack" as const, title: null }] };
+  const model = { groups: [{ id: "working", items: [{ key: "ws:w1", workspaceId: "w1", title: "Parcel sync", agent: null, at: null, activityAt: null, project: null, line: null }] }], byKey: new Map() } as unknown as HomeModel;
+  const linked = { w1: [{ key: "ACME-2468", kind: "linear" as const, title: "Parcel sync drops moss pots" }, { key: "slack:C1/1.2", kind: "slack" as const, title: null }] };
   const index = indexDocs(homeSearchDocs({ model, paseo: [], tracked: [], linked }));
-  const [hit] = search(index, "ACME-1312");
+  const [hit] = search(index, "ACME-2468");
   assert.equal(hit?.key, "ws:w1");
   assert.equal(hit.via?.field, "linked");
-  assert.equal(hit.via?.text, "ACME-1312 Vendor sync drops SCIM groups");
+  assert.equal(hit.via?.text, "ACME-2468 Parcel sync drops moss pots");
   assert.equal(search(index, "slack").length, 0, "a Slack id with no title is never searchable or shown");
-  assert.equal(search(indexDocs(homeSearchDocs({ model, paseo: [], tracked: [] })), "ACME-1312").length, 0, "without the index nothing matches");
+  assert.equal(search(indexDocs(homeSearchDocs({ model, paseo: [], tracked: [] })), "ACME-2468").length, 0, "without the index nothing matches");
   assert.equal(linkedSearchText({ key: "https://example.com/a/b", kind: "link", title: null }), "example.com › b");
 });
 
 test("Home search: a key matches exactly; numbers never match by a one-digit typo", () => {
   const row = (id: string, title: string) => ({ key: `ws:${id}`, workspaceId: id, title, agent: null, at: null, activityAt: null, project: null, line: null });
-  const model = { groups: [{ id: "working", items: [row("w1", "Vendor sync"), row("w2", "CSV export for vendor risk scores")] }], byKey: new Map() } as unknown as HomeModel;
-  const linked = { w1: [{ key: "ACME-1312", kind: "linear" as const, title: "Okta SCIM sync drops nested groups" }], w2: [{ key: "ACME-1352", kind: "linear" as const, title: "CSV columns" }] };
+  const model = { groups: [{ id: "working", items: [row("w1", "Parcel sync"), row("w2", "CSV export for parcel label sizes")] }], byKey: new Map() } as unknown as HomeModel;
+  const linked = { w1: [{ key: "ACME-2468", kind: "linear" as const, title: "Fern moss sync drops empty pots" }], w2: [{ key: "ACME-2498", kind: "linear" as const, title: "CSV columns" }] };
   const index = indexDocs(homeSearchDocs({ model, paseo: [], tracked: [], linked }));
-  assert.deepEqual(search(index, "ACME-1312").map(h => h.key), ["ws:w1"], "ACME-1352 is a different issue");
-  assert.deepEqual(search(index, "acme-13").map(h => h.key).sort(), ["ws:w1", "ws:w2"], "a prefix still finds both while typing");
-  assert.deepEqual(search(index, "vendr").map(h => h.key).sort(), ["ws:w1", "ws:w2"], "words keep their typo tolerance");
+  assert.deepEqual(search(index, "ACME-2468").map(h => h.key), ["ws:w1"], "ACME-2498 is a different issue");
+  assert.deepEqual(search(index, "acme-24").map(h => h.key).sort(), ["ws:w1", "ws:w2"], "a prefix still finds both while typing");
+  assert.deepEqual(search(index, "parcl").map(h => h.key).sort(), ["ws:w1", "ws:w2"], "words keep their typo tolerance");
 });
 
 test("Home search index: stored items only, per workspace, from one read", () => {

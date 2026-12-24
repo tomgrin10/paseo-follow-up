@@ -200,6 +200,15 @@ Tests: `tests/main-claim.test.ts`, `tests/main-handover.test.ts`.
      as detail) with Ask for re-review (the PR sheet's reviewers; `add_reviewers`), Hand back to agent (`follow.control`
      `retryTask`, the `retry_batch` tool with `task`) and the PR link. A changed condition (a new review, a new head)
      has a new fingerprint and goes out as usual; a merged PR ends it.
+   - **A person wait ends with its PR** (`a-person-wait-ends-with-its-pr`, `shared/person-wait.ts`). An answer can name the PR it
+     waits for (`waitingOn`, or the `result` of a `humanOnly` answer without one): a link, `owner/repo#N`, or `#N` of a PR
+     tracked here. Once one of them merges or closes, the item goes out again, once, and says why ("You left this to a
+     person ("Noor approving #44"); #44 merged since, so check it again"). It holds for a human-only outcome and for a
+     person part, with any outcome. Only a PR that finished after the message went out counts, so an agent that answers
+     the same again is left alone. A named PR that isn't tracked here is read with the pass while an answer waits for it.
+     A failed check held human-only with no open PR named goes out once more 4 hours after the answer
+     (`PARKED_LOOK_MS`), unless it came back before; after that it is the developer's. The end is latched on the answer
+     (`Batch.holdEnded`), which `personHeld` and `personPart` read, and allows one send past the cap.
    - **A person part is a person item** (`a-person-part-is-a-person-item`). When only part of a batch waits on a person
      (one review thread needs the reviewer's call), the agent names it in `acknowledge_batch` `waitingOn` with any
      outcome and goes on with the rest (`Batch.waitingOn`). The agent's latest answer for that task decides
@@ -597,7 +606,9 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
     **Dry run** (`task_wakes.dry_run`, on by default): every wake is planned and logged but nothing is sent. Every wake
     (whom, its tasks, the exact words) and the first reason each due wake waits (`archived`, `held`, `capped`,
     `unknown`, `top`, or what it waits for: `pr`, `date`) is appended to `task-wakes.jsonl` either way; the book is `task-wakes.json`, and turning dry
-    run off starts a fresh book. Live, each wake is one `wake` queue message: it waits for a running turn to end,
+    run off starts a fresh book. Dry run holds back only these wakes, which are about tasks that stopped: a task whose PRs reached
+    their stage, a trigger and a batch go out as usual, and `workspace_status` (`wakesNote`) and `agent_settings`
+    (`taskWakes.about`) say so. Live, each wake is one `wake` queue message: it waits for a running turn to end,
     cancels for an archived agent or when every task it names moved again or closed; a closed agent is reopened by the
     send (owed work, as for a scheduled task). The thresholds and dry run are `set_agent_setting` `task_wakes` (agent
     parity; `agent_settings` shows them as `taskWakes` with the log's path), and `workspace_status` carries `wakes`:
@@ -757,6 +768,11 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
     closes count, dry-run ones never do; only finishes after the count first ran, `rollup-done-since.json`), each
     once, while One list of tasks nothing moves is on (invariant 876.2). The count never continues a turn by itself:
     it rides on a turn end that continues anyway, else on the next prompt's hook text (invariant 876.3).
+    The workspace's own PRs that merged ride the same way ("Merged since you last heard: example/app#41.", `mergesOf`,
+    `rollup.merged`, receipt `merged`; the last 72 hours, only after `rollup-merged-since.json`), each once, whoever
+    merged them and with no switch (invariant 876.4). A merge something waits for still starts a turn as before: a
+    stacked PR to restack, a task whose PRs landed, a `wait_for_checks`. Guarded by
+    `tests/merges-told-once.test.ts`.
     Providers without the hook don't hear the roll-up yet.
   - **The task is the report** (invariant 1217, `the-task-is-the-report`; `shared/task-updates.ts` the rule, `server/task-updates.ts`
     the worker's side; feature `task-updates`, gate `task-updates:say`, on by default, and in a dry run by default). An
@@ -882,7 +898,7 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
   answered" in Tasks (due-by-fact) and doesn't count as the developer's (`waitsOnDeveloper`, `shared/model.ts`).
   A changed ask drops the cover and looks again. `update_obligation` says "Already asked as Q1" (or answered) in its
   reply's `note`, and `ask_question` and `needs_you` run the sync at once, so a card the task made closes when the
-  richer question arrives. 2026-11-22, Tom: "a lot of the time, 2 questions are created for the same thing"; live data
+  richer question arrives. 2026-11-22, the maintainer: "a lot of the time, 2 questions are created for the same thing"; live data
   had 33 of 96 task-made questions repeating an `ask_question` question, 19 while it was open and 13 after it was
   answered. Guarded by `tests/one-decision-one-card.test.ts` and `INVARIANTS`.
 - **One ask, one item** (`one-ask-one-item`). A blocked task's card is shaped by what its ask wants (`taskNeed`,

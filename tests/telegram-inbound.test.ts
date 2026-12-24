@@ -759,7 +759,7 @@ test("pictures (1077, #1076): a decision with pictures goes as the album, then t
     edit: (chatId, messageId, body) => inbound.edit(chatId, messageId, body),
     answer: async (ws, q, letter) => { answers.push(`${ws}/${q}/${letter}`); },
     name: async () => "acme icons",
-    pictures: async () => [pic(21, "<b>Round</b>"), pic(22, "<b>Square</b>")],
+    pictures: async () => ({ pictures: [pic(21, "<b>Round</b>"), pic(22, "<b>Square</b>")], left: [] }),
   });
   const texts = fake.sent.length;
   const q = { id: "Q3", title: "Which app icon?", question: "Two shapes for the acme app icon.", options: [{ letter: "A", label: "Round" }, { letter: "B", label: "Square" }] };

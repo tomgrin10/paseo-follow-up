@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { View } from "react-native";
 import { Icon, SettingsCard, SettingsSection, copyText } from "@getpaseo/plugin/client/ui";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRoutedRpc } from "./fleet";
+import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useLineRpc } from "./fleet";
+import { useLineHosts, type LineHost } from "./assistant-host";
 import { ScrollView } from "./keyboard";
 import { Text } from "./text";
 import { Field } from "./field";
@@ -21,7 +22,9 @@ import { SLACK_ICON_URL, slackAppMade } from "../shared/slack-steps";
 import { FollowUpTile } from "./setup-dialog";
 import { inTurn } from "./in-turn";
 
-const KEY = ["follow-up", "slack-status"] as const;
+const SLACK = "slack-status";
+/** A line's status in the cache: with several hosts, each its own. */
+export const lineKey = (line: string, host: LineHost | null) => ["follow-up", line, ...(host ? [host.hostId] : [])];
 /** While something is about to change by itself (connecting, waiting for the code), and while the line retries. */
 const SOON_MS = 1_500, POLL_MS = 5_000;
 /** The app's name saves by itself this long after the last key; the manifest and the link then come back with it. */
@@ -56,9 +59,15 @@ export function slackStatusLine(s: SlackStatus | null | undefined, tr: Tr): stri
  * none ships in the client.
  */
 export function SlackSettings({ theme, compact }: { theme: Theme; compact: boolean }) {
+  const hosts = useLineHosts();
+  return <>{(hosts ?? [null]).map((host, i) => <SlackCard key={i ? host!.hostId : "line"} theme={theme} compact={compact} host={host} lead={i ? hosts![0]! : null} />)}</>;
+}
+
+/** The line on one host. `host`: null with one host; `lead`: the Assistant's host, on the card of a line another host still has (drawn only while its switch is on). */
+function SlackCard({ theme, compact, host, lead }: { theme: Theme; compact: boolean; host: LineHost | null; lead: LineHost | null }) {
   const tr = useText(); const c = theme.colors; const t = text(c, compact);
-  const on = useFeature("slack").on;
-  const read = useRoutedRpc(slackStatusRpc); const act = useRoutedRpc(slackActRpc);
+  const on = useFeature("slack", host).on, KEY = lineKey(SLACK, host);
+  const read = useLineRpc(slackStatusRpc, host); const act = useLineRpc(slackActRpc, host);
   const cache = useQueryClient();
   const status = useQuery({
     queryKey: KEY, enabled: on, staleTime: 0, retry: false, refetchOnWindowFocus: true,
@@ -78,10 +87,10 @@ export function SlackSettings({ theme, compact }: { theme: Theme; compact: boole
   });
   const refused = !!s?.connected && (s.transport.state === "unauthorized" || !!s.tokens.why);
   const started = !!s && slackAppMade(s.tokens);
-  const details = useFold("slack-details", false);
+  const details = useFold(lead ? `slack-details:${host!.hostId}` : "slack-details", false);
   const asked = useFold(APP_ASKED, false).open;
   const pad = { paddingHorizontal: compact ? 16 : 14, paddingVertical: 12, gap: 8 } as const;
-  const kit: Kit = { theme, compact, t, tr };
+  const kit: Kit = { theme, compact, t, tr, host };
   const tokens = s && <TokenBoxes kit={kit} s={s} broken={refused} />;
   const lost = s && !refused ? undelivered(s) : null;
   const home = s?.homeScreen;
@@ -91,11 +100,14 @@ export function SlackSettings({ theme, compact }: { theme: Theme; compact: boole
   </View>;
   const tone = refused ? c.statusDanger : s?.transport.state === "connected" && !lost ? c.statusSuccess : s?.transport.failures || lost ? c.statusWarning : c.foregroundMuted;
 
-  return <SettingsSection title={tr("slack.section")}>
-    <FeatureSwitch id="slack" />
-    <FeatureBody id="slack">
+  if (lead && !on) return null;
+  if (host && !host.rpc) return <SettingsSection title={tr("slack.section")}><LineOn kit={kit} host={host} app={tr("slack.section")} /></SettingsSection>;
+  return <SettingsSection title={lead ? tr("telegram.host.title", { app: tr("slack.section"), host: host!.label }) : tr("slack.section")}>
+    {host && !lead && <LineOn kit={kit} host={host} app={tr("slack.section")} />}
+    <FeatureSwitch id="slack" host={host} />
+    <FeatureBody id="slack" host={host}>
       {status.error && <SettingsCard><View style={pad}><Text style={[t.label, { color: readable(c.statusDanger, c) }]}>{tr("slack.readFailed", { why: errorText(status.error) })}</Text></View></SettingsCard>}
-      {s && !s.connected && <SettingsCard testID="slack-steps">
+      {s && !s.connected && !lead && <SettingsCard testID="slack-steps">
         <Step kit={kit} n={1} title={tr(started ? "slack.setup.created" : "slack.setup.title")} hint={started ? null : tr("slack.setup.createHint")} state={started ? "done" : "now"}>
           {!started && s.setup && <CreateApp kit={kit} setup={s.setup} act={act} />}
           {(started || asked) && <AppIcon kit={kit} pages={s.tokens.pages} />}
@@ -104,6 +116,7 @@ export function SlackSettings({ theme, compact }: { theme: Theme; compact: boole
         <Step kit={kit} n={3} title={tr("slack.setup.you")} hint={tr("slack.setup.youLater")} state="later" />
       </SettingsCard>}
       {s?.connected && <SettingsCard testID="slack-connected">
+        {lead && <Elsewhere kit={kit} lead={lead} host={host!} line={SLACK} app={tr("slack.section")} busy={change.isPending} disconnect={() => change.mutate({ action: "disconnect" })} />}
         <View style={[pad, { flexDirection: compact ? "column" : "row", alignItems: compact ? "stretch" : "center" }]}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: compact ? undefined : 1, minWidth: 0 }}>
             {!refused && !s.transport.failures && s.transport.state !== "connected" ? <Spinner color={c.foregroundMuted} size={14} label={slackStatusLine(s, tr)} />
@@ -155,7 +168,22 @@ export function SlackSettings({ theme, compact }: { theme: Theme; compact: boole
   </SettingsSection>;
 }
 
-export type Kit = { theme: Theme; compact: boolean; t: ReturnType<typeof text>; tr: Tr };
+export type Kit = { theme: Theme; compact: boolean; t: ReturnType<typeof text>; tr: Tr; /** The host the card is about; null with one host. */ host: LineHost | null };
+
+/** Under the heading, which host the section sets up. While that host can't be reached it is all there is: no box to paste into. The heading keeps its plain name, which Settings search looks for. */
+export function LineOn({ kit: { t, tr }, host, app }: { kit: Kit; host: LineHost; app: string }) {
+  return <Text style={[t.meta, { paddingHorizontal: 4 }]} testID="line-on">{tr(host.rpc ? "telegram.host.on" : "telegram.host.offline", { app, host: host.label })}</Text>;
+}
+
+/** On a line another host still has: the Assistant is on `lead` now, and once a line is connected there, Disconnect for this one. */
+export function Elsewhere({ kit: { theme, compact, t, tr }, lead, host, line, app, busy, disconnect }: { kit: Kit; lead: LineHost; host: LineHost; line: string; app: string; busy: boolean; disconnect: () => void }) {
+  // What the card above read; it draws first.
+  const there = !!(useQuery({ queryKey: lineKey(line, lead), queryFn: skipToken }).data as { connected?: boolean } | undefined)?.connected;
+  return <View style={{ gap: 8, paddingHorizontal: compact ? 16 : 14, paddingVertical: 12 }} testID="line-elsewhere">
+    <Text style={t.meta}>{tr(there ? "telegram.host.moved" : "telegram.host.move", { app, host: lead.label })}</Text>
+    {there && <View style={{ flexDirection: "row" }}><Button theme={theme} compact={compact} title={tr("telegram.host.disconnect", { host: host.label })} loading={busy} onPress={disconnect} testID="line-disconnect-there" /></View>}
+  </View>;
+}
 const mono = (color: string) => ({ fontFamily: "monospace", fontSize: 12, lineHeight: 16, color }) as const;
 export const copy = (tr: Tr, value: string, done?: () => void) => { void copyText(value).then(() => { notice(tr("slack.setup.copied")); done?.(); }, () => notice(tr("slack.setup.copyFailed"))); };
 export const fieldStyle = ({ theme: { colors: c }, compact }: Kit) => ({ flex: 1, minWidth: 0, minHeight: compact ? 44 : 32, paddingHorizontal: 10, borderRadius: 6, borderWidth: 1, borderColor: c.border, color: c.foreground, fontSize: compact ? 15 : 13, backgroundColor: c.surface0 }) as const;
@@ -209,7 +237,7 @@ function AppIcon({ kit, pages }: { kit: Kit; pages: SlackStatus["tokens"]["pages
 /** Step 1: the name (saved as it's typed), the button that opens Slack with all of it filled in, the manifest folded. */
 function CreateApp({ kit, setup, act }: { kit: Kit; setup: NonNullable<SlackStatus["setup"]>; act: (input: { action: "name"; name: string }) => Promise<SlackStatus> }) {
   const { theme, compact, t, tr } = kit; const c = theme.colors;
-  const cache = useQueryClient();
+  const cache = useQueryClient(), KEY = lineKey(SLACK, kit.host);
   const manifest = useFold("slack-manifest", false);
   // What was typed, or null for the kept (or suggested) name. Create and Copy wait until the answer holds that name.
   const [typed, setTyped] = useState<string | null>(null);
@@ -253,7 +281,7 @@ function CreateApp({ kit, setup, act }: { kit: Kit; setup: NonNullable<SlackStat
  */
 function TokenBoxes({ kit, s, broken }: { kit: Kit; s: SlackStatus; broken: boolean }) {
   const { theme, compact, t, tr } = kit; const c = theme.colors;
-  const send = useRoutedRpc(slackTokenRpc);
+  const send = useLineRpc(slackTokenRpc, kit.host), KEY = lineKey(SLACK, kit.host);
   const cache = useQueryClient();
   const [values, setValues] = useState<Record<Box, string>>({ app: "", bot: "" });
   const [checking, setChecking] = useState<Box | null>(null);

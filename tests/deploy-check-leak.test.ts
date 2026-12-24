@@ -22,14 +22,14 @@ const fleetFetch = (async (input: unknown) => {
     : url.includes("/manifests/") ? { config: { digest: `sha256:${"3".repeat(64)}` } } : { config: { Labels: { "org.opencontainers.image.revision": serving } } };
   return { ok: true, status: 200, text: async () => JSON.stringify(body) };
 }) as unknown as typeof fetch;
-const target = pr({ repo: "acme/acme-poc", key: "acme/acme-poc#7", snapshot: snapshot({ state: "MERGED", mergeCommit: merged }) });
+const target = pr({ repo: "acme/parcel-tracker", key: "acme/parcel-tracker#7", snapshot: snapshot({ state: "MERGED", mergeCommit: merged }) });
 
 test("the-deploy-check-reads-no-diff: ancestry compares production to the merge, one commit a page", async () => {
   for (const [status, state] of [["behind", "deployed"], ["identical", "deployed"], ["ahead", "pending"], ["diverged", "pending"]] as const) {
     const paths: string[] = [];
     const d = new Deployments(async () => "token", fleetFetch, () => clock, { rest: async (_r: string, path: string) => { paths.push(path); return { status }; } } as any, () => ACME_DEPLOY);
     assert.equal((await d.observe([target])).get(target.key)!.state, state, status);
-    assert.deepEqual(paths, [`repos/acme/acme-poc/compare/${serving}...${merged}?per_page=1`], "production as base: the diff is empty once deployed");
+    assert.deepEqual(paths, [`repos/acme/parcel-tracker/compare/${serving}...${merged}?per_page=1`], "production as base: the diff is empty once deployed");
   }
 });
 

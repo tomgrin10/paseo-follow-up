@@ -79,3 +79,18 @@ test("a-failure-links-to-its-story: a rolled-back install says Details → once;
   assert.equal(texts(r).filter(t => t === "Details").length, 1, "the Settings button stays where Activity can't open");
   r.unmount();
 });
+
+test("a new version that failed and is still installed says so on Home, with the way to Settings", async () => {
+  const view = { version: "9.1.0", installKind: "registry", catalog: { parked: false, savedBeta: false }, mode: "notify", channel: "stable", pendingNotes: [], history: [],
+    phase: { kind: "current", problem: "It reported an error. npm didn't answer for 9.0.0." },
+    notice: { id: "still-installed:9.1.0", kind: "rolled-back", version: "9.1.0", from: null, stayed: true } };
+  setOpenActivity(() => {});
+  const client = testQueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+  client.setQueryData(updatesKey, view);
+  const r = await render(createElement(QueryClientProvider, { client }, createElement(UpdateNotice, { theme, compact: true, openSettings: () => {} })));
+  try {
+    assert.ok(texts(r).includes("9.1.0 had a problem and is still installed"), JSON.stringify(texts(r)));
+    assert.equal(texts(r).filter(t => t === "Open Settings").length, 1);
+    assert.equal(byTestId(r, "follow-up-update-details").length, 0, "one way on, not two");
+  } finally { r.unmount(); setOpenActivity(null as never); }
+});

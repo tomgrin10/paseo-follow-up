@@ -17,10 +17,12 @@ export function askersChat(chat: string | number | null | undefined, paired: rea
   return chat === null ? null : paired.find(u => String(u.chatId) === String(chat))?.chatId ?? null;
 }
 /** What a route keeps until then: the asker's chat as it was kept with their request, paired still or not. */
-export const keptChat = (chat: string | null | undefined, paired: readonly PairedUser[]): number | null => chat ? Number(chat) : askersChat(undefined, paired);
+export const keptChat = (chat: string | null | undefined, paired: readonly PairedUser[]): number | null => chat ? Number(chat) : askersChat(chat, paired);
 
-/** What `to` calls one of them: the name, or the user id when two have the same name. */
-const called = (u: PairedUser, paired: readonly PairedUser[]) => paired.filter(x => x.name === u.name).length === 1 ? u.name : String(u.userId);
+const named = (to: string, paired: readonly PairedUser[]) => { const by = paired.filter(u => String(u.userId) === to); return by.length ? by : paired.filter(u => u.name === to); };
+const oneLine = (text: string) => clipText(text.replace(/\s+/g, " ").trim(), 80);
+/** What `to` calls one of them: the name when that, as a notice quotes it, means only this person (`personFor`); else the user id. */
+const called = (u: PairedUser, paired: readonly PairedUser[]) => { const as = named(oneLine(u.name), paired); return as.length === 1 && as[0] === u ? u.name : String(u.userId); };
 const people = (paired: readonly PairedUser[]) => paired.map(u => { const to = called(u, paired); return to === u.name ? to : `${to} (${u.name})`; }).join(", ");
 
 /** Who telegram_send writes to: the one `to` names, else the only one. Throws rather than choose between several. */
@@ -30,10 +32,10 @@ export function personFor(to: string | undefined, paired: readonly PairedUser[])
     if (paired.length === 1) return paired[0]!;
     throw new Error(`Nothing was sent: several people are paired, so say who it's for. Pass to: ${people(paired)}.`);
   }
-  const by = paired.filter(u => String(u.userId) === to), named = by.length ? by : paired.filter(u => u.name === to);
-  if (!named.length) throw new Error(`No paired person is called ${to}. Paired: ${people(paired)}.`);
-  if (named.length > 1) throw new Error(`Nothing was sent: more than one paired person is called ${to}. Pass to: ${people(paired)}.`);
-  return named[0]!;
+  const who = named(to, paired);
+  if (!who.length) throw new Error(`No paired person is called ${to}. Paired: ${people(paired)}.`);
+  if (who.length > 1) throw new Error(`Nothing was sent: more than one paired person is called ${to}. Pass to: ${people(paired)}.`);
+  return who[0]!;
 }
 
 /** What a notice about something asked on Telegram says about who asked (`askersChat`), for telegram_send's `to`; "" when it was the only person. */
@@ -41,7 +43,6 @@ export function whoAskedLine(chat: number | null, paired: readonly PairedUser[])
   const u = paired.find(u => u.chatId === chat);
   if (!paired.length || paired.length === 1 && u) return "";
   if (paired.length === 1) return "\n\nWhoever asked for this isn't paired on Telegram any more, and someone else is: write nothing there. It's in Paseo.";
-  const quoted = (text: string) => JSON.stringify(clipText(text.replace(/\s+/g, " ").trim(), 80));
-  return `\n\n${u ? `Several people are on Telegram, and this is for one of them: pass to: ${quoted(called(u, paired))} to telegram_send.`
+  return `\n\n${u ? `Several people are on Telegram, and this is for one of them: pass to: ${JSON.stringify(called(u, paired))} to telegram_send.`
     : `Several people are on Telegram, and Follow-up doesn't know which of them asked for this. Tell only the one you know asked; if you don't know, write nothing there: it's in Paseo.`}`;
 }

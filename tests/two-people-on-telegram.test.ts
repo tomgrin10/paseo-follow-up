@@ -95,6 +95,9 @@ test("one person: no doubt, as before; one who was unpaired since gets nothing a
   const several = relayFor(await tempDir(t, "two-people-both-")); t.after(() => several.stop());
   await several.changed([ask()]); assert.equal(await several.chatOf("ctx-0000000a"), null, "never the last one to write");
   assert.deepEqual(await several.routeFor("agent-export", [ask()]), { chatId: null, bot: BOT, replyTo: null });
+  const late = relayFor(await tempDir(t, "two-people-gone-"), [SAM]); t.after(() => late.stop());
+  await late.bind("ctx-0000000a", null); await late.changed([ask()]);
+  assert.equal(await late.chatOf("ctx-0000000a"), null, "said by the Assistant's side before the first look, with one already gone");
   assert.equal(askersChat(await several.chatOf("ctx-0000000a"), [SAM]), null, "one of two leaves: the other still isn't known to have asked");
 });
 
@@ -128,6 +131,34 @@ test("a bundle saved before this with two people's decisions under one key goes 
   await make().look(); assert.deepEqual(told.splice(0), each);
   down = false; now += 60 * 60_000;
   await make().look(); assert.deepEqual(told, each, "the same keys on the next try, after a restart too");
+});
+
+test("Dana's question while Telegram can't be reached is still Dana's once it can", async t => {
+  const directory = await tempDir(t, "two-people-late-"), f = { bot: null as string | null, paired: BOTH };
+  const make = () => { const r = new RelayReturn({ directory, now: () => T0, route: async chat => { if (!f.bot) return null; const chatId = askersChat(chat, f.paired); return { chatId, bot: f.bot, replyTo: chatId && chatId + 90_000 }; } }); t.after(() => r.stop()); return r; };
+  const relay = make(); await relay.bind("ctx-0000000a", DANA.chatId); await relay.changed([ask()]);
+  assert.equal(await relay.chatOf("ctx-0000000a"), 7001);
+  assert.equal(await relay.routeFor("agent-export", [ask()]), null, "nothing goes out without a bot");
+  const later = make(); f.paired = [SAM]; f.bot = BOT; await later.changed([ask()]);
+  assert.equal(await later.routeFor("agent-export", [ask()]), null, "a bot Dana isn't paired with doesn't become theirs");
+  f.paired = BOTH; await later.changed([ask()]);
+  assert.deepEqual(await later.routeFor("agent-export", [ask()]), { chatId: 7001, bot: BOT, replyTo: 97_001 });
+  f.bot = "43"; assert.equal(await later.routeFor("agent-export", [ask()]), null, "another bot connected since: it stays in Paseo");
+});
+
+test("nobody known and Telegram not connected yet: the bot follows, the person never does", async t => {
+  const directory = await tempDir(t, "two-people-nobody-"), f = { bot: null as string | null };
+  const make = () => { const r = new RelayReturn({ directory, now: () => T0, route: async chat => { if (!f.bot) return null; const chatId = askersChat(chat, [SAM]); return { chatId, bot: f.bot, replyTo: chatId && chatId + 90_000 }; } }); t.after(() => r.stop()); return r; };
+  const before = make(); await before.bind("ctx-0000000a", null); await before.changed([ask()]);
+  assert.equal(await before.routeFor("agent-export", [ask()]), null);
+  f.bot = BOT; const later = make(); await later.changed([ask()]);
+  assert.deepEqual(await later.routeFor("agent-export", [ask()]), { chatId: null, bot: BOT, replyTo: null }, "as one kept while connected: the Assistant hears of it, Sam gets nothing");
+});
+
+test("what a notice passes as `to` always means that person: a name that reads as another's id, or that quoting changes, gives the id", () => {
+  const odd = [{ ...DANA, name: "7002" }, SAM, { userId: 7003, chatId: 7003, name: "Kim  Lee", at: 3 }, { userId: 7004, chatId: 7004, name: "Al ".repeat(40), at: 4 }];
+  for (const u of odd) assert.equal(personFor(JSON.parse(/pass to: ("[^"]+")/.exec(whoAskedLine(u.chatId, odd))![1]!) as string, odd), u);
+  assert.throws(() => personFor(undefined, odd), /Pass to: 7001 \(7002\), Sam, 7003 \(Kim {2}Lee\), 7004/);
 });
 
 test("telegram_send with several people paired needs to know who: nothing goes to the last writer", () => {

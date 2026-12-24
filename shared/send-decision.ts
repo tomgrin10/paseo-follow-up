@@ -270,6 +270,8 @@ export function settleUnacknowledged(w: Workspace, b: Batch, open: readonly Task
     : `The turn ended without an acknowledgment.${done ? ` ${done} done on GitHub.` : ""}${again ? ` ${again} still open ${again === 1 ? "goes" : "go"} in the next message.` : ""}${capped.length ? ` ${capped.length} sent ${capped.every(queueTask) ? "once" : `${NO_PROGRESS_CAP} times`} with no change ${capped.length === 1 ? "waits" : "wait"} for you.` : ""}`;
 }
 
+/** This answer's wait on a person is over for the task (Batch.holdEnded, shared/person-wait.ts): it holds nothing any more. */
+export const holdEnded = (b: Pick<Batch, "holdEnded">, taskKey: string) => b.holdEnded?.find(e => e.key === taskKey);
 /**
  * The agent said only a person can move this condition (Batch.humanOnly) and it is still the same condition: it waits
  * as the developer's held "person" task, never an agent failure and never sent again on its own. A changed condition
@@ -277,7 +279,7 @@ export function settleUnacknowledged(w: Workspace, b: Batch, open: readonly Task
  */
 export const personHeld = (w: Pick<Workspace, "batches">, t: Pick<Task, "key" | "fingerprint">) => {
   const id = conditionId(t);
-  return w.batches.some(b => b.state === "completed" && !!b.humanOnly && b.tasks.some(x => conditionId(x) === id));
+  return w.batches.some(b => b.state === "completed" && !!b.humanOnly && !holdEnded(b, t.key) && b.tasks.some(x => conditionId(x) === id));
 };
 
 /**
@@ -292,7 +294,7 @@ export function personPart(w: Pick<Workspace, "batches"> & Partial<Pick<Workspac
     const b = w.batches[i]!;
     const t = b.tasks.find(t => t.key === taskKey);
     if (!b.sentAt || !b.settledAt || !["completed", "blocked"].includes(b.state) || b.unacknowledged || !t) continue;
-    if (!b.waitingOn || b.partGone?.includes(taskKey) || w.prs && taskGone({ prs: w.prs, obligations: w.obligations ?? [] }, t)) return null;
+    if (!b.waitingOn || b.partGone?.includes(taskKey) || holdEnded(b, taskKey) || w.prs && taskGone({ prs: w.prs, obligations: w.obligations ?? [] }, t)) return null;
     return { batchId: b.id, text: b.waitingOn };
   }
   return null;

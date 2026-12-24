@@ -1,0 +1,1 @@
+- With Follow-up on several hosts, Settings connects Telegram and Slack on the one your Assistant runs on, and names it. A connection another host already has keeps working and shows there too.

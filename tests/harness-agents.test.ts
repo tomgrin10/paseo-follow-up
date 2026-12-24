@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync, appendFileSync, symlinkSync } from "node:fs";
+import { mkdirSync, writeFileSync, appendFileSync, symlinkSync, chmodSync, linkSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { rmSync, fileTempDir } from "./support/store-temp-dir";
 import { readdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -38,6 +39,44 @@ test("harness-never-uses-a-live-login: an API key (CI's secret) needs no login d
   let said = "";
   claudeLoginOrExit("check-x", { env, onMissing: (m: string) => { said = m; return null; } });
   assert.match(said, /no harness Claude login/);
+});
+
+// a-harness-login-lasts (2026-12-24): the saved harness login died four times in nine days, each time first seen by the
+// pinned older CLI. A one-year token in a file beside it has nothing to renew.
+const INVENTED = `sk-ant-oat01-${"invented".repeat(8)}`;
+const tokenLogin = (home: string) => { const login = join(home, "paseo-harness", "logins", "claude"); mkdirSync(login, { recursive: true }); const file = join(login, "setup-token"); writeFileSync(file, INVENTED, { mode: 0o600 }); return { login, file }; };
+
+test("a-harness-login-lasts: the one-year token alone is a login; a link or a file others can read is refused", t => {
+  const home = scratch(t), { login, file } = tokenLogin(home);
+  assert.ok(harnessLogin("claude", { env: {}, home }).endsWith(join("logins", "claude")), "no saved login needed beside it");
+  chmodSync(file, 0o640);
+  assert.throws(() => harnessLogin("claude", { env: {}, home }), /can be read by others/);
+  chmodSync(file, 0o600); linkSync(file, join(home, "second-name"));
+  assert.throws(() => harnessLogin("claude", { env: {}, home }), /is a link/);
+  rmSync(file, { force: true }); symlinkSync(join(home, "second-name"), file);
+  assert.throws(() => harnessLogin("claude", { env: {}, home }), (e: Error) => /is a link/.test(e.message) && !e.message.includes(INVENTED));
+  assert.throws(() => harnessLogin("claude", { env: { HARNESS_CLAUDE_LOGIN: login, CLAUDE_CONFIG_DIR: login }, home }), /is a live login/, "a live dir stays refused, token or not");
+});
+
+test("a-harness-login-lasts: only an agent on the harness login gets the token, as it starts; it is in no env or file of the run", async t => {
+  const { harnessEnv } = await import(resolve("scripts/harness-env.mjs"));
+  const home = scratch(t), { login } = tokenLogin(home), root = join(home, "run"), host = join(home, "host-bin");
+  mkdirSync(root); mkdirSync(host);
+  writeFileSync(join(host, "claude"), `#!/bin/sh\necho "$1|$CLAUDE_CODE_OAUTH_TOKEN"\n`, { mode: 0o700 });
+  // The caller's own Claude tokens (a live login's) never pass through.
+  const base = { PATH: `${host}:/usr/bin:/bin`, HOME: home, HARNESS_CLAUDE_LOGIN: login, CLAUDE_CODE_OAUTH_TOKEN: "live-token", CLAUDE_CODE_OAUTH_REFRESH_TOKEN: "live-token", ANTHROPIC_AUTH_TOKEN: "live-token" };
+  const env = harnessEnv(root, { base, real: ["claude"] });
+  assert.doesNotMatch(JSON.stringify(env), /live-token|sk-ant/);
+  const claude = (dir: string) => execFileSync("claude", ["it's one word"], { env: { ...env, CLAUDE_CONFIG_DIR: dir }, encoding: "utf8" }).trim();
+  assert.equal(claude(login), `it's one word|${INVENTED}`);
+  assert.equal(claude(env.CLAUDE_CONFIG_DIR), "it's one word|", "the harness home's own config dir gets none");
+  rmSync(join(login, "setup-token"), { force: true });
+  assert.equal(claude(login), "it's one word|", "without the file it is the plain CLI");
+  writeFileSync(join(login, "setup-token"), INVENTED, { mode: 0o600 });
+  const again = harnessEnv(root, { base: env, real: ["claude"] });
+  assert.equal(execFileSync("claude", ["x"], { env: { ...again, CLAUDE_CONFIG_DIR: login }, encoding: "utf8" }).trim(), `x|${INVENTED}`, "built again from its own env, it still starts the real CLI, not itself");
+  for (const name of readdirSync(root, { recursive: true }) as string[]) if (statSync(join(root, name)).isFile()) assert.doesNotMatch(readFileSync(join(root, name), "utf8"), /sk-ant/, name);
+  assert.match(execFileSync("sh", ["-c", "claude 2>&1 || true"], { env: harnessEnv(root, { base }), encoding: "utf8" }), /claude is stubbed/, "a run without the real CLI keeps the stub");
 });
 
 // Every real-agent check: no live config dir, no live login file read or copied, transcripts from the harness dir.

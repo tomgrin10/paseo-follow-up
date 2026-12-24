@@ -27,7 +27,8 @@ async function rig(o: { file?: UpdatesFile; installed?: string; tags?: Record<st
   let busy = o.busy ?? [];
   let alive = false;
   const timers: { fn: () => void; at: number }[] = [];
-  const published: RegistrySnapshot = { ...EMPTY_SNAPSHOT, etag: "x", checkedAt: now, okAt: now, tags: o.tags ?? { latest: "1.0.1", beta: "1.4.0-beta.24" }, versions: o.versions ?? ["1.0.1", "1.4.0-beta.23", "1.4.0-beta.24"] };
+  const published: RegistrySnapshot = { ...EMPTY_SNAPSHOT, etag: "x", checkedAt: now, okAt: now, tags: o.tags ?? { latest: "1.0.1", beta: "1.4.0-beta.24" }, versions: o.versions ?? ["1.0.1", "1.4.0-beta.23", "1.4.0-beta.24"],
+    ...(o.kind === "registry" ? { pin: { version: o.tags?.latest ?? "1.0.1", integrity: INTEGRITY } } : {}) };
   let snap: RegistrySnapshot = EMPTY_SNAPSHOT;
   const updater = new Updater({
     directory,

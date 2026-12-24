@@ -142,6 +142,8 @@ export const ONE_HOST_RPCS: ReadonlySet<string> = new Set([
   "follow.rank-now", "follow.rank-status",
   // PR statistics.
   "follow.pr-stats", "follow.pr-stats-settings", "follow.set-pr-stats",
+  // The lines to the Assistant (a-line-is-set-up-on-the-assistants-host).
+  "follow.telegram-status", "follow.telegram-act", "follow.telegram-token", "follow.slack-status", "follow.slack-act", "follow.slack-token",
 ]);
 
 /** A contract's name (`defineRpc`'s `name`), or null. */

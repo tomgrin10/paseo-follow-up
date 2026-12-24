@@ -1,0 +1,1 @@
+- When an agent leaves a task to a person until another PR merges, the task now goes back to the agent once that PR merges or closes.

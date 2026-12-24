@@ -1,6 +1,6 @@
 # PR 3 shape brief: repairs are Tasks (Q49)
 
-**North star (Tom):** "I just want this feature to be more seamless, and easy to use, and integrated." Fewer concepts,
+**North star (the maintainer):** "I just want this feature to be more seamless, and easy to use, and integrated." Fewer concepts,
 no new screens or vocabulary (tasks are tasks; auto-send is how a task reaches the agent). The normal case takes zero
 clicks. Send now, Auto per task and Preview are quiet secondary controls, never prompts. Every line tells the truth in plain words.
 Reuse existing rows, chips and the #129 task-agent links. Cut anything that doesn't earn its place.

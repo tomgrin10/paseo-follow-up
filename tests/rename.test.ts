@@ -37,7 +37,7 @@ test("checkName: length, words, quotes and branch junk are refused with a reason
 test("checkName: a linked key goes inline after the verb and isn't counted; leading, alone or unlinked is refused", () => {
   const reason = (s: string, keys = ["ABC-1234"]) => (checkName(s, { keys }) as { reason?: string }).reason ?? "";
   assert.equal(checkName("Add ABC-1234 CSV export to the audit log page", { keys: ["ABC-1234"] }).ok, true, "8 words besides the key");
-  assert.equal(checkName("Verify ABC-1234 vendor mismatch, check migrations", { keys: ["ABC-1234"] }).ok, true);
+  assert.equal(checkName("Verify ABC-1234 parcel mismatch, check migrations", { keys: ["ABC-1234"] }).ok, true);
   assert.match(reason("ABC-1234"), /Start with a verb, then ABC-1234/);
   assert.match(reason("ABC-1234:"), /Start with a verb/);
   assert.match(reason("XYZ-9 fix retries"), /Start with a verb/);

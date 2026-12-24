@@ -47,6 +47,8 @@ export const deploymentSchema = lazySchema(() => z.object({
    * comes back unchanged when the check is set up again; a deploy-triggered task waits, saying why (shared/task-trigger.ts).
    */
   notSetUp: z.boolean().optional(),
+  /** Why the deploy check itself can't be read now ("no Cloud Run service for site"), with state "unknown". */
+  failing: z.string().max(400).optional(),
 }));
 export const snapshotSchema = lazySchema(() => z.object({
   title: z.string(), url: z.string(), state: z.enum(["OPEN", "MERGED", "CLOSED"]),
@@ -353,6 +355,11 @@ export const batchSchema = lazySchema(() => z.object({
    * (a-person-part-leaves-with-its-task, settleGoneParts in shared/send-decision.ts).
    */
   partGone: z.array(z.string().max(500)).optional(),
+  /**
+   * Tasks whose wait on a person is over (a PR the answer named merged or closed, or failed checks got their one look
+   * again), so they go out once more (a-person-wait-ends-with-its-pr, shared/person-wait.ts). `why` is the message's words.
+   */
+  holdEnded: z.array(z.object({ key: z.string().max(500), at: z.string(), why: z.string().max(500) })).optional(),
   /**
    * The agent acknowledged it in_progress: it (or its own subagent) is already working on it. Settled completed, not a
    * failure; its unchanged conditions are not sent again while that work runs (inProgressHolds, shared/send-decision.ts),
