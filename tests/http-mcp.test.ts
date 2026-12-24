@@ -99,7 +99,7 @@ test("the endpoint setting: http only on this machine, an absolute key file, a p
   assert.equal(mcpEndpointProblem(ok), null);
   assert.equal(mcpEndpointProblem({ ...ok, url: "https://mcp.example.com/mcp" }), null);
   assert.match(mcpEndpointProblem({ ...ok, url: "http://mcp.example.com/mcp" })!, /this machine/);
-  assert.match(mcpEndpointProblem({ ...ok, url: "http://alice:secret@127.0.0.1/mcp" })!, /key file/);
+  assert.match(mcpEndpointProblem({ ...ok, url: "http://alice:secret@127.0.0.1/mcp" })!, /out of the URL/);
   assert.match(mcpEndpointProblem({ ...ok, keyFile: "key" })!, /absolute/);
   assert.match(mcpEndpointProblem({ ...ok, header: "X-API-Key: x" })!, /header/);
   // The default header is Authorization (Bearer); the agent tool's input takes the same shape.

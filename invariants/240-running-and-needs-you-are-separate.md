@@ -1,6 +1,6 @@
 240. **Running and needs you are separate** (`running-and-needs-you-are-separate`). Whether a workspace's agents run
    and what it needs from the developer are two facts, worked out once in `buildHome` (`shared/home.ts`): the group
-   places a row by what it needs, and `runningIn` counts its running root agents (at least one while it reads busy),
+   places a row by what it needs, and `runningIn` counts its running root agents (at least one while it reads busy, unless that is only its main agent's turn and that agent's row says it ended: the record is up to a tick old),
    stamped on every row as `running`. One row per workspace (invariant 279): a workspace in Needs you keeps its other root agents'
    Working and Sending rows off the list, and its row says "· 2 running" after its line, with Working's spinner (`runningMark`,
    `RunningMark` in `client/home-list.tsx`, on Home, the sidebar view and phones); the order inside Needs you doesn't

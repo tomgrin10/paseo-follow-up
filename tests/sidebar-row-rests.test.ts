@@ -2,6 +2,7 @@
 // Home's model, so every change anywhere drew the row again, with What's new, setup's popup and the toasts mounted in
 // it. An open What's new drew its whole list again several times a second.
 import test, { mock } from "node:test";
+import { until } from "./support/until";
 import assert from "node:assert/strict";
 import { register } from "node:module";
 import { createElement as ce } from "react";
@@ -50,11 +51,11 @@ test("sidebar-row-rests-while-its-count-holds: a change that moves no count draw
     assert.ok(reads > 0, "the row draws");
     const builds = homeBuilds(); reads = 0;
     for (let i = 0; i < 5; i++) { held.tracked = [listEntry(workspace({ id: "w1", title: `One ${i}` }))]; await act(() => { live.bump(); }); }
-    assert.equal(homeBuilds() - builds, 5, "the count followed each change");
+    assert.ok(homeBuilds() > builds, "the count follows the changes (tests/sidebar-count-pace.test.ts)");
     assert.equal(reads, 0, "the row, its popups and its toasts did not draw again");
     held.tracked = [...held.tracked, asking("w2")];
     await act(() => { live.bump(); });
-    assert.ok(reads > 0, "a count that moved draws");
+    await act(() => until(() => reads > 0, "a count that moved draws"));
   } finally { await act(() => r.unmount()); client.clear(); }
 });
 

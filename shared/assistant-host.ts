@@ -136,7 +136,7 @@ export const ONE_HOST_RPCS: ReadonlySet<string> = new Set([
   // The morning round: the Linear queue, the brief's settings and sources, Compass, setup by conversation.
   "follow.linear-queue", "follow.sweep-queue", "follow.brief-settings", "follow.set-brief-settings", "follow.brief-plan", "follow.set-brief-plan",
   "follow.compass", "follow.set-compass", "follow.read-compass", "follow.compass-find", "follow.compass-note",
-  "follow.brief-sources", "follow.set-brief-sources", "follow.sources-scan", "follow.source-test",
+  "follow.brief-sources", "follow.set-brief-sources", "follow.endpoint-key", "follow.sources-scan", "follow.source-test",
   "follow.source-setup-state", "follow.source-setup-start", "follow.source-connect-plan", "follow.source-connect", "follow.source-sign-in",
   // The ranker.
   "follow.rank-now", "follow.rank-status",

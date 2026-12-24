@@ -3,6 +3,7 @@ import { BUCKET_LABEL, countWords, githubUsageSchema, leftWords, type GithubUsag
 import { clockWords, PERIODS, pctWords, tokenWords, usageStatsSchema, type UsagePeriod, type UsageStats } from "./usage-stats";
 import { resourceLevels } from "./resources";
 import { lazySchema } from "./lazy-schema";
+import { dateText } from "./kept-intl";
 
 /**
  * Follow-up activity (docs/usage.md#activity): what Follow-up is doing behind the scenes, on one page. It answers, in
@@ -112,7 +113,7 @@ const clock = (ms: number) => clockWords(new Date(ms).toISOString());
 /** "since 10:42" today, else "since Tue 10:42". */
 export function sinceWords(at: number, now: number): string {
   const d = new Date(at);
-  return d.toDateString() === new Date(now).toDateString() ? `since ${clock(at)}` : `since ${d.toLocaleDateString("en-US", { weekday: "short" })} ${clock(at)}`;
+  return d.toDateString() === new Date(now).toDateString() ? `since ${clock(at)}` : `since ${dateText(d, "en-US", { weekday: "short" })} ${clock(at)}`;
 }
 const plural = (n: number, one: string, many = `${one}s`) => `${countWords(n)} ${n === 1 ? one : many}`;
 
@@ -191,7 +192,7 @@ export function followUpActivity(i: ActivityInput): ActivityPage {
     if (b && h.h + HOUR > b.from && b.from + bucketMs > h.h) b.requests += h.calls;
   }
   const top = buckets.reduce<typeof buckets[number] | null>((a, b) => (b.tokens + b.requests * 200) > (a ? a.tokens + a.requests * 200 : 0) ? b : a, null);
-  const busiest = top && (top.tokens || top.requests) ? `Busiest ${i.period === "week" ? new Date(top.from).toLocaleDateString("en-US", { weekday: "long" }) : `${clock(top.from)}–${clock(top.from + bucketMs)}`}: ${tokenWords(top.tokens)} tokens and ${plural(top.requests, "GitHub request")}` : null;
+  const busiest = top && (top.tokens || top.requests) ? `Busiest ${i.period === "week" ? dateText(new Date(top.from), "en-US", { weekday: "long" }) : `${clock(top.from)}–${clock(top.from + bucketMs)}`}: ${tokenWords(top.tokens)} tokens and ${plural(top.requests, "GitHub request")}` : null;
 
   // The machine: hold time today.
   const dayStart = new Date(now); dayStart.setHours(0, 0, 0, 0);

@@ -3,7 +3,6 @@ import { View } from "react-native";
 import { Icon, SettingsAction, SettingsCard, SettingsSection } from "@getpaseo/plugin/client/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRoutedRpc } from "./fleet";
-import { CopyButton } from "./copy-text";
 import { useOptimisticSetting } from "./optimistic-setting";
 import { Text } from "./text";
 import { Field } from "./field";
@@ -17,7 +16,7 @@ import { openLinkQuietly } from "./open-link";
 import { telegramActRpc, telegramStatusRpc, telegramTokenRpc } from "../shared/contracts";
 import type { TelegramPaste, TelegramStatus } from "../shared/channel";
 import { inTurn, pasted } from "./in-turn";
-import { Link, Step, fieldStyle, type Kit } from "./slack-settings";
+import { Link, Step, copy, fieldStyle, type Kit } from "./slack-settings";
 
 const KEY = ["follow-up", "telegram-status"] as const;
 /** While a code waits to be sent, and while the line retries. */
@@ -166,7 +165,7 @@ function Pair({ kit, s, busy, change }: { kit: Kit; s: TelegramStatus; busy: boo
     <Text style={t.meta}>{tr(other ? "telegram.setup.someoneHint" : "telegram.setup.youHint")}</Text>
     <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
       {/* Someone else presses Start in their own Telegram: opening it in yours, already connected, would do nothing. */}
-      <View testID="telegram-pair-open">{other ? <CopyButton text={open.link} colors={c} compact={compact} look="secondary" title={tr("telegram.setup.copyLink")} label={tr("telegram.setup.copyLink")} />
+      <View testID="telegram-pair-open">{other ? <Button theme={theme} compact={compact} icon="Copy" title={tr("telegram.setup.copyLink")} onPress={() => copy(tr, open.link)} />
         : <Button theme={theme} compact={compact} kind="primary" icon="ExternalLink" title={tr("telegram.setup.start")} onPress={() => openLinkQuietly(open.link)} />}</View>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
         <Spinner color={c.foregroundMuted} size={12} label={waiting} />
@@ -176,7 +175,7 @@ function Pair({ kit, s, busy, change }: { kit: Kit; s: TelegramStatus; busy: boo
     <Text style={t.meta}>{tr(other ? "telegram.setup.byCodeThem" : "telegram.setup.byCode", { bot: s.bot ?? "" })}</Text>
     <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
       <Text selectable accessibilityLabel={open.code.split("").join(" ")} testID="telegram-code" style={{ fontFamily: "monospace", fontSize: 28, lineHeight: 36, letterSpacing: 6, fontWeight: "700", color: c.foreground }}>{open.code}</Text>
-      <CopyButton text={open.code} colors={c} compact={compact} look="secondary" />
+      <Button theme={theme} compact={compact} icon="Copy" title={tr("slack.setup.copy")} onPress={() => copy(tr, open.code)} />
     </View>
     {s.code!.left !== null && <Text accessibilityRole="alert" style={[t.meta, { color: readable(c.statusWarning, c) }]}>{tr("telegram.setup.wrong", { count: s.code!.left })}</Text>}
   </View>;

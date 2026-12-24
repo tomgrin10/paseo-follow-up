@@ -170,14 +170,27 @@ export function fieldNotes(input) {
   return [input?.trigger ? triggerNote : null, input?.communication ? communicationNote : null, input?.touches ? touchesNote : null].filter(Boolean);
 }
 /**
- * Coordination tips (docs/coordination.md, the "coordination" switch in shared/features.mjs): one note in
- * update_obligation's reply when a write moves the workspace's open tasks into a bigger band. Said once at the move,
- * never in the session text (agent-text-has-one-home). The bands' sizes are data in shared/coordination.ts.
+ * How to run agents (docs/coordination.md, the "coordination" switch in shared/features.mjs; the-how-to-comes-once): what a
+ * main agent hears once, when a second agent it started is at work. It says only what is true now: `links`: an agent whose
+ * brief names a task can write that task and register its PRs; `updates`: the main agent hears task updates by itself.
+ * Without both, an agent that sent no message would never be heard. `file`: the file most open work changes, or null.
  */
-export const BAND_NOTES = {
-  team: "Coordination: this workspace's open tasks now split into several groups that touch different files. Start one agent per group (up to 3), each owning its tasks (workingAgentId, touches); keep edits to shared files with yourself or one agent. Brief each with the goal, its boundaries and what to send back. The developer's own instructions win.",
-  coordinators: "Coordination: this workspace's open tasks now split into many groups that touch different files. Give each area a coordinator in its own workspace that owns that area's tasks and PRs and runs its own agents, at most one level below it; their reports stop there; record each task's files with touches. You keep the goal, the developer's questions, merges and Done. The developer's own instructions win.",
-};
+export function howToText({ updates, links, file = null }) {
+  return [
+    "You now run more than one agent. What works:",
+    "- Split only work that doesn't touch the same files. Otherwise do it yourself, one piece after another.",
+    file ? `- ${file}` : null,
+    `- Record a task for each agent and put its id in the brief.${links ? " It then updates that task and registers its own PRs." : ""}`,
+    "- Brief the goal, the limits and what to hand back. Leave the method to the agent.",
+    updates && links
+      ? "- Ask for results in the task, with evidence. You hear them from there; it messages you only when it needs an answer."
+      : "- Ask for one message when it is done or needs an answer, with the evidence, not for progress reports.",
+    "- Check the evidence (the diff, the test output), not the summary.",
+    "- If an area needs several agents, give it one lead that starts them and checks their work.",
+    "- An agent that went idle without finishing: read its last turn, then resume it or take the task back.",
+    "The developer's own instructions win.",
+  ].filter(Boolean).join("\n");
+}
 /** A hot file in update_obligation's reply (coordination-lanes-follow-files): `where` is "4 open PRs and 2 tasks". Coordination tips on. */
 export const hotFileLine = (path, where) => `${path} is in ${where}: give its edits to one owner, or land them in one PR after the rest.`;
 /**
@@ -185,8 +198,17 @@ export const hotFileLine = (path, where) => `${path} is in ${where}: give its ed
  * turn that did work without updating it or messaging anyone, and the main agent's line when the owner went quiet.
  */
 export const ownerLine = (id, title) => `Task ${id} "${title}" was handed to you and is still open: before you stop, tell the agent that handed it to you where it stands (done with evidence, or what it waits on).`;
+/**
+ * the-task-is-the-report: the same line while the main agent hears task updates by itself. Only for an owner that can
+ * update the task; a root agent of another workspace can't (invariant 1041) and keeps ownerLine.
+ */
+export const ownerUpdateLine = (id, title) => `Task ${id} "${title}" was handed to you and is still open: before you stop, update it with update_obligation (done with evidence, or what it waits on). The workspace's main agent hears it from there; message an agent only when you need an answer.`;
+/** update_obligation's reply to an agent that isn't the main agent, while the main agent hears task updates by itself. */
+export const UPDATE_HEARD_NOTE = "Saved. The workspace's main agent will hear this; no message needed unless you need an answer.";
 /** The header over tasks handed to this agent from another workspace that came due: it reports, it doesn't close them. */
 export const ownerDueHeader = "Follow-up: these tasks were handed to you and are due. For each, tell the agent that handed it to you where it stands.";
+/** The same header while the main agent hears task updates by itself (the-task-is-the-report). */
+export const ownerDueUpdateHeader = "Follow-up: these tasks were handed to you and are due. For each, update it with update_obligation: done with evidence, or what it waits on. If you can't update one, tell the agent that handed it to you where it stands.";
 export const handoffLine = (id, title, who, state, minutes) => `Hand-off quiet: task ${id} "${title}": ${who} is ${state} and hasn't updated it in ${minutes} min. Ask it where the task stands, or take the task back.`;
 /**
  * One nudge list (docs/coordination.md "One list of tasks nothing moves"; a-nudge-checks-the-leaf-first): the main
@@ -210,8 +232,11 @@ export const dispositionLine = (time, turn) => `Follow-up: the developer asked f
 export const NOTHING_NAMED_NOTE = "Saved as waiting, but nothing named wakes it: no open PR, question, trigger or waitsFor. Add waitsFor (the issue or PR link) or a trigger (a time, or merge/deploy of its PRs); otherwise Follow-up counts it as idle and checks back with its owner.";
 export const secondAskLine = title => `This adds a second ask to "${title}": give it its own task unless it is the same work.`;
 export const nothingMovingAsk = "For each: pick it up yourself or with the agent that had it, hand it on, record what it waits for (update_obligation with waitsFor, a trigger or a recheck date), or mark it done with evidence if it is finished.";
-/** The main agent's load advice (docs/coordination.md section 3): in sync_workspace's reply, at most once an hour, Coordination tips on. */
-export const loadLine = (agents, total) => `${agents} of the ${total} messages you got this hour came from other agents: give each area a coordinator so its reports stop there. The developer's own instructions win.`;
+/**
+ * The main agent's load advice (docs/coordination.md section 3): in sync_workspace's reply, at most once an hour,
+ * Coordination tips on. `who`: the agents that wrote most of it (at most two titles) and how many are theirs, or null.
+ */
+export const loadLine = (agents, total, who = null, updates = false) => `${agents} of the ${total} messages you got this hour came from other agents${who ? `, ${who.count} of them from ${who.titles.join(" and ")}` : ""}. ${updates ? "Ask for results in their tasks instead" : "Ask for one message per finished piece of work"}, or give that work one lead. The developer's own instructions win.`;
 /**
  * PR routing (docs/coordination.md, pr-events-go-to-the-pr-owner): the main agent's one roll-up line at a turn end for
  * its coordinators' open PRs; their checks and repairs go to the coordinators. Facts, so Coordination tips doesn't hide it.
@@ -219,6 +244,15 @@ export const loadLine = (agents, total) => `${agents} of the ${total} messages y
 export const rollupLine = (green, failing, who, running) => `Coordinators' PRs: ${[green.length ? `${green.length} green (${green.slice(0, 5).join(", ")}${green.length > 5 ? ", …" : ""})` : null, failing ? `${failing} failing (with ${who})` : null, running ? `${running} running` : null].filter(Boolean).join(", ")}. Merges are yours.`;
 /** 876.2: the roll-up's count of tasks the main agent's coordinators finished that it hasn't heard of. */
 export const doneRollupLine = n => `${n} task${n === 1 ? "" : "s"} done by coordinators since your last turn.`;
+/** the-task-is-the-report: how many updated tasks one text names, and how much of the evidence each line keeps. */
+export const UPDATES_SHOWN = 10;
+const UPDATE_EVIDENCE = 200;
+const UPDATE_STATE = { done: "Done", waived: "Dropped", stuck: "Stuck", waiting: "Waiting", working: "Working", pending: "Not started", blocked: "Waits on the developer" };
+const oneLine = (text, max) => { const t = String(text ?? "").replace(/\s+/g, " ").trim(); return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t; };
+/** One updated task: its state, title, who updated it and its evidence, cut to one line. */
+export const taskUpdateLine = ({ id, title, state, by, evidence }) => `${UPDATE_STATE[state] ?? state}: ${id} "${oneLine(title, 100)}"${by ? ` (${oneLine(by, 60)})` : ""}${oneLine(evidence, 1) ? `: ${oneLine(evidence, UPDATE_EVIDENCE)}` : ""}`;
+/** The main agent's task updates as one text (hook text, tool reply or message). Those past the first UPDATES_SHOWN aren't heard yet (namedUpdates). */
+export const taskUpdatesText = lines => [`Follow-up: ${lines.length === 1 ? "1 task was updated" : `${lines.length} tasks were updated`} since you last heard:`, ...lines.slice(0, UPDATES_SHOWN).map(l => `- ${l}`), ...(lines.length > UPDATES_SHOWN ? [`- and ${lines.length - UPDATES_SHOWN} more, which you'll hear next.`] : [])].join("\n");
 /** A routed PR's watch message to the agent that asked (pr-events-go-to-the-pr-owner): who has it, so it doesn't fix it too. */
 export const routedVerdictLine = (who, failing) => `With ${who}${failing ? ", who gets the repair" : ""}; merges are yours.`;
 /** wait_for_checks' reply line for routed PRs: the coordinator hears too; the caller ends its turn as usual. */
@@ -259,6 +293,7 @@ export const TOOL_EXAMPLES = {
   needs_you: { ask: "Pick the cache for the export", kind: "decision", decisions: [{ question: "Which cache?", options: [{ label: "Redis", consequence: "One more service" }, { label: "In memory", consequence: "Lost on restart" }], recommend: 0 }] },
   show_card: { id: "matrix", title: "Browser matrix", blocks: [{ type: "table", id: "grid", columns: ["Browser", "Linux"], rows: [["Chrome", { state: "done" }]] }] },
   ask_question: { title: "Cache for the export", question: "Which cache should the export use?", options: [{ letter: "A", label: "Redis" }, { letter: "B", label: "In memory" }], recommend: "A" },
+  start_workspace: { task: "Spin up a separate workspace to compare two CSV parsers." },
   acknowledge_batch: { batchId: "B7", outcome: "completed", result: "Fixed the failing lint check and pushed." },
   sync_workspace: { summary: "Export fix in review", milestone: { now: "Shipping the export fix" } },
   // key is optional only for the confirm (confirm=true and planId), so the example to copy is the dry run with a key.
@@ -293,6 +328,8 @@ function workspaceParagraphs({ contributor, workflow, clientEntry, bridge }) {
     ask,
     "Ask each decision once, with ask_question. Answers arrive as messages starting \"Follow-up answer Q<n>\" and are already recorded; Something else — \"…\" is the developer's own answer. " + ENVELOPE_GUIDANCE,
     secrets,
+    // any-agent-starts-a-workspace: the one line that stands in for a search of the tools and their documentation.
+    "Asked for a new workspace? start_workspace with the developer's words, not Paseo's create tools.",
     linkInstruction,
     "What the developer should see to decide or follow along (renders, results, progress, a report) goes in show_card, not chat or a page.",
     batchParagraph(workflow) + (elsewhereLine(workflow) ? " " + elsewhereLine(workflow) : "") + " Post-deploy work waits for a verified serving revision that contains every dependency. Acknowledge the batch with acknowledge_batch before finishing. " + mergeLine(workflow),
@@ -335,6 +372,8 @@ export const channelReplyInstructions = {
  */
 export const FORWARD_MARK = "fwd> ";
 export const UNDELIVERED_MARK = "[undelivered] ";
+/** Starts the line naming an image attached to a channel message (shared/channel.ts). */
+export const IMAGE_MARK = "[image] ";
 const NOT_THEIRS = /^\s*(?:fwd(?:>|&gt;)|\[undelivered\])/;
 /** A channel message's header line (shared/channel.ts channelInput): its channel's name, then what the message holds. */
 export const CHANNEL_HEAD = /^(\w+), from .* \((?:a message|a voice note|\d+ messages(?:, (?:1 voice note|\d+ voice notes))?)\):$/;
@@ -351,7 +390,10 @@ export function ownWords(text) {
   const replies = Object.values(channelReplyInstructions).map(r => r.trim());
   const wrap = l => NOT_THEIRS.test(l) || CHANNEL_HEAD.test(l.trim()) || replies.includes(l.trim()) || USER_MARKER.test(l.trim());
   const lines = t.split("\n");
-  return lines.some(wrap) ? lines.filter(l => !wrap(l)).join("\n").trim() : t;
+  if (!lines.some(wrap)) return t;
+  // An image's file name is not the developer's words either: its line stays, without the name.
+  const channel = lines.some(l => CHANNEL_HEAD.test(l.trim()));
+  return lines.filter(l => !wrap(l)).map(l => channel && l.startsWith(IMAGE_MARK) ? IMAGE_MARK.trim() : l).join("\n").trim();
 }
 /** Whether a prompt holds a forwarded message and not one word of the developer's own. */
 export function onlyForwarded(text) {
@@ -368,6 +410,20 @@ export function startsSubagent(toolName, input) {
   if (name === "Agent" || name === "Task" || /(?:^|__)create_agent$/.test(name)) return true;
   const command = input && typeof input === "object" ? input.command : null;
   return /^(?:Bash|shell|exec_command)$/.test(name) && typeof command === "string" && /(?:^|[\s;&|(])paseo\s+(?:run|agent\s+(?:create|run))\b/.test(command);
+}
+/** any-agent-starts-a-workspace: once per request, after an agent made the workspace itself. No block: what it made stays. */
+export const ownWorkspaceNudge = "You made that workspace yourself. Finish there, and give its agent the developer's own words. Next time they ask for a new workspace, call start_workspace instead: one call, with its agent, following and link.";
+/** Whether a prompt asks for a new workspace, by its words alone: only decides who hears ownWorkspaceNudge (the tool's own check is startAsk). */
+export function mentionsNewWorkspace(text) {
+  const s = String(text ?? "");
+  return /\b(?:new|separate|own|another|fresh|dedicated|standalone|top[- ]level)\b[^.?!\n]{0,40}\bworkspace\b/i.test(s) && !/\b(?:don'?t|do not|never|no need|without)\b[^.?!\n]{0,60}\bworkspace\b/i.test(s);
+}
+/** Whether a tool call makes a workspace, or an agent in another one: Paseo's tools, or its CLI in a shell. */
+export function makesWorkspace(toolName, input, ownWorkspaceId) {
+  const name = String(toolName ?? ""), i = input && typeof input === "object" ? input : {};
+  if (/(?:^|__|[./:])create_workspace$/.test(name)) return true;
+  if (/(?:^|__|[./:])create_agent$/.test(name)) return typeof i.workspaceId === "string" && !!i.workspaceId && i.workspaceId !== ownWorkspaceId;
+  return /^(?:Bash|shell|exec_command)$/.test(name) && typeof i.command === "string" && /(?:^|[\s;&|(])paseo\s+(?:workspace\s+create\b|(?:run|agent\s+(?:create|run))\b[^\n]*--(?:worktree|new-workspace)\b)/.test(i.command);
 }
 export const overseerInstruction = "You are Follow-up's Assistant. Answer status questions yourself; route the rest with route_candidates and send_to_agent; ask with needs_you kind=decision when unsure; start_workspace only when the developer asked or approved, passing the keys, never your summary of an issue (the new agent reads it itself). Never merge, post to people or archive.";
 /** The action tools' role text (agent parity): every root agent. */

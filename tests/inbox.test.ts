@@ -524,6 +524,66 @@ test("D3: a card made at startup is tied to its question: an answer on either si
     } finally { await done(); }
   });
 });
+test("D3: an ask whose questions were all settled gets no card at startup, one with an open question does", async t => {
+  const decisions = ["Which region?", "Which size?"].map(question => ({ question, options: [{ label: "North" }, { label: "South" }] }));
+  for (const start of ["first", "offline"]) for (const closed of [["Q1", "Q2"], ["Q1"], []]) await t.test(`${start}, settled: ${closed.join(" ") || "none"}`, async () => {
+    const child = agent({ ...childEvent, parentServerId: "host-a", requiresAttention: true, attentionReason: "finished", attentionTimestamp: at(2) });
+    const { inbox, done } = await service([child], {
+      now: () => Date.parse(at(3)), directory: { serverId: async () => "host-b", workspaces: async () => [{ id: "workspace-b", name: "Child" }] },
+      briefs: { sink: async () => {}, pr: async () => null, workspaceId: async () => "workspace-b",
+        settledQuestions: async (_w, ids) => new Map(ids.filter(id => closed.includes(id)).map(id => [id, "answered" as const])),
+        call: async () => ({ at: Date.parse(at(1.5)), turnId: "t", questionIds: ["Q1", "Q2"], call: { kind: "decision", ask: "Pick the staging setup", decisions } } as never) },
+    });
+    try {
+      if (start === "offline") await mark(inbox);
+      await inbox.start();
+      const open = closed.length < 2;
+      const entry = (await inbox.store.snapshot()).entries.child;
+      assert.equal(entry?.brief?.state, open ? "open" : undefined);
+      assert.deepEqual(needs(entry ?? newEntry("child")), open ? ["finished"] : []);
+    } finally { await done(); }
+  });
+});
+test("D3: one agent's unreadable needs_you record doesn't stop the first run", async () => {
+  const unread = { parentServerId: "host-a", requiresAttention: true, attentionReason: "finished", attentionTimestamp: at(2) };
+  const { inbox, done } = await service([agent({ ...childEvent, ...unread }), agent({ ...childEvent, ...unread, id: "other" })], {
+    now: () => Date.parse(at(3)), directory: { serverId: async () => "host-b" },
+    briefs: { sink: async () => {}, pr: async () => null, call: async id => ({ at: Date.parse(at(1.5)), turnId: "t", call: id === "child" ? { kind: "nonsense", ask: 7 } : { kind: "action", ask: "Confirm the staging deployment" } } as never) },
+  });
+  try {
+    await inbox.start();
+    const { entries, importedAt } = await inbox.store.snapshot();
+    assert.ok(importedAt);
+    assert.deepEqual([needs(entries.child ?? newEntry("child")), needs(entries.other)], [[], ["finished"]]);
+    assert.equal(entries.other.brief?.ask, "Confirm the staging deployment");
+  } finally { await done(); }
+});
+test("startup writes a flag and its card together, so a stop between writes can't leave one without the other", async t => {
+  const unread = { requiresAttention: true, attentionReason: "finished", attentionTimestamp: at(2) };
+  for (const [name, start, row] of [
+    ["first run, delegated ask", "first", agent({ ...childEvent, parentServerId: "host-a", ...unread })],
+    ["restart, delegated ask", "offline", agent({ ...childEvent, parentServerId: "host-a", ...unread })],
+    ["restart, the developer's own agent", "offline", agent({ id: "child", ...unread })],
+  ] as const) await t.test(name, async () => {
+    const { inbox, done } = await service([row], {
+      now: () => Date.parse(at(3)), directory: { serverId: async () => "host-b" },
+      briefs: { sink: async () => {}, pr: async () => null, call: async () => ({ at: Date.parse(at(1.5)), turnId: "t", call: { kind: "action", ask: "Confirm the staging deployment" } }) },
+    });
+    try {
+      if (start === "offline") await mark(inbox);
+      const writes: string[] = [];
+      const mutate = inbox.store.mutate.bind(inbox.store);
+      inbox.store.mutate = (async (fn: Parameters<typeof mutate>[0]) => {
+        const result = await mutate(fn);
+        const e = (await inbox.store.snapshot()).entries.child;
+        writes.push(`${e?.needs ? "flag" : "no flag"}, ${e?.brief ? "card" : "no card"}`);
+        return result;
+      }) as typeof inbox.store.mutate;
+      await inbox.start();
+      assert.deepEqual(writes, ["flag, card"]);
+    } finally { await done(); }
+  });
+});
 test("D4 first run imports Paseo's unread and recent unanswered agents; older ones go to Unsorted", async () => {
   const now = Date.parse("2026-11-08T12:00:00.000Z");
   const bumped = "2026-11-08T11:59:00.000Z"; // Paseo's updatedAt after a daemon restart: not activity.

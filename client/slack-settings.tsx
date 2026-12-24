@@ -6,18 +6,19 @@ import { useRoutedRpc } from "./fleet";
 import { ScrollView } from "./keyboard";
 import { Text } from "./text";
 import { Field } from "./field";
-import { FoldButton, useFold } from "./fold";
+import { FoldButton, openFold, useFold } from "./fold";
 import { Button, SubmitScope, errorText, text, type Theme } from "./kit";
 import { FeatureBody, FeatureSwitch, useFeature } from "./features";
 import { useText } from "./i18n";
 import { Spinner } from "./motion";
-import { readable } from "./theme";
+import { readable, withAlpha } from "./theme";
 import { notice, pushToast } from "./toast-store";
 import { openLinkQuietly } from "./open-link";
 import { slackActRpc, slackStatusRpc, slackTokenRpc } from "../shared/contracts";
 import type { SlackPaste, SlackStatus } from "../shared/channel";
 import type { SlackBackoffReason } from "../shared/slack";
-import { slackAppMade } from "../shared/slack-steps";
+import { SLACK_ICON_URL, slackAppMade } from "../shared/slack-steps";
+import { FollowUpTile } from "./setup-dialog";
 import { inTurn } from "./in-turn";
 
 const KEY = ["follow-up", "slack-status"] as const;
@@ -27,6 +28,9 @@ const SOON_MS = 1_500, POLL_MS = 5_000;
 const NAME_SAVE_MS = 400;
 /** A box is checked this long after its text stopped changing: at once after a paste, and never while a token is typed. */
 const CHECK_MS = 350, CHECK_FROM = 12;
+
+/** Create was pressed or the manifest copied: from then on there is an app to give an icon. Kept on the device as a fold is, since making the app leaves for Slack and a phone may load Paseo afresh after. */
+const APP_ASKED = "slack-app-asked";
 
 type Box = "app" | "bot";
 type Tr = ReturnType<typeof useText>;
@@ -75,6 +79,7 @@ export function SlackSettings({ theme, compact }: { theme: Theme; compact: boole
   const refused = !!s?.connected && (s.transport.state === "unauthorized" || !!s.tokens.why);
   const started = !!s && slackAppMade(s.tokens);
   const details = useFold("slack-details", false);
+  const asked = useFold(APP_ASKED, false).open;
   const pad = { paddingHorizontal: compact ? 16 : 14, paddingVertical: 12, gap: 8 } as const;
   const kit: Kit = { theme, compact, t, tr };
   const tokens = s && <TokenBoxes kit={kit} s={s} broken={refused} />;
@@ -88,6 +93,7 @@ export function SlackSettings({ theme, compact }: { theme: Theme; compact: boole
       {s && !s.connected && <SettingsCard testID="slack-steps">
         <Step kit={kit} n={1} title={tr(started ? "slack.setup.created" : "slack.setup.title")} hint={started ? null : tr("slack.setup.createHint")} state={started ? "done" : "now"}>
           {!started && s.setup && <CreateApp kit={kit} setup={s.setup} act={act} />}
+          {(started || asked) && <AppIcon kit={kit} pages={s.tokens.pages} />}
         </Step>
         <Step kit={kit} n={2} title={tr("slack.setup.tokens")} hint={tr("slack.setup.tokensHint")} state="now">{tokens}</Step>
         <Step kit={kit} n={3} title={tr("slack.setup.you")} hint={tr("slack.setup.youLater")} state="later" />
@@ -107,6 +113,7 @@ export function SlackSettings({ theme, compact }: { theme: Theme; compact: boole
         </View>}
         {refused ? <View style={pad}>{tokens}</View>
           : (!s.user || s.code) && <Step kit={kit} n={null} title={tr("slack.setup.you")} hint={null} state="now"><SayHello kit={kit} s={s} busy={change.isPending} change={change.mutate} /></Step>}
+        {!s.user && !refused && <View style={pad}><AppIcon kit={kit} pages={s.tokens.pages} /></View>}
         {!!s.user && <View style={{ borderTopWidth: 1, borderTopColor: c.border }}>
           <FoldButton open={details.open} onToggle={details.toggle} label={tr("slack.details")} theme={theme} chevron="lead"
             style={(hovered, pressed) => ({ flexDirection: "row", alignItems: "center", gap: 8, minHeight: compact ? 48 : 36, paddingHorizontal: pad.paddingHorizontal, backgroundColor: pressed || hovered ? c.surface2 : "transparent" })}>
@@ -127,6 +134,7 @@ export function SlackSettings({ theme, compact }: { theme: Theme; compact: boole
               </View>
               <Text style={t.meta}>{tr("slack.dmHint")}</Text>
             </View>}
+            <AppIcon kit={kit} pages={s.tokens.pages} />
             {!refused && !lost?.fix && tokens}
             <Text style={t.meta}>{tr("slack.voice")}</Text>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
@@ -142,7 +150,7 @@ export function SlackSettings({ theme, compact }: { theme: Theme; compact: boole
 
 export type Kit = { theme: Theme; compact: boolean; t: ReturnType<typeof text>; tr: Tr };
 const mono = (color: string) => ({ fontFamily: "monospace", fontSize: 12, lineHeight: 16, color }) as const;
-const copy = (tr: Tr, value: string) => { void copyText(value).then(() => notice(tr("slack.setup.copied")), () => notice(tr("slack.setup.copyFailed"))); };
+export const copy = (tr: Tr, value: string, done?: () => void) => { void copyText(value).then(() => { notice(tr("slack.setup.copied")); done?.(); }, () => notice(tr("slack.setup.copyFailed"))); };
 export const fieldStyle = ({ theme: { colors: c }, compact }: Kit) => ({ flex: 1, minWidth: 0, minHeight: compact ? 44 : 32, paddingHorizontal: 10, borderRadius: 6, borderWidth: 1, borderColor: c.border, color: c.foreground, fontSize: compact ? 15 : 13, backgroundColor: c.surface0 }) as const;
 
 /** One setup step: its number (a tick once done), its title and what to do. A later step is only its two lines. */
@@ -165,6 +173,30 @@ export function Step({ kit: { theme, compact, t }, n, title, hint, state, childr
 /** A real link: the page's name, opened in the browser. */
 export function Link({ kit: { theme, t }, title, url }: { kit: Kit; title: string; url: string }) {
   return <Text accessibilityRole="link" onPress={() => openLinkQuietly(url)} style={[t.meta, { color: theme.colors.foreground, fontWeight: "600", textDecorationLine: "underline" }]}>{title}</Text>;
+}
+
+/** Slack's links lead to the app itself only once its App-level token named it; before that, to the list of apps. */
+const appKnown = (pages: SlackStatus["tokens"]["pages"]) => pages.appLevelTokens !== pages.oauth;
+
+/**
+ * Optional, so it never holds a step back: the icon, its file, and the page in Slack that takes it (Basic Information →
+ * Display Information, the page the App-level token is on). After step 1 once there is an app to give it
+ * to, then under the code; once setup is done, only under Details. The same words and place as Send to Paseo's setup.
+ */
+function AppIcon({ kit, pages }: { kit: Kit; pages: SlackStatus["tokens"]["pages"] }) {
+  const { t, tr } = kit; const c = kit.theme.colors; const known = appKnown(pages);
+  return <View style={{ flexDirection: "row", gap: 12 }} testID="slack-app-icon">
+    {/* The outline shows the dark tile's edge on a dark card. */}
+    <View style={{ alignSelf: "flex-start", borderWidth: 1, borderColor: withAlpha(c.foreground, 0.2), borderRadius: 10, overflow: "hidden" }}><FollowUpTile size={44} /></View>
+    <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+      <Text style={[t.body, { color: c.foreground }]}>{tr("slack.setup.icon")}</Text>
+      <Text style={t.meta}>{tr("slack.setup.iconHint")}</Text>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 14, rowGap: 4 }}>
+        <Link kit={kit} title={tr("slack.setup.iconFile")} url={SLACK_ICON_URL} />
+        <Link kit={kit} title={tr(known ? "slack.setup.appPage" : "slack.setup.apps")} url={pages.appLevelTokens} />
+      </View>
+    </View>
+  </View>;
 }
 
 /** Step 1: the name (saved as it's typed), the button that opens Slack with all of it filled in, the manifest folded. */
@@ -192,7 +224,7 @@ function CreateApp({ kit, setup, act }: { kit: Kit; setup: NonNullable<SlackStat
       </View>
     </View>
     <View style={{ flexDirection: "row" }}>
-      <Button theme={theme} compact={compact} kind="primary" icon="ExternalLink" title={tr("slack.setup.create")} disabled={!named} onPress={() => openLinkQuietly(setup.link)} testID="slack-create" />
+      <Button theme={theme} compact={compact} kind="primary" icon="ExternalLink" title={tr("slack.setup.create")} disabled={!named} onPress={() => { openLinkQuietly(setup.link); openFold(APP_ASKED); }} testID="slack-create" />
     </View>
     <FoldButton open={manifest.open} onToggle={manifest.toggle} label={tr("slack.setup.manifest")} theme={theme} chevron="lead" style={() => ({ flexDirection: "row", alignItems: "center", gap: 6, minHeight: compact ? 44 : 24, alignSelf: "flex-start" })}>
       <Text style={t.meta}>{tr("slack.setup.manifest")}</Text>
@@ -200,7 +232,7 @@ function CreateApp({ kit, setup, act }: { kit: Kit; setup: NonNullable<SlackStat
     {manifest.open && <View style={{ borderWidth: 1, borderColor: c.border, borderRadius: 6, backgroundColor: c.surface0, padding: 10, gap: 6 }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
         <Text style={[t.meta, { flex: 1, minWidth: 0 }]}>{tr("slack.setup.manifestHint")}</Text>
-        <Button theme={theme} compact={compact} title={tr("slack.setup.copy")} disabled={!named} onPress={() => copy(tr, setup.manifest)} testID="slack-manifest-copy" />
+        <Button theme={theme} compact={compact} title={tr("slack.setup.copy")} disabled={!named} onPress={() => copy(tr, setup.manifest, () => openFold(APP_ASKED))} testID="slack-manifest-copy" />
       </View>
       <ScrollView style={{ maxHeight: 176 }} nestedScrollEnabled testID="slack-manifest"><Text style={mono(c.foreground)} selectable>{setup.manifest}</Text></ScrollView>
     </View>}
@@ -257,7 +289,7 @@ function TokenBoxes({ kit, s, broken }: { kit: Kit; s: SlackStatus; broken: bool
           <Button theme={theme} compact={compact} kind="ghost" title={tr("slack.setup.change")} accessibilityLabel={`${tr("slack.setup.change")}: ${label}`} disabled={checking !== null} onPress={() => void forget(id)} testID={`slack-change-${id}`} /></>}
       </View>
       {state !== "checked" && <>
-        <Text style={t.meta}>{tr(`slack.setup.${id}Hint`)} <Link kit={kit} title={tr(s.tokens.pages.appLevelTokens === s.tokens.pages.oauth ? "slack.setup.apps" : `slack.setup.${id}Page`)} url={url} /></Text>
+        <Text style={t.meta}>{tr(`slack.setup.${id}Hint`)} <Link kit={kit} title={tr(appKnown(s.tokens.pages) ? `slack.setup.${id}Page` : "slack.setup.apps")} url={url} /></Text>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8, maxWidth: compact ? undefined : 520 }}>
           <Field accessibilityLabel={label} value={values[id]} onChangeText={v => type(id, v)} onSubmitEditing={() => turns.now(id)} placeholder={tr(`slack.setup.${id}Shape`)} placeholderTextColor={c.foregroundMuted}
             secureTextEntry autoCapitalize="none" autoCorrect={false} autoComplete="off" spellCheck={false} editable={checking !== id} maxLength={4000} style={[fieldStyle(kit), wrong ? { borderColor: c.statusDanger } : null]} />

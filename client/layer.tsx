@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Modal as RNModal, Platform, View } from "react-native";
+import { Modal } from "@getpaseo/plugin/client/ui";
 import { LabelHost } from "./label-tip";
 
 /**
@@ -117,4 +118,53 @@ export function useHostOverlayClear(want: boolean, read: () => boolean = hostOve
     return () => clearInterval(timer);
   }, [want, web, read]);
   return !up;
+}
+
+/** How long a surface whose sheet the host refused leaves the popup to the others before it tries again. */
+export const REFUSED_RETRY_MS = 2000;
+
+/**
+ * a-close-is-a-press: a phone sheet that opens by itself (setup, What's new). On the web Paseo draws no sheet from a
+ * panel that is off screen (a closed phone sidebar stays mounted as one) and answers `open` with a close at once. That
+ * is the host's refusal, not the developer's: a close counts only while the sheet is open and after it was drawn. A
+ * refusal goes to `onRefused`, so another surface can draw it.
+ */
+export function AutoSheet({ title, open, onClose, onRefused, onDrawn, children }: { title: string; open: boolean; onClose: () => void; onRefused?: () => void; onDrawn?: () => void; children?: ReactNode }) {
+  const drawn = useRef(false);
+  useEffect(() => { if (!open) drawn.current = false; }, [open]);
+  return <Modal title={title} open={open} onOpenChange={next => {
+    if (next || !open) return;
+    if (drawn.current) onClose(); else onRefused?.();
+  }}>
+    <Modal.Content scrollable={false} contentContainerStyle={{ padding: 0, gap: 0 }} style={{ flex: 1 }}>
+      <Drawn mark={drawn} onDrawn={onDrawn} />
+      <View {...LAYER_PROPS} />
+      {children}
+    </Modal.Content>
+  </Modal>;
+}
+function Drawn({ mark, onDrawn }: { mark: { current: boolean }; onDrawn?: () => void }) {
+  useEffect(() => { mark.current = true; }, [mark]);
+  // Before the paint, so the empty sheet of a SheetProbe is never seen.
+  useLayoutEffect(() => { onDrawn?.(); }, []);
+  return null;
+}
+
+/** A retry's sheet: empty, so asking the host again reads nothing. Drawn, the gate mounts the real one in its place. */
+export function SheetProbe({ open, onRefused, onDrawn }: { open: boolean; onRefused: () => void; onDrawn: () => void }) {
+  return <AutoSheet title="" open={open} onClose={onDrawn} onRefused={onRefused} onDrawn={onDrawn} />;
+}
+
+/**
+ * For the gate around an AutoSheet. While `refused`, this surface leaves the popup to the others; then it asks the host
+ * again with a SheetProbe (`probing`), and goes back to the real sheet once that was drawn.
+ */
+export function useRefused(release: () => void): { refused: boolean; probing: boolean; onRefused: () => void; onDrawn: () => void } {
+  const [state, setState] = useState<"no" | "refused" | "probing">("no");
+  useEffect(() => {
+    if (state !== "refused") return;
+    const timer = setTimeout(() => setState("probing"), REFUSED_RETRY_MS);
+    return () => clearTimeout(timer);
+  }, [state]);
+  return { refused: state === "refused", probing: state === "probing", onRefused: () => { setState("refused"); release(); }, onDrawn: () => setState("no") };
 }

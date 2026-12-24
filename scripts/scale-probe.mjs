@@ -8,7 +8,7 @@
 //     running for an earlier commit of main), or start one; exit 0 with a "suspect, probe <url>" warning. Exit 1 only
 //     when no probe could be had.
 //   node scripts/scale-probe.mjs --judge --run <id>
-//     what scale-drift-judge.yml runs when a probe finishes: driftJudgement on every pair that counts for its head (this
+//     what scale-drift-judge.yml runs, started by each probe's last job (every-finished-probe-is-judged): driftJudgement on every pair that counts for its head (this
 //     commit's, and other probes' of the same server, pool-only-the-same-server). Red on a confirmed step or a probe that
 //     gave no verdict; green otherwise, with a warning that says "can't tell" when it can't. Opens or updates the drift
 //     alert issue on a confirmed step either way and on PROBE_MAX_PAIRS undecided pairs, and closes it when a later commit of main
@@ -28,7 +28,7 @@
 //   node scripts/scale-probe.mjs --verdict --run <id>                     judge a finished one (exit 0 cleared, 1 confirmed, 2 otherwise)
 //
 // Starting a probe needs a token that may start workflows (actions: write: the releaser's, or scale-drift-probe's
-// job token); the judge's needs issues: write; the probe itself runs on a read-only token.
+// job token); the judge's needs issues: write; the probe's pairs run on a read-only token (its last job may only start the judge).
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { appendFileSync } from "node:fs";
@@ -50,6 +50,8 @@ const WAIT_MS = WAIT_MIN * Number(process.env.SCALE_PROBE_MINUTE_MS || 60_000);
  */
 const GO_FIRST_MIN_WAIT = 5;
 const WORKFLOW = "scale-probe.yml";
+/** How long the judge waits for the probe that started it to complete: seconds, normally. */
+const JUDGE_WAIT_MS = 2 * Number(process.env.SCALE_PROBE_MINUTE_MS || 60_000);
 
 const gh = async (...args) => (await exec(GH, args, { maxBuffer: 256 * 1024 * 1024 })).stdout;
 const api = async path => JSON.parse(await gh("api", path));
@@ -320,7 +322,8 @@ const probeRuns = async () => (await api(`repos/${repo}/actions/workflows/${WORK
  * Everything that counts for `head`: its verdict over its own pairs and every other probe's of the same base commit and
  * the same server fingerprint (pooledPairs), its unfinished run if one is going, and its next round (null when none is
  * left). A run's conclusion never matters for its finished pairs: a cancelled or failed run's complete ones count like any
- * other, so nothing is chosen by what it read. Another run is read whole only once its first pair shows the fingerprint: its pairs all measured one tree.
+ * other, so nothing is chosen by what it read. Another run is read whole only once one of its pairs shows the fingerprint: its
+ * pairs all measured one tree, and a job that printed none hides nothing (its own pair still doesn't pool).
  */
 async function evidence(base, head) {
   const mine = [], theirs = [];
@@ -329,7 +332,7 @@ async function evidence(base, head) {
   const server = own.find(o => o.pair?.server)?.pair.server ?? null;
   const others = [];
   if (server) for (let i = 0; i < theirs.length; i += 6) others.push(...(await Promise.all(theirs.slice(i, i + 6).map(async r => {
-    const probe = await legsOf(r.id, o => !!o.pair);
+    const probe = await legsOf(r.id, o => !!o.pair?.server);
     return probe.at(-1)?.pair?.server === server ? legsOf(r.id) : [];
   }))).flat());
   const pairs = pooledPairs(own, others); const verdict = probeVerdict(pairs);
@@ -359,11 +362,11 @@ async function movedOn(head) {
   return !files || files.length >= 300 || files.some(f => SHIPPED.test(f.filename) || SHIPPED.test(f.previous_filename ?? ""));
 }
 
-async function waitFor(run) {
-  const deadline = Date.now() + WAIT_MS;
+async function waitFor(run, waitMs = WAIT_MS, pollMs = POLL_MS) {
+  const deadline = Date.now() + waitMs;
   while (run.status !== "completed") {
     if (Date.now() >= deadline) return { run, timedOut: true };
-    await sleep(POLL_MS);
+    await sleep(pollMs);
     run = await api(`repos/${repo}/actions/runs/${run.id}`);
   }
   return { run, timedOut: false };
@@ -433,8 +436,10 @@ if (has("start")) {
           starting = false;
           probe = !e.nextRound ? noRound(probe, head) : { ...probe, next: more ? `Started ${PROBE_PAIRS} more pairs, ${roundName(e.nextRound)}: ${more.html_url}; ${ABOUT}` : `The next round never started (${failed})` };
           if (cancelled) probe.next = `${cancelled[0].toUpperCase()}${cancelled.slice(1)}. ${probe.next}`;
-          // No pair read and none coming: no verdict at all, so no release goes on over it, a beta neither.
-          if (!more && !probe.read) probe = { state: "unavailable", why: cancelled ?? "the probe could not be read (none of its pairs gave a reading)", ...(probe.byHand ? { byHand: probe.byHand } : {}) };
+          // No pair judged and none coming: no verdict at all, so no release goes on over it, a beta neither. One to three
+          // pairs read judge nothing (a look needs PROBE_PAIRS), so they count as none here.
+          const unjudged = probe.read ? `the probe could not be judged (${probe.read} pair${probe.read === 1 ? "" : "s"} read, a verdict needs ${PROBE_PAIRS})` : "the probe could not be read (none of its pairs gave a reading)";
+          if (!more && !probe.pairs) probe = { state: "unavailable", why: cancelled ?? unjudged, ...(probe.byHand ? { byHand: probe.byHand } : {}) };
         }
       }
       if (probe.state !== "unavailable") report(probe);
@@ -468,8 +473,16 @@ if (has("start")) {
   if (run) console.log(`::warning title=scale-drift suspect::main's test:scale level moved past the drift limit. Suspect until the same-runner paired probe decides (scale-drift-judge.yml judges it when it finishes): probe ${run.html_url}`);
   else { console.log(`::error::scale-drift saw a step and couldn't get a paired probe for ${head}: ${why}`); process.exitCode = 1; }
 } else if (has("judge")) {
-  const run = await api(`repos/${repo}/actions/runs/${arg("run")}`);
-  const [base, head] = headOf(run);
+  // every-finished-probe-is-judged: the probe's own last job starts the judge, so the run may still be finishing here;
+  // read before it completes, it would count as a round still running.
+  const id = arg("run", "") ?? "";
+  if (!/^\d+$/.test(id)) { console.error("--judge needs --run <the probe run's id>"); process.exit(2); }
+  const { run, timedOut } = await waitFor(await api(`repos/${repo}/actions/runs/${id}`), JUDGE_WAIT_MS, Math.min(POLL_MS, 5_000));
+  if ((run.path ?? "").split("@")[0] !== `.github/workflows/${WORKFLOW}`) { console.error(`run ${id} is not a scale probe (${run.path})`); process.exit(2); }
+  if (timedOut) { console.log(`::error::${run.html_url} is still running, so it wasn't judged; once it is done: gh workflow run scale-drift-judge.yml --repo ${repo} -f run=${id}`); process.exit(1); }
+  const [base, named] = headOf(run);
+  // In full, whatever the title says (a run started by hand may name a short sha): --next-round and the alert take it from here.
+  const head = named && await shaOf(named);
   const onMain = base === SCALE_PROBE_BASE && head && await isAncestor(head, (await api(`repos/${repo}/commits/main`)).sha).catch(() => false);
   if (!onMain) console.log(`${run.display_title}: not a drift probe (main against ${SCALE_PROBE_BASE}), nothing to judge`);
   else {

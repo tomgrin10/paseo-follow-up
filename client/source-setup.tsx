@@ -14,10 +14,11 @@ import { errorText } from "../shared/errors";
 import { CONNECTORS_URL, EXPLAIN_FOOT, signInButtons, stateInline, VALUE_LINES, VALUE_MORE_FROM, type SetupCard } from "../shared/source-setup";
 import { Button, IconButton, Switch, text, type Theme } from "./kit";
 import { Field } from "./field";
-import { CopyButton } from "./copy-text";
+import { CopyBlock } from "./copy-text";
 import { Pressable, Text } from "./text";
 import { openLinkQuietly } from "./open-link";
 import { withAlpha, type Colors } from "./theme";
+import { dateText } from "../shared/kept-intl";
 
 const stateKey = ["follow-up", "source-setup-state"];
 
@@ -72,7 +73,7 @@ export function SetupProvider({ theme, send, children }: SetupCtx & { children: 
 const mono = "ui-monospace, Menlo, monospace";
 /** Every setup card's frame: the panel scrolls the newest one into view (web). */
 export const SETUP_CARD_ID = "follow-up-setup-card";
-const clock = (iso: string) => { try { return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); } catch { return ""; } };
+const clock = (iso: string) => { try { return dateText(new Date(iso), [], { hour: "2-digit", minute: "2-digit" }); } catch { return ""; } };
 
 function Frame({ c, compact, icon, title, tone, children }: { c: Colors; compact: boolean; icon: string; title: string; tone?: string; children?: ReactNode }) {
   const t = text(c, compact);
@@ -126,10 +127,9 @@ function Line({ c, compact, name, via, state, tone, detail, more }: { c: Colors;
       {!!detail && <LongText c={c} style={t.meta}>{detail}</LongText>}
       {!inline && <LongText c={c} style={[t.meta, { color: col }]}>{state}</LongText>}
       {!!more && <Toggle c={c} open={details} label="Details" openLabel="Hide details" onPress={() => setDetails(v => !v)} />}
-      {!!more && details && <View style={{ padding: 8, borderRadius: 6, backgroundColor: c.surface2 }}>
+      {!!more && details && <CopyBlock text={more} colors={c} style={{ borderRadius: 6, backgroundColor: c.surface2 }}>
         <Text selectable style={[t.small, { fontFamily: mono }, breaksAll]}>{more}</Text>
-        <View style={{ flexDirection: "row", justifyContent: "flex-end" }}><CopyButton text={more} colors={c} compact={compact} /></View>
-      </View>}
+      </CopyBlock>}
     </View>
   </View>;
 }
@@ -183,10 +183,9 @@ function ConnectCard({ card, c, compact }: { card: Extract<SetupCard, { kind: "c
     try { await ctx.send(`Cancel that: don't add ${card.name}.`); setCancelled(true); } catch (e) { toast.error(errorText(e)); } finally { setBusy(null); }
   };
   return <Frame c={c} compact={compact} icon="FilePen" title={`Connect ${card.name}`}>
-    <View style={{ backgroundColor: c.surface0, borderRadius: 6, borderWidth: 1, borderColor: c.border, padding: 10 }}>
+    <CopyBlock text={card.command} colors={c} style={{ backgroundColor: c.surface0, borderRadius: 6, borderWidth: 1, borderColor: c.border }}>
       <Text selectable style={{ fontFamily: mono, fontSize: 12, lineHeight: 18, color: c.foreground }}>{card.command}</Text>
-      <View style={{ flexDirection: "row", justifyContent: "flex-end" }}><CopyButton text={card.command} colors={c} compact={compact} /></View>
-    </View>
+    </CopyBlock>
     <Text style={t.meta}>{`Changes your Claude Code settings: ${card.scope}. Nothing is read until you turn it on.`}</Text>
     {added ? <Line c={c} compact={compact} name="Added" state={clock(added)} tone="ok" />
       : cancelled ? <Text style={t.meta}>Cancelled. Nothing changed.</Text>

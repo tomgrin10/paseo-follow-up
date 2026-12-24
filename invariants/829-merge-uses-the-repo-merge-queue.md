@@ -15,5 +15,5 @@
    somehow". **One route** (`mergeRoute`, `server/pr-actions.ts`): Graphite's label, else the forge (also how GitHub's
    queue is entered, whatever the shipping workflow), else Graphite's merge; the button, the plan, the dispatch, the
    pending line and the confirming check all read it, so a PR that offers "Add to merge queue" is never merged another
-   way. GitHub enforces its own queue, so a saved No queue can't turn it off (`resolveQueue`) and a queued merge is never
+   way. A repository whose queue takes a label joins by that label (invariant 1234). GitHub enforces its own queue, so a saved No queue can't turn it off (`resolveQueue`) and a queued merge is never
    recorded as merged. Guarded by `tests/merge-queue.test.ts`.

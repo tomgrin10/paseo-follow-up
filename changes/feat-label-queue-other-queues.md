@@ -1,0 +1,1 @@
+- More merge queues work: one where every PR of a stack needs the label, and one you join another way, where a ready PR shows what the queue's check says. Set either in Settings, Pull requests.
