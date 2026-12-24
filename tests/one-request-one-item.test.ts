@@ -68,7 +68,7 @@ test("one-request-one-item: when the plugin clears its row, the same card stays 
 test("one-request-one-item: no merge without the same agent and the same target", () => {
   // An unrelated open card from the same agent stays its own item, and so does the plugin's row.
   const w = empty();
-  block(w, "Approve the billing export in the vendor portal");
+  block(w, "Approve the billing export in the parcel portal");
   w.alerts = [alert()];
   assert.deepEqual(needsYou(w, clock).map(i => i.kind).sort(), ["alert", "question"]);
   holds(w);

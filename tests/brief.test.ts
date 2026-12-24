@@ -28,9 +28,9 @@ const prFacts: PrState = { key: "acme/app#813", number: 813, url: "https://examp
 // ---------- §5.2 precedence, one test per row ----------
 
 test("§5.2 row 1: a permission takes the headline over a pause, an error and the agent's statement, which stays below", () => {
-  const b = pickBrief({ permission: { title: "run the vendor-merge migration on staging", subagent: null }, paused: { note: null, resetsAt: null }, error: { message: "boom" }, agent: decision });
+  const b = pickBrief({ permission: { title: "run the parcel-merge migration on staging", subagent: null }, paused: { note: null, resetsAt: null }, error: { message: "boom" }, agent: decision });
   assert.equal(b.source, "permission"); assert.equal(b.kind, "permission"); assert.equal(b.slim, true);
-  assert.equal(b.ask, "Accept or deny: run the vendor-merge migration on staging");
+  assert.equal(b.ask, "Accept or deny: run the parcel-merge migration on staging");
   assert.deepEqual(b.moves, [], "Paseo's own prompt is the control (F9)");
   assert.equal(b.also?.ask, decision.ask);
   const sub = pickBrief({ permission: { title: "edit config.ts", subagent: { id: "sub1", title: "Reviewer" } } });

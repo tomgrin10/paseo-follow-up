@@ -85,7 +85,7 @@ test("brief-follows-questions: while a linked question is open, only the develop
   assert.equal(shouldReopen(card("answered", "You picked B · x"), open), false);
 });
 
-// Follow-up status surfaces (2026-11-10, wks_4b27f268): every surface reads shared/status.ts.
+// Follow-up status surfaces (2026-11-10, wks_22222222): every surface reads shared/status.ts.
 const at = (ms: number) => new Date(clock - ms).toISOString();
 const batch = (kind: "repairs" | "finish" | "recovery", state: Batch["state"], patch: Partial<Batch> = {}): Batch => ({
   id: `${kind}-${state}`, messageId: "m", attempts: 1, result: "", recipientAgentId: kind === "recovery" ? "recovery-agent" : null, contextPath: null, activityAt: null, acknowledgmentError: null, recoveryHandoffs: [],
@@ -139,11 +139,11 @@ test("no generated workspace state produces contradictory status labels", () => 
   assert.deepEqual(failures, []);
 });
 
-/** wks_4b27f268b5dc2fc6, 2026-11-10: merged and deployed, both tasks done, agent idle, a Done check queued. */
+/** wks_2222222222222222, 2026-11-10: merged and deployed, both tasks done, agent idle, a Done check queued. */
 const screenshot = () => workspace({ enable_auto_sends: true, prs: [merged("latched"), { ...merged("latched"), key: "example/app#2", number: 2 }, { ...merged("latched"), key: "example/app#3", number: 3 }],
   obligations: [obligation("done"), { ...obligation("done"), id: "task-2" }], batches: [batch("finish", "pending", { createdAt: at(7 * 60_000) })] });
 
-test("regression wks_4b27f268: an idle agent with a queued Done check is not 'on it', not 'sending', and never 'sends when idle'", () => {
+test("regression wks_22222222: an idle agent with a queued Done check is not 'on it', not 'sending', and never 'sends when idle'", () => {
   const w = screenshot();
   assert.deepEqual(violations(w, clock), []);
   assert.doesNotMatch(liveLine(w, clock).text, /sends when the agent is idle/);
@@ -159,7 +159,7 @@ test("regression wks_4b27f268: an idle agent with a queued Done check is not 'on
   assert.equal(finish?.title, FINISH_LINE);
 });
 
-test("regression wks_4b27f268: the same workspace once Done reads Done everywhere", () => {
+test("regression wks_22222222: the same workspace once Done reads Done everywhere", () => {
   const w = { ...screenshot(), batches: [], completion: { summary: "Shipped", declaredAt: at(0), unconfirmed: [] } };
   assert.deepEqual(violations(w, clock), []);
   assert.equal(trackedGroup(w, clock), "quiet"); assert.equal(liveLine(w, clock).text, "Ready to archive");
@@ -207,15 +207,15 @@ test("running-is-not-stale: over every agent status, turn history and card, a ru
   const failed = reduce(newEntry("a1"), histories.failed[0], iso(0));
   for (const start of [null, iso(-1)]) assert.equal(liveFlag("running", failed.needs, null, start).needs?.reasons[0]?.reason, "error", `start=${start}`);
   assert.equal(liveFlag("running", failed.needs, null, iso(10)).needs, null);
-  // Fixture (2026-11-10, orchestrator 37bc4ab1): the raw entry, unfiltered, is exactly what Home showed.
-  const stale = reduce(newEntry("37bc4ab1"), histories.failed[0], iso(0));
-  assert.equal(rowViolations({ agentId: "37bc4ab1", status: "running", needs: stale.needs, snooze: null, brief: null, turnStartedAt: iso(15) }, clock)[0]?.id, "running-is-not-stale");
-  assert.deepEqual(rowViolations({ agentId: "37bc4ab1", status: "running", needs: stale.needs, snooze: null, brief: null, turnStartedAt: iso(-1) }, clock), []);
+  // Fixture (2026-11-10, orchestrator aaaaaaaa): the raw entry, unfiltered, is exactly what Home showed.
+  const stale = reduce(newEntry("aaaaaaaa"), histories.failed[0], iso(0));
+  assert.equal(rowViolations({ agentId: "aaaaaaaa", status: "running", needs: stale.needs, snooze: null, brief: null, turnStartedAt: iso(15) }, clock)[0]?.id, "running-is-not-stale");
+  assert.deepEqual(rowViolations({ agentId: "aaaaaaaa", status: "running", needs: stale.needs, snooze: null, brief: null, turnStartedAt: iso(-1) }, clock), []);
   // newest-brief-decides (2026-11-13): a done brief beside an older "No ask stated" finish flag is a violation.
   const finish = { reason: "finished" as const, at: iso(-30), detail: "Nothing new", dedupeKey: "finished" };
   const done = { id: "brief:t63", kind: "done", source: "agent", state: "open", ask: "Nothing needed", at: iso(-5) } as unknown as Parameters<typeof rowViolations>[0]["brief"];
-  assert.equal(rowViolations({ agentId: "37bc4ab1", status: "idle", needs: { reasons: [finish], since: iso(-30) }, snooze: null, brief: done, turnStartedAt: null }, clock)[0]?.id, "newest-brief-decides");
-  assert.deepEqual(rowViolations({ agentId: "37bc4ab1", status: "idle", needs: { reasons: [{ ...finish, at: iso(-1) }], since: iso(-1) }, snooze: null, brief: done, turnStartedAt: null }, clock), []);
+  assert.equal(rowViolations({ agentId: "aaaaaaaa", status: "idle", needs: { reasons: [finish], since: iso(-30) }, snooze: null, brief: done, turnStartedAt: null }, clock)[0]?.id, "newest-brief-decides");
+  assert.deepEqual(rowViolations({ agentId: "aaaaaaaa", status: "idle", needs: { reasons: [{ ...finish, at: iso(-1) }], since: iso(-1) }, snooze: null, brief: done, turnStartedAt: null }, clock), []);
 });
 
 test("automatic-hold-is-not-stale: over every hold, turn and agent, a newer main-agent turn leaves no automatic hold", async () => {

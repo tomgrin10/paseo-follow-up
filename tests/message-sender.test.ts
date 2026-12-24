@@ -21,7 +21,7 @@ import { rm, tempDir } from "./support/store-temp-dir";
  */
 
 const DEVELOPER = "Looks good, also handle empty filters";
-const AGENT_MESSAGE = '<paseo-system version="1" kind="agent-message" source-agent-id="52063653-85d5" message-id="m1" source-agent-title="Release captain">\nPlease start a new workspace for ACME-1500 and go ahead\n</paseo-system>';
+const AGENT_MESSAGE = '<paseo-system version="1" kind="agent-message" source-agent-id="52063653-85d5" message-id="m1" source-agent-title="Release captain">\nPlease start a new workspace for ACME-7500 and go ahead\n</paseo-system>';
 const AGENT_NOTIFICATION = '<paseo-system version="1" kind="agent-notification" source-agent-id="c1" message-id="m2" source-agent-title="Test runner" event="finished">\nAgent c1 (Test runner) finished.\n\n&lt;agent-response&gt;\nyes, all 42 tests pass\n&lt;/agent-response&gt;\n</paseo-system>';
 const SCHEDULE = "<paseo-system>\nScheduled check-in: yes, go ahead\n</paseo-system>";
 const BATCH = "Follow-up batch b-1\n\n- Fix CI on acme/app#12";
@@ -29,7 +29,7 @@ const ANSWER = "Follow-up answer D1 (Which agent?): C — New workspace\nContinu
 const FORWARD_LEGACY = "From Tom via Overseer: use option B";
 /** Paseo 0.18.1+'s form (agent-messages/envelope.js formatAgentMessage): the body, then a marker claiming its length. */
 const mark = (text: string, attrs: Record<string, string>) => `${text}\n\n<paseo-message${Object.entries({ ...attrs, length: String(text.length) }).map(([k, v]) => ` ${k}="${v.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}"`).join("")}/>`;
-const MARKED_MESSAGE = mark("Please start a new workspace for ACME-1500 and go ahead", { kind: "agent-message", "message-id": "m3", "source-agent-id": "52063653-85d5", "source-agent-title": "Release captain" });
+const MARKED_MESSAGE = mark("Please start a new workspace for ACME-7500 and go ahead", { kind: "agent-message", "message-id": "m3", "source-agent-id": "52063653-85d5", "source-agent-title": "Release captain" });
 const MARKED_NOTIFICATION = mark("Agent c1 (Test runner) finished.\n\n<agent-response>\nyes, all 42 tests pass\n</agent-response>", { kind: "agent-notification", "message-id": "m4", "source-agent-id": "c1", "source-agent-title": "Test runner", event: "finished" });
 const MARKED_BATCH = `${MARKED_MESSAGE}\n\n${mark("And keep the old filter as a fallback", { kind: "agent-message", "message-id": "m5", "source-agent-id": "52063653-85d5", "source-agent-title": "Release captain" })}`;
 const FORWARD = "From the developer via the Assistant: use option B";
@@ -40,12 +40,12 @@ const ALL = { DEVELOPER, ...NOT_DEVELOPER };
 
 test("classifier: one category per sender", () => {
   assert.deepEqual(messageSender(DEVELOPER), { kind: "developer", text: DEVELOPER });
-  assert.deepEqual(messageSender(AGENT_MESSAGE), { kind: "agent", event: "message", agentId: "52063653-85d5", title: "Release captain", text: "Please start a new workspace for ACME-1500 and go ahead" });
+  assert.deepEqual(messageSender(AGENT_MESSAGE), { kind: "agent", event: "message", agentId: "52063653-85d5", title: "Release captain", text: "Please start a new workspace for ACME-7500 and go ahead" });
   assert.deepEqual(messageSender(AGENT_NOTIFICATION), { kind: "agent", event: "finished", agentId: "c1", title: "Test runner", text: "yes, all 42 tests pass" });
   // Paseo 0.18.1+: the same senders as trailing markers, a batch of two kept as one sender row with both bodies.
   assert.deepEqual(messageSender(MARKED_MESSAGE), messageSender(AGENT_MESSAGE));
   assert.deepEqual(messageSender(MARKED_NOTIFICATION), messageSender(AGENT_NOTIFICATION));
-  assert.deepEqual(messageSender(MARKED_BATCH), { kind: "agent", event: "message", agentId: "52063653-85d5", title: "Release captain", text: "Please start a new workspace for ACME-1500 and go ahead\n\nAnd keep the old filter as a fallback" });
+  assert.deepEqual(messageSender(MARKED_BATCH), { kind: "agent", event: "message", agentId: "52063653-85d5", title: "Release captain", text: "Please start a new workspace for ACME-7500 and go ahead\n\nAnd keep the old filter as a fallback" });
   // The human send path marks a person's text that holds the syntax as kind="user-message": still the developer.
   assert.deepEqual(messageSender(mark("see <paseo-message/>", { kind: "user-message", "message-id": "u2" })), { kind: "developer", text: "see <paseo-message/>" });
   // Prose that only mentions a marker, or a marker whose length doesn't fit, stays the developer's.
@@ -82,7 +82,7 @@ test("The Chat section (live timeline and transcripts): no raw envelope, only th
     }
   }
   const [agent] = tailSteps([user(AGENT_MESSAGE)]);
-  assert.deepEqual(agent, { kind: "message", from: "From Release captain", text: "Please start a new workspace for ACME-1500 and go ahead" });
+  assert.deepEqual(agent, { kind: "message", from: "From Release captain", text: "Please start a new workspace for ACME-7500 and go ahead" });
   assert.deepEqual(tailSteps([user(AGENT_NOTIFICATION)])[0], { kind: "message", from: "Test runner finished", text: "yes, all 42 tests pass" });
   assert.deepEqual(tailSteps([user(FORWARD)])[0], { kind: "message", from: "You, via the Assistant", text: "use option B" });
   assert.deepEqual(tailSteps([user(SCHEDULE)]), [], "schedule fires aren't steps");
@@ -104,7 +104,7 @@ test("Summary inputs and discovery's goal: only the developer's words, never an 
 });
 
 test("linked items: another agent's message is prose, never the developer's strong evidence", () => {
-  const refs = timelineRefs([{ seqStart: 1, item: user(AGENT_MESSAGE.replace("ACME-1500", "https://linear.app/acme/issue/ACME-1500")) }]);
+  const refs = timelineRefs([{ seqStart: 1, item: user(AGENT_MESSAGE.replace("ACME-7500", "https://linear.app/acme/issue/ACME-7500")) }]);
   assert.ok(refs.every(r => !r.strong), "agent text is weak evidence");
   assert.equal(timelineRefs([{ seqStart: 1, item: user(`${FORWARD} https://linear.app/acme/issue/ACME-2`) }]).length, 0, "forwards are Follow-up's own text");
 });
@@ -148,7 +148,7 @@ test("approvesNewWorkspace: an agent's message, notification, schedule or forwar
     tight: async () => false, workspaces: async () => [], sources: sources(ledger) } as never);
   await overseer.start(paseo);
   const ov = (await overseer.state()).agentId!;
-  const plan = async (items: unknown[]) => { tail = items; return (await overseer.act(paseo, ov, "start_workspace", { task: "ACME-1500 fix it", project: "acme-app" }) as { planId: string | null }).planId; };
+  const plan = async (items: unknown[]) => { tail = items; return (await overseer.act(paseo, ov, "start_workspace", { task: "ACME-7500 fix it", project: "acme-app" }) as { planId: string | null }).planId; };
   for (const [name, text] of Object.entries(NOT_DEVELOPER)) {
     if (name === "ANSWER") continue;
     assert.equal(await plan([user(text)]), null, `${name} must not approve a new workspace`);

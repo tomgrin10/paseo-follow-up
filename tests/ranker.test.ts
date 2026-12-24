@@ -19,21 +19,21 @@ const ws = (id: string, patch: Partial<WorkstreamRow> = {}): WorkstreamRow => ({
   activity: null, activityAt: new Date(NOW).toISOString(), priority: null, keys: [], dormant: false, ...patch,
 });
 const ROWS = [
-  ws("scim", { title: "Okta SCIM sync", keys: ["ACME-1312"], group: "needs", ask: "Pick A or B for nested groups" }),
-  ws("export", { title: "Vendor risk CSV export", keys: ["ACME-113"] }),
+  ws("moss", { title: "Fern moss sync", keys: ["ACME-2468"], group: "needs", ask: "Pick A or B for empty pots" }),
+  ws("export", { title: "Parcel label CSV export", keys: ["ACME-45"] }),
   ws("old", { title: "Old spike", dormant: true, group: "quiet" }),
 ];
 const LINEAR = [
-  { key: "ACME-1312", title: "SCIM nested groups", priority: "Urgent", status: "In Progress", due: "2026-11-10", project: "Identity", milestone: "Okta GA", url: "https://linear.app/x/issue/ACME-1312" },
-  { key: "ACME-1500", title: "Audit log retention", priority: "High", status: "Todo", due: null, project: null, milestone: null, url: "https://linear.app/x/issue/ACME-1500", change: "raised Low → High" },
+  { key: "ACME-2468", title: "Moss empty pots", priority: "Urgent", status: "In Progress", due: "2026-11-10", project: "Garden", milestone: "Fern launch", url: "https://linear.app/x/issue/ACME-2468" },
+  { key: "ACME-7500", title: "Audit log retention", priority: "High", status: "Todo", due: null, project: null, milestone: null, url: "https://linear.app/x/issue/ACME-7500", change: "raised Low → High" },
 ];
 const reply = (over: object = {}) => JSON.stringify({
   priorities: [
-    { workspace: "export", score: 60, reason: "Review requested by Avi", sources: [{ kind: "github", label: "#113", url: "https://evil.example/x" }] },
-    { workspace: "scim", score: 40, reason: "ACME-1312 · Urgent · due today\nsecond line", sources: [{ kind: "linear", label: "ACME-1312", url: "https://linear.app/x/issue/ACME-1312" }] },
+    { workspace: "export", score: 60, reason: "Review requested by Avi", sources: [{ kind: "github", label: "#45", url: "https://evil.example/x" }] },
+    { workspace: "moss", score: 40, reason: "ACME-2468 · Urgent · due today\nsecond line", sources: [{ kind: "linear", label: "ACME-2468", url: "https://linear.app/x/issue/ACME-2468" }] },
     { workspace: "ghost", score: 99, reason: "made up", sources: [] },
   ],
-  notStarted: [{ key: "ACME-1500", title: "Audit log retention", reason: "High, no workspace yet" }, { key: "ACME-1312", title: "dup", reason: "covered" }, { key: "ACME-9999", title: "invented", reason: "x" }],
+  notStarted: [{ key: "ACME-7500", title: "Audit log retention", reason: "High, no workspace yet" }, { key: "ACME-2468", title: "dup", reason: "covered" }, { key: "ACME-9999", title: "invented", reason: "x" }],
   ...over,
 });
 
@@ -46,9 +46,9 @@ function fixture(t: any, opts: { tight?: () => boolean; sources?: Partial<RankSo
     const priorities = new PriorityStore(dir);
     const sources: RankSources = {
       async linear() { reads.linear++; return LINEAR; },
-      async slack() { reads.slack++; return [{ where: "DM with Alex", who: "Dana Levi", text: "can you look at the SCIM PR?", at: "2026-11-10 09:00" }]; },
-      async github() { reads.github++; return [{ repo: "acme/app", number: 113, title: "Vendor risk CSV export", url: "https://github.com/acme/app/pull/113", author: "avi" }]; },
-      async planning() { reads.planning++; return { title: "Week 46", url: "https://claude.ai/artifact/abc", items: [{ level: "milestone", title: "Okta GA", keys: ["ACME-1312"] }] }; },
+      async slack() { reads.slack++; return [{ where: "DM with Alex", who: "Dana Levi", text: "can you look at the Moss PR?", at: "2026-11-10 09:00" }]; },
+      async github() { reads.github++; return [{ repo: "acme/app", number: 45, title: "Parcel label CSV export", url: "https://github.com/acme/app/pull/45", author: "avi" }]; },
+      async planning() { reads.planning++; return { title: "Week 46", url: "https://claude.ai/artifact/abc", items: [{ level: "milestone", title: "Fern launch", keys: ["ACME-2468"] }] }; },
       ...opts.sources,
     };
     let rows = opts.rows ?? ROWS;
@@ -67,15 +67,15 @@ test("ranker: set_priorities from the ranker stores its ranking, replacing the l
   assert.equal(r.ok, true); assert.equal(r.skipped, null); assert.equal(f.calls.length, 1);
   assert.equal(f.calls[0].model, "sonnet", "the model comes from the ranker role, not the call site");
   const stored = await f.priorities.read();
-  assert.deepEqual(stored.map(p => [p.workspaceId, p.score]), [["export", 60], ["scim", 40]], "the model's scores as given; unknown workspace and the stale one gone");
-  const scim = stored.find(p => p.workspaceId === "scim")!;
-  assert.equal(scim.reason, "ACME-1312 · Urgent · due today", "one line");
-  assert.equal(scim.by, "ranker");
+  assert.deepEqual(stored.map(p => [p.workspaceId, p.score]), [["export", 60], ["moss", 40]], "the model's scores as given; unknown workspace and the stale one gone");
+  const moss = stored.find(p => p.workspaceId === "moss")!;
+  assert.equal(moss.reason, "ACME-2468 · Urgent · due today", "one line");
+  assert.equal(moss.by, "ranker");
   assert.equal(stored.find(p => p.workspaceId === "export")!.sources[0].url, undefined, "a url the material didn't have is dropped");
-  assert.equal(scim.sources[0].url, "https://linear.app/x/issue/ACME-1312");
-  assert.deepEqual(r.notStarted.map(n => n.key), ["ACME-1500"], "read from the queue, not the model: raised to High, no workstream (the model's invented and covered keys are ignored)");
+  assert.equal(moss.sources[0].url, "https://linear.app/x/issue/ACME-2468");
+  assert.deepEqual(r.notStarted.map(n => n.key), ["ACME-7500"], "read from the queue, not the model: raised to High, no workstream (the model's invented and covered keys are ignored)");
   assert.deepEqual(r.dropped, ["ghost"]);
-  assert.equal(r.priorities.find(p => p.workspaceId === "scim")!.title, "Okta SCIM sync");
+  assert.equal(r.priorities.find(p => p.workspaceId === "moss")!.title, "Fern moss sync");
   assert.equal(r.costUsd, 0.012);
 });
 
@@ -155,7 +155,7 @@ test("ranker: a failing source is reported, not fatal; the plan is read once a d
   assert.deepEqual((await f.ranker.state()).errors, { slack: "mcpproxy down" }, "the failed read's line, for Settings → Morning brief's Sources");
   assert.deepEqual(logged, ["[follow-up] ranker: slack read failed: mcpproxy down"], "the daemon log says why");
   assert.match(f.calls[0].prompt, /SLACK[^\n]*:\n\(none\)/);
-  assert.match(f.calls[0].prompt, /milestone · Okta GA · ACME-1312/);
+  assert.match(f.calls[0].prompt, /milestone · Fern launch · ACME-2468/);
   f.setNow(NOW + 2 * 3_600_000); await f.ranker.run({ trigger: "manual", force: true });
   assert.equal(f.reads.planning, 1, "cached for a day");
   assert.equal((await f.ranker.status()).healthLine, "Chat unavailable");
@@ -183,8 +183,8 @@ test("rank inputs: the hash ignores order, the prompt stays inside its cap and d
 
 test("rank reply: unknown workspaces, duplicates and invented keys never reach Home", () => {
   const inputs: RankInputs = { workstreams: ROWS.map(rankWorkstream), linear: LINEAR, slack: [], github: [], planning: null };
-  const { priorities } = toPriorities({ priorities: [{ workspace: "scim", score: 10, reason: "first one", sources: [] }, { workspace: "scim", score: 90, reason: "second one", sources: [] }], notStarted: [] }, inputs, new Date(NOW).toISOString());
-  assert.deepEqual(priorities.map(p => [p.workspaceId, p.score, p.reason]), [["scim", 10, "first one"]]);
+  const { priorities } = toPriorities({ priorities: [{ workspace: "moss", score: 10, reason: "first one", sources: [] }, { workspace: "moss", score: 90, reason: "second one", sources: [] }], notStarted: [] }, inputs, new Date(NOW).toISOString());
+  assert.deepEqual(priorities.map(p => [p.workspaceId, p.score, p.reason]), [["moss", 10, "first one"]]);
 });
 
 test("rank window: the developer's workdays, 08:00–20:00 in their zone, never a fixed one", () => {
@@ -213,8 +213,8 @@ test("sources: Linear, Slack and GitHub parse tolerantly; the plan reader may on
   assert.deepEqual(rankIssue(one), { key: "ACME-1", title: "One", priority: "Urgent", status: "In Progress", due: "2026-11-10", project: "Identity", milestone: null, url: null, change: "new" });
   assert.equal(rankIssue({ ...one, priority: 0 }).priority, null, "No priority reads as none");
   assert.equal(parseIssuePage("not json").readable, false);
-  const slack = parseSlackSearch(JSON.stringify({ results: "1. DM with Alex, Dana Levi - Dana Levi: can you look at the SCIM PR?… 2026-11-09 18:12:18 IST\n2. DM with Alex, GitHub - GitHub: Review completed. 2026-11-09 18:12:16 IST\n3. #dev, Alex Example - Alex Example: on it 2026-11-09 18:00:00 IST\n" }), "Alex Example");
-  assert.deepEqual(slack, [{ where: "DM with Alex", who: "Dana Levi", text: "can you look at the SCIM PR?", at: "2026-11-09 18:12:18 IST" }], "bots and the developer's own messages dropped");
+  const slack = parseSlackSearch(JSON.stringify({ results: "1. DM with Alex, Dana Levi - Dana Levi: can you look at the Moss PR?… 2026-11-09 18:12:18 IST\n2. DM with Alex, GitHub - GitHub: Review completed. 2026-11-09 18:12:16 IST\n3. #dev, Alex Example - Alex Example: on it 2026-11-09 18:00:00 IST\n" }), "Alex Example");
+  assert.deepEqual(slack, [{ where: "DM with Alex", who: "Dana Levi", text: "can you look at the Moss PR?", at: "2026-11-09 18:12:18 IST" }], "bots and the developer's own messages dropped");
   assert.equal(canonicalArtifactUrl("https://claude.ai/artifact/Piy123?share=SECRET#x"), "https://claude.ai/artifact/Piy123", "no share key travels");
   assert.equal(canonicalArtifactUrl("https://evil.example/artifact/x"), null);
   const args = planArgs({ prompt: "", system: "s", provider: "claude", model: "sonnet", thinking: null, timeoutMs: 1, signal: new AbortController().signal });
@@ -227,18 +227,18 @@ test("plan reader: the Artifact tool's env survives the no-nonessential-traffic 
   assert.equal(env.CLAUDE_CODE_ARTIFACT, "1");
   assert.equal("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC" in env, false, "Claude Code drops the Artifact tool when nonessential traffic is off");
   assert.equal(childEnv().CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, "1", "other jobs keep it off");
-  const parsed = planReplySchema.parse({ title: "Week 46", items: ["ACME-1312 Okta SCIM GA this week", { level: "milestone", title: "Compliance exports", keys: ["ACME-1431"] }, 42] });
-  assert.deepEqual(parsed.items, [{ level: "item", title: "ACME-1312 Okta SCIM GA this week", keys: ["ACME-1312"] }, { level: "milestone", title: "Compliance exports", keys: ["ACME-1431"] }]);
+  const parsed = planReplySchema.parse({ title: "Week 46", items: ["ACME-2468 Fern moss GA this week", { level: "milestone", title: "Compliance exports", keys: ["ACME-4310"] }, 42] });
+  assert.deepEqual(parsed.items, [{ level: "item", title: "ACME-2468 Fern moss GA this week", keys: ["ACME-2468"] }, { level: "milestone", title: "Compliance exports", keys: ["ACME-4310"] }]);
 });
 
 test("rank reply: reasons never repeat the source chip, and a reply without one gets the workspace's own fact", () => {
   const inputs: RankInputs = { workstreams: ROWS.map(rankWorkstream), linear: LINEAR, slack: [], github: [], planning: null };
   const { priorities } = toPriorities({ priorities: [
     { workspace: "export", score: 80, reason: "Slack: Dana asked twice", sources: [{ kind: "slack", label: "Dana" }] },
-    { workspace: "scim", score: 30, reason: "", sources: [{ kind: "paseo", label: "Activity" }] },
+    { workspace: "moss", score: 30, reason: "", sources: [{ kind: "paseo", label: "Activity" }] },
   ], notStarted: [] }, inputs, new Date(NOW).toISOString());
   assert.equal(priorities[0].reason, "Dana asked twice");
-  assert.deepEqual([priorities[1].reason, priorities[1].sources], ["Pick A or B for nested groups", [{ kind: "paseo", label: "Paseo" }]], "never an empty line: its open ask");
+  assert.deepEqual([priorities[1].reason, priorities[1].sources], ["Pick A or B for empty pots", [{ kind: "paseo", label: "Paseo" }]], "never an empty line: its open ask");
 });
 
 test("ranker: the ranker role picks the provider, model and effort (Settings → Agents)", async t => {
@@ -292,7 +292,7 @@ test("codex fix 2: empty reasons get one small follow-up for just those workspac
   assert.equal(by.get("w7")!.reason, "#707 open", "the follow-up skipped it too: Paseo's own fact");
   assert.ok(r.priorities.every(p => p.reason.length >= 3), "no ranked workspace without a reason");
   assert.equal((await f.ranker.state()).last?.retried, true);
-  assert.deepEqual(emptyReasons({ priorities: [{ workspace: "scim", score: 1, reason: "n/a", sources: [] }, { workspace: "export", score: 1, reason: "-", sources: [] }], notStarted: [] }, { workstreams: ROWS.map(rankWorkstream), linear: [], slack: [], github: [], planning: null }), ["scim", "export"]);
+  assert.deepEqual(emptyReasons({ priorities: [{ workspace: "moss", score: 1, reason: "n/a", sources: [] }, { workspace: "export", score: 1, reason: "-", sources: [] }], notStarted: [] }, { workstreams: ROWS.map(rankWorkstream), linear: [], slack: [], github: [], planning: null }), ["moss", "export"]);
   assert.equal(paseoReason(rankWorkstream(ws("x", { prs: [{ key: "a/b#9", number: 9, state: "OPEN", checks: "failed", threads: 0, url: null }] }))), "#9 checks failed");
   const reduced = reasonInputs({ workstreams: ROWS.map(rankWorkstream), linear: LINEAR, slack: [], github: [], planning: null }, ["export"]);
   assert.deepEqual([reduced.workstreams.map(w => w.id), reduced.linear.map(i => i.key)], [["export"], []], "only its own material");
@@ -314,7 +314,7 @@ test("codex fix 3: rank-now starts the run and returns at once; status shows it 
   release();
   await until(async () => !((await f.ranker.status()).running));
   const st = await f.ranker.status();
-  assert.equal(st.running, false); assert.equal(st.last?.ok, true); assert.equal(st.last?.top, "Vendor risk CSV export", "the new top row, for the toast");
+  assert.equal(st.running, false); assert.equal(st.last?.ok, true); assert.equal(st.last?.top, "Parcel label CSV export", "the new top row, for the toast");
   assert.equal(st.last?.provider, "claude");
 });
 
@@ -411,7 +411,7 @@ test("ranker: a reply that isn't JSON is asked once more; a second failure fails
   const r = await f.ranker.run({ trigger: "manual" });
   assert.equal(r.ok, true, r.error ?? "");
   assert.equal(f.calls.length, 2);
-  assert.deepEqual((await f.priorities.read()).map(p => p.workspaceId), ["export", "scim"]);
+  assert.deepEqual((await f.priorities.read()).map(p => p.workspaceId), ["export", "moss"]);
   assert.equal(r.costUsd, 0.024, "both calls are counted");
 
   const g = await fixture(t, { reply: () => "still not JSON" });

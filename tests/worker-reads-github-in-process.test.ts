@@ -56,7 +56,7 @@ test("worker-reads-github-in-process: no read path spawns gh; tokens resolve onc
   // Every read path, default wiring.
   const deployments = new Deployments(undefined, registry, undefined, undefined, acmeDeploy);
   const github = new Github(undefined, undefined, deployments);
-  const merged = pr({ repo: "acme/acme-poc", key: "acme/acme-poc#1", snapshot: { ...pr().snapshot!, state: "MERGED", mergeCommit: "a".repeat(40) } });
+  const merged = pr({ repo: "acme/parcel-tracker", key: "acme/parcel-tracker#1", snapshot: { ...pr().snapshot!, state: "MERGED", mergeCommit: "a".repeat(40) } });
   await github.observe([pr(), merged]);
   await deployments.observe([merged]);
   await new ReviewerSuggestions().suggest("example/app");

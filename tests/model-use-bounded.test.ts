@@ -57,7 +57,7 @@ test("Summaries ahead of time are paced per hour on a fresh install with many wo
   const dir = await tempDir(t, "model-use-");
   const many = Array.from({ length: 40 }, (_, i) => workspace({ id: `w${i}`, title: `acme ${i}`, goal: `Goal ${i}`, mainAgentId: `a${i}` }));
   let calls = 0;
-  const runner: Runner = async () => { calls++; return { text: JSON.stringify({ sentence: "Speed up the vendor page so it loads fast." }), costUsd: 0.001, inputTokens: 1500, outputTokens: 40 }; };
+  const runner: Runner = async () => { calls++; return { text: JSON.stringify({ sentence: "Speed up the parcel page so it loads fast." }), costUsd: 0.001, inputTokens: 1500, outputTokens: 40 }; };
   const s = new AboutService({
     store: testStore(AboutStore, dir), jobs: new AiJobs({ runner, logPath: join(dir, USAGE_FILE), now: () => clock }), sources: { linear: async () => null, slack: async () => null, pr: async () => null } as never,
     workspace: async id => many.find(w => w.id === id) ?? null, context: () => ({ async history() { return { first: [], items: [], source: "live" as const }; }, async subagents() { return []; } }),

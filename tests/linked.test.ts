@@ -14,19 +14,19 @@ const withTeams = (keys = ["ACME"]) => { const f = emptyLinkedFile(); setTeams(f
 const items = (f: LinkedFile, w = "w1") => f.workspaces[w]?.items.map(i => i.key) ?? [];
 
 test("identity: a Linear URL and its bare key are one item; Slack replies collapse to the thread; PRs are refused", () => {
-  assert.equal(classifyLink("https://linear.app/acme/issue/ACME-1312/vendor-sync")?.key, "ACME-1312");
-  assert.equal(classifyLink("acme-1312")?.key, "ACME-1312");
+  assert.equal(classifyLink("https://linear.app/acme/issue/ACME-2468/parcel-sync")?.key, "ACME-2468");
+  assert.equal(classifyLink("acme-2468")?.key, "ACME-2468");
   assert.equal(classifyLink("https://acme.slack.com/archives/C01/p1700000000000100?thread_ts=1699999999.000200")?.key, "slack:C01/1699999999.000200");
   assert.equal(classifyLink("https://github.com/acme/app/pull/12")?.kind, "pr");
   assert.deepEqual(classifyLink("https://github.com/acme/app/issues/882#issuecomment-1"), { kind: "issue", key: "acme/app#882", url: "https://github.com/acme/app/issues/882" });
   assert.equal(classifyLink("https://www.rfc-editor.org/rfc/rfc4180"), null, "a generic URL only when linked on purpose");
   assert.equal(classifyLink("https://www.rfc-editor.org/rfc/rfc4180#section-2", true)?.key, "https://www.rfc-editor.org/rfc/rfc4180");
   const ws = emptyWorkspaceLinks();
-  upsertItem(ws, { key: "ACME-1312", kind: "linear", url: null, origin: "extracted" }, clock);
-  upsertItem(ws, { key: "ACME-1312", kind: "linear", url: "https://linear.app/acme/issue/ACME-1312", title: "Vendor sync drops SCIM groups", origin: "registered", by: "main", why: "started from this" }, clock + 1);
+  upsertItem(ws, { key: "ACME-2468", kind: "linear", url: null, origin: "extracted" }, clock);
+  upsertItem(ws, { key: "ACME-2468", kind: "linear", url: "https://linear.app/acme/issue/ACME-2468", title: "Parcel sync drops moss pots", origin: "registered", by: "main", why: "started from this" }, clock + 1);
   assert.equal(ws.items.length, 1);
-  assert.deepEqual([ws.items[0].origin, ws.items[0].why, ws.items[0].url], ["registered", "started from this", "https://linear.app/acme/issue/ACME-1312"]);
-  upsertItem(ws, { key: "ACME-1312", kind: "linear", url: null, origin: "extracted", why: "noise" }, clock + 2);
+  assert.deepEqual([ws.items[0].origin, ws.items[0].why, ws.items[0].url], ["registered", "started from this", "https://linear.app/acme/issue/ACME-2468"]);
+  upsertItem(ws, { key: "ACME-2468", kind: "linear", url: null, origin: "extracted", why: "noise" }, clock + 2);
   assert.equal(ws.items[0].origin, "registered", "a less trusted origin never downgrades");
 });
 
@@ -34,44 +34,44 @@ test("validation: non-issues never become items; Linear decides; not-found is re
   const f = withTeams();
   assert.equal(noteCandidate(f, "w1", "STATUS-1025", clock), false, "STATUS isn't a Linear team");
   assert.equal(noteCandidate(f, "w1", "REVISION-2026", clock), false);
-  assert.equal(noteCandidate(f, "w1", "ACME-1312", clock), true);
+  assert.equal(noteCandidate(f, "w1", "ACME-2468", clock), true);
   assert.equal(noteCandidate(f, "w1", "ACME-99999", clock), true);
-  assert.equal(noteCandidate(f, "w1", "ACME-1390", clock), true);
+  assert.equal(noteCandidate(f, "w1", "ACME-3900", clock), true);
   assert.deepEqual(items(f), [], "candidates never render");
   assert.deepEqual(linkedCounts(f.workspaces.w1), {});
-  applyCheck(f, "ACME-1312", { found: { title: "Vendor sync drops SCIM groups", state: "In Progress", url: "https://linear.app/acme/issue/ACME-1312" } }, clock);
+  applyCheck(f, "ACME-2468", { found: { title: "Parcel sync drops moss pots", state: "In Progress", url: "https://linear.app/acme/issue/ACME-2468" } }, clock);
   applyCheck(f, "ACME-99999", { found: null }, clock);
-  applyCheck(f, "ACME-1390", { error: "Linear unreachable" }, clock);
-  assert.deepEqual(items(f), ["ACME-1312"]); assert.equal(f.workspaces.w1.items[0].statusTone, "active");
+  applyCheck(f, "ACME-3900", { error: "Linear unreachable" }, clock);
+  assert.deepEqual(items(f), ["ACME-2468"]); assert.equal(f.workspaces.w1.items[0].statusTone, "active");
   assert.ok(f.rejected["ACME-99999"]);
   assert.equal(noteCandidate(f, "w2", "ACME-99999", clock), false, "a rejected key is never checked again, in any workspace");
   assert.deepEqual(dueChecks(f, clock), [], "the failed one waits an hour");
-  assert.deepEqual(dueChecks(f, clock + 3_600_001), [{ workspaceId: "w1", key: "ACME-1390" }]);
-  for (let i = 0; i < 3; i++) applyCheck(f, "ACME-1390", { error: "Linear unreachable" }, clock);
+  assert.deepEqual(dueChecks(f, clock + 3_600_001), [{ workspaceId: "w1", key: "ACME-3900" }]);
+  for (let i = 0; i < 3; i++) applyCheck(f, "ACME-3900", { error: "Linear unreachable" }, clock);
   assert.deepEqual(f.workspaces.w1.candidates, [], "dropped after its retries, still never an item");
-  assert.deepEqual(items(f), ["ACME-1312"]);
+  assert.deepEqual(items(f), ["ACME-2468"]);
 });
 
 test("unknown teams: candidates wait; when the list arrives, the ones that aren't teams go", () => {
   const f = emptyLinkedFile();
-  noteCandidate(f, "w1", "STATUS-1025", clock); noteCandidate(f, "w1", "ACME-1312", clock);
+  noteCandidate(f, "w1", "STATUS-1025", clock); noteCandidate(f, "w1", "ACME-2468", clock);
   assert.deepEqual(dueChecks(f, clock), [], "no checks until the team list is known");
   setTeams(f, parseLinearTeams(JSON.stringify({ teams: [{ id: "t1", key: "ACME", name: "Acme" }, { id: "t2", key: "OPS" }] })), clock);
-  assert.deepEqual(f.workspaces.w1.candidates.map(c => c.key), ["ACME-1312"]);
+  assert.deepEqual(f.workspaces.w1.candidates.map(c => c.key), ["ACME-2468"]);
   assert.deepEqual(parseLinearTeams('noise {"key": "ACME"} {"key":"lower"}'), ["ACME"]);
 });
 
 test("exclusion sticks across every origin; the developer adding it back clears it; undo restores", () => {
   const f = withTeams(); const ws = f.workspaces.w1 = emptyWorkspaceLinks();
-  upsertItem(ws, { key: "ACME-1290", kind: "linear", url: null, title: "Retry budget", origin: "registered" }, clock);
-  const removed = excludeItem(ws, "ACME-1290", "developer", null, clock);
+  upsertItem(ws, { key: "ACME-2900", kind: "linear", url: null, title: "Retry budget", origin: "registered" }, clock);
+  const removed = excludeItem(ws, "ACME-2900", "developer", null, clock);
   assert.equal(removed?.title, "Retry budget");
-  assert.deepEqual(upsertItem(ws, { key: "ACME-1290", kind: "linear", url: null, origin: "registered" }, clock), { ok: false, reason: "excluded" });
-  assert.equal(noteCandidate(f, "w1", "ACME-1290", clock), false);
-  unexcludeItem(ws, "ACME-1290", removed);
+  assert.deepEqual(upsertItem(ws, { key: "ACME-2900", kind: "linear", url: null, origin: "registered" }, clock), { ok: false, reason: "excluded" });
+  assert.equal(noteCandidate(f, "w1", "ACME-2900", clock), false);
+  unexcludeItem(ws, "ACME-2900", removed);
   assert.deepEqual(ws.items.map(i => i.title), ["Retry budget"]);
-  excludeItem(ws, "ACME-1290", "developer", null, clock);
-  assert.equal(upsertItem(ws, { key: "ACME-1290", kind: "linear", url: null, origin: "manual" }, clock).ok, true, "added by hand: the exclusion goes");
+  excludeItem(ws, "ACME-2900", "developer", null, clock);
+  assert.equal(upsertItem(ws, { key: "ACME-2900", kind: "linear", url: null, origin: "manual" }, clock).ok, true, "added by hand: the exclusion goes");
   assert.deepEqual(ws.excluded, []);
 });
 
@@ -97,18 +97,18 @@ test("counts leave out the spec; tones read Linear's states", () => {
 test("migration: only verified About links carry over; junk rows become candidates or go; it runs once", () => {
   const f = emptyLinkedFile();
   const about = { w1: { links: [
-    { kind: "linear", key: "ACME-1312", url: "https://linear.app/acme/issue/ACME-1312", title: "Vendor sync drops SCIM groups", state: "In Progress" },
+    { kind: "linear", key: "ACME-2468", url: "https://linear.app/acme/issue/ACME-2468", title: "Parcel sync drops moss pots", state: "In Progress" },
     { kind: "linear", key: "STATUS-1025", url: null, title: null },
-    { kind: "linear", key: "ACME-1340", url: null, title: null },
+    { kind: "linear", key: "ACME-4400", url: null, title: null },
     { kind: "pr", key: "acme/app#12", url: "https://github.com/acme/app/pull/12", title: "Fix" },
     { kind: "slack", key: "slack:C01/1.2", url: "https://acme.slack.com/archives/C01/p1", title: "#eng-identity" },
     { kind: "slack", key: "slack:C02/3.4", url: "https://acme.slack.com/archives/C02/p3", title: null },
     { kind: "artifact", key: "https://claude.ai/artifact/a", url: "https://claude.ai/artifact/a", title: null },
   ] } };
   assert.deepEqual(migrateAboutLinks(f, about, clock), { items: 3, candidates: 2 });
-  assert.deepEqual(items(f), ["ACME-1312", "slack:C01/1.2", "https://claude.ai/artifact/a"]);
+  assert.deepEqual(items(f), ["ACME-2468", "slack:C01/1.2", "https://claude.ai/artifact/a"]);
   setTeams(f, ["ACME"], clock);
-  assert.deepEqual(f.workspaces.w1.candidates.map(c => c.key), ["ACME-1340"], "STATUS-1025 goes once teams are known");
+  assert.deepEqual(f.workspaces.w1.candidates.map(c => c.key), ["ACME-4400"], "STATUS-1025 goes once teams are known");
   assert.deepEqual(migrateAboutLinks(f, about, clock), { items: 0, candidates: 0 }, "once");
 });
 

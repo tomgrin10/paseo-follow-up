@@ -936,7 +936,7 @@ export const INVARIANTS: Invariant[] = [
     },
   },
   {
-    id: "no-sends-when-idle-claim", why: "2026-11-10 wks_4b27f268: \"sends when the agent is idle\" while the agent was idle and nothing would send",
+    id: "no-sends-when-idle-claim", why: "2026-11-10 wks_22222222: \"sends when the agent is idle\" while the agent was idle and nothing would send",
     check: (w, now) => lines(w, now).find(l => /sends when the agent is idle/i.test(l)) ?? null,
   },
   {
@@ -959,11 +959,11 @@ export const INVARIANTS: Invariant[] = [
     },
   },
   {
-    id: "on-it-means-sent", why: "2026-11-10 wks_4b27f268: \"Main agent is on it\" while the agent was idle and nothing had been sent",
+    id: "on-it-means-sent", why: "2026-11-10 wks_22222222: \"Main agent is on it\" while the agent was idle and nothing had been sent",
     check: (w, now) => { const card = agentCard(w, now); return card && /is on it$/.test(card.title) && !inFlight(w) ? card.title : null; },
   },
   {
-    id: "sending-never-waits-on-you", why: "2026-11-10 wks_4b27f268: Home said \"Follow-up is fixing\" while it only waited on its own check; Q51 (2026-11-13): Sending holds only a message out with the agent or going out on its own, and a send that waits on you lives in Needs you only",
+    id: "sending-never-waits-on-you", why: "2026-11-10 wks_22222222: Home said \"Follow-up is fixing\" while it only waited on its own check; Q51 (2026-11-13): Sending holds only a message out with the agent or going out on its own, and a send that waits on you lives in Needs you only",
     check: (w, now) => {
       if (trackedGroup(w, now) !== "sending") return null;
       const v = batchView(w, now);
@@ -1026,7 +1026,7 @@ export const INVARIANTS: Invariant[] = [
   },
   {
     id: "agent-merges-asks-nothing",
-    why: "2026-11-11 wks_5dfd3a65: a PR the agent merges itself (register_pr agentMerges) is its own work in flight, so Needs you never asks the developer to review or merge it.",
+    why: "2026-11-11 wks_11111111: a PR the agent merges itself (register_pr agentMerges) is its own work in flight, so Needs you never asks the developer to review or merge it.",
     check(w, now) {
       const mine = new Set(w.prs.filter(agentMerges).map(p => p.key));
       const asked = liveNeedItems(w, now).filter(i => (i.kind === "merge" || i.kind === "reviewers") && mine.has(i.prKey));
@@ -1083,7 +1083,7 @@ export const INVARIANTS: Invariant[] = [
   },
   {
     id: "in-flight-reads-waiting",
-    why: "2026-11-11 wks_5dfd3a65: work the main agent tracks (a working or waiting task) reads as waiting on that work, never Quiet or \"declare Done\".",
+    why: "2026-11-11 wks_11111111: work the main agent tracks (a working or waiting task) reads as waiting on that work, never Quiet or \"declare Done\".",
     check(w, now) {
       if (!followUpObligations(w).some(o => o.status === "working" || o.status === "waiting") || ["done", "needs-you"].includes(summary(w, now).status)) return null;
       // A Done check queued before a task reopened is cancelled on the engine's next refresh (server/tasks.ts only
@@ -1537,7 +1537,7 @@ export const INVARIANTS: Invariant[] = [
   },
   {
     id: "only-a-stop-holds",
-    why: "2026-11-11 wks_5dfd3a653ad3c305: a /compact replaced by an agent's message read as \"You stopped the main agent\" and paused auto-sends until Resume. Of every cancel cause (shared/status.ts CANCEL_CAUSES) only the developer's Stop holds.",
+    why: "2026-11-11 wks_1111111111111111: a /compact replaced by an agent's message read as \"You stopped the main agent\" and paused auto-sends until Resume. Of every cancel cause (shared/status.ts CANCEL_CAUSES) only the developer's Stop holds.",
     check(w) {
       const stop = w.interruption;
       return stop?.kind === "canceled" && automaticHold(w) && stop.cause && stop.cause !== "stop" ? `holds for a ${stop.cause} turn ${stop.turnId ?? "?"}` : null;
@@ -1835,7 +1835,7 @@ export function rowViolations(row: Pick<InboxRow, "agentId" | "status" | "needs"
 /**
  * Inbox flags against the workspaces they come from: an "Add reviewers" flag lasts only while one of the agent's PRs
  * still asks for reviewers (FACT_REASONS in shared/inbox.ts). A PR Follow-up couldn't read is unknown, never a
- * violation. `outside-fact-is-live`, 2026-11-11 wks_5dfd3a65: "Add reviewers #107" stayed after #107 merged, in a
+ * violation. `outside-fact-is-live`, 2026-11-11 wks_11111111: "Add reviewers #107" stayed after #107 merged, in a
  * repository nobody reviews.
  */
 /** A merge flag later than this after the merge re-fired an old transition (the worker reads a merged PR within minutes). */
@@ -1930,7 +1930,7 @@ export function runningFinishViolations(rows: readonly InboxRow[]): { id: string
  * Workspaces against their main agent's current turn: Follow-up's automatic hold (a failed turn, or the developer's
  * Stop) is that turn's run state, so it never outlives a newer turn (holdSuperseded in shared/status.ts). A hold the
  * developer set may. `automatic-hold-is-not-stale`, 2026-11-10: a running agent's pane said "Follow-up is paused - The
- * main agent's turn failed" under a Working row; 2026-11-11 wks_5dfd3a653ad3c305: "You stopped the main agent" stayed
+ * main agent's turn failed" under a Working row; 2026-11-11 wks_1111111111111111: "You stopped the main agent" stayed
  * for an hour of newer turns after a replaced /compact.
  */
 export function holdViolations(w: Pick<Workspace, "id" | "hold" | "interruption" | "mainAgentId">, mainTurnId: string | null): { id: string; detail: string }[] {
