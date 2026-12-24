@@ -146,6 +146,8 @@ export class MissingFilesScope extends Error {
   constructor() { super("Files need the files:read scope"); this.name = "MissingFilesScope"; }
 }
 
+const DISCONNECTED = "This token wasn't saved: Slack was disconnected while it was being checked.";
+
 export class SlackChannel {
   readonly socket: SlackSocket;
   private line: Line | null = null;
@@ -153,6 +155,8 @@ export class SlackChannel {
   private suggested: Promise<string | null> | null = null;
   /** Tokens pasted and accepted by Slack, waiting for their pair. Memory only. */
   private pasted: { app?: { token: string; appId: string | null }; bot?: { token: string; auth: SlackAuth } } = {};
+  /** How often Disconnect was pressed: a check that began before the last one keeps nothing. */
+  private disconnects = 0;
   /** Slack's code when it last refused the kept bot token for a call, until it is replaced. */
   private botRefused: string | null = null;
   /** Slack's code when it refused the newest answer (null: it went, or none was sent), and until when a first one is awaited. */
@@ -338,6 +342,7 @@ export class SlackChannel {
    * line that works, one of its own tokens never pairs with a waiting one of another app: `other` says so.
    */
   async paste(text: string, box: "app" | "bot"): Promise<SlackPaste> {
+    const since = this.disconnects;
     const { kind, token, appId } = readToken(text);
     const to = kind === "app" || kind === "bot" ? kind : box;
     const no = (code: string, retry = false): SlackPaste => ({ box: to, moved: to !== box, ok: false, retry, ...explainSlackError(code, to), other: null });
@@ -353,7 +358,8 @@ export class SlackChannel {
     }
     if (auth && (!TEAM_ID.test(auth.team_id) || !auth.bot_id)) return no("not_allowed_token_type");
     if (auth?.scopes && BOT_SCOPES.some(s => !auth.scopes!.includes(s))) return no("missing_scope");
-    const other = await this.locked(async (): Promise<SlackPaste["other"]> => {
+    const other = await this.locked(async (): Promise<SlackPaste["other"] | "disconnected"> => {
+      if (since !== this.disconnects) return "disconnected";
       this.pasted = auth ? { ...this.pasted, bot: { token, auth } } : { ...this.pasted, app: { token, appId } };
       const l = await this.read(), next = this.pasted, keptApp = await this.appToken(), keptBot = await this.botToken();
       const ownApp = !!next.app && this.sameApp(l, keptApp, next.app), ownBot = !!next.bot && this.sameBot(l, next.bot.auth);
@@ -374,6 +380,7 @@ export class SlackChannel {
       this.socket.wake();
       return foreign && otherApp(foreign);
     });
+    if (other === "disconnected") return { box: to, moved: to !== box, ok: false, retry: false, problem: DISCONNECTED, fix: "Paste it again to connect.", other: null };
     return { box: to, moved: to !== box, ok: true, retry: false, problem: null, fix: null, other };
   }
   /** Drop a pasted token that waits for its pair (Change in Settings). What the line keeps stays as it is. */
@@ -440,6 +447,7 @@ export class SlackChannel {
    * member, so a token from elsewhere never inherits who to answer.
    */
   async connect(input: { app_token_file: string; bot_token_file: string; user?: string }): Promise<SlackStatus> {
+    const since = this.disconnects;
     const app = await this.readSecret(input.app_token_file, APP_TOKEN_SHAPE, SLACK_APP_TOKEN);
     const bot = await this.readSecret(input.bot_token_file, BOT_TOKEN_SHAPE, SLACK_BOT_TOKEN);
     if (input.user !== undefined && !MEMBER_ID.test(input.user)) throw new Error(memberHelp);
@@ -448,6 +456,7 @@ export class SlackChannel {
     if (!TEAM_ID.test(auth.team_id) || !auth.bot_id) throw new Error("That isn't a bot token (xoxb-). Copy the Bot User OAuth Token from the app's OAuth & Permissions page.");
     try { await this.api(app).connectionsOpen(); } catch (error) { throw new Error(`Slack didn't accept the app-level token: ${redactAll(errorText(error), [app, bot])}. Make one under Basic Information, App-Level Tokens, with the connections:write scope.`); }
     await this.locked(async () => {
+      if (since !== this.disconnects) throw new Error(DISCONNECTED);
       const l = await this.read();
       const kept = l.team?.id === auth.team_id && l.bot?.key === appKey(app) ? l.app : null;
       await this.keep(app, bot, auth, readToken(app).appId ?? kept, input.user);
@@ -471,6 +480,7 @@ export class SlackChannel {
 
   /** Delete the kept tokens and the journal; the socket closes. The member is kept for a reconnect to the same workspace. */
   async disconnect(): Promise<SlackStatus> {
+    this.disconnects++; // before the lock: a token still being checked is no longer wanted
     await this.locked(async () => {
       await rm(join(this.o.directory, APP_TOKEN_FILE), { force: true });
       await rm(join(this.o.directory, BOT_TOKEN_FILE), { force: true });

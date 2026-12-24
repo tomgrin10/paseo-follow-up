@@ -58,8 +58,8 @@ export function openFlags(o: { recovery: boolean; root: boolean; overseer: boole
   return { recovery: o.recovery, brief: !o.recovery && (o.mainBrief || (o.root && o.inbox)), root: o.root && !o.recovery, overseer: o.overseer && !o.recovery, off: o.off };
 }
 
-/** The per-session records session_open writes for an agent (which worker attached its tools; what each role can call). */
-export const SESSION_FILE = /^(?:native|tools)-([\w-]+)\.json$/;
+/** The records kept per agent: which worker attached its tools, what each role can call, the instructions a turn-end message brought. */
+export const SESSION_FILE = /^(?:native|tools|message)-([\w-]+)\.json$/;
 /** A record younger than this is kept even for an agent Paseo doesn't list yet (an agent's first session: invariant 118). */
 export const SESSION_FILE_TTL_MS = 24 * 60 * 60_000;
 /**

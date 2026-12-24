@@ -107,7 +107,7 @@ test("a newer main-agent turn lifts Follow-up's automatic hold (failed or stoppe
   f.runtime({ busy: true, reason: null, archived: false, mainTurnId: "t1" }); await f.engine.tick(); assert.equal((await f.get()).hold, interruptionHold("canceled"), "the developer's Stop stays while nothing resumed the agent");
   f.runtime({ busy: true, reason: null, archived: false, mainTurnId: "t2" }); await f.engine.tick(); assert.equal((await f.get()).hold, null, "a newer turn means someone resumed the agent");
   await f.store.mutate(s => { s.workspaces[0].hold = "You explicitly stopped follow-up"; s.workspaces[0].interruption = failed().interruption; });
-  await f.engine.tick(); assert.equal((await f.get()).hold, "You explicitly stopped follow-up", "a hold the developer set never lifts on its own");
+  await f.engine.tick(); assert.equal((await f.get()).hold, "You explicitly stopped follow-up", "any other hold never lifts on its own");
 });
 test("rescinds conditions resolved before delivery", async t => {
   const f = await fixture(t, workspace({ prs: [pr({ snapshot: snapshot({ conflict: true }) })] }));

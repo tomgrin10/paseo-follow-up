@@ -443,3 +443,19 @@ test("slack setup: a code is six letters and digits however it is spaced; anythi
   assert.equal(codeIn("`K7M2QP`"), "K7M2QP");
   for (const text of ["K7M2Q", "K7M2QPX", "K0M2QP", "is K7M2QP it?", "", null]) assert.equal(codeIn(text), null, String(text));
 });
+
+test("slack setup: Disconnect while a pasted token is being checked: it isn't kept, ticked or paired with the next one", async t => {
+  const r = await rig(t);
+  await r.connect();
+  const asked = r.fake.calls.filter(c => c.method === "auth.test").length, answer = r.fake.hold("auth.test");
+  const checked = r.channel.paste(r.fake.botToken, "bot");
+  await until(() => r.fake.calls.filter(c => c.method === "auth.test").length > asked, "Slack was asked");
+  await r.channel.disconnect();
+  answer();
+  const late = slackPasteSchema.parse(await checked);
+  assert.deepEqual([late.ok, late.retry], [false, false]);
+  assert.match(late.problem!, /Slack was disconnected/);
+  assert.deepEqual([(await r.channel.status()).tokens.app, (await r.channel.status()).tokens.bot], ["empty", "empty"]);
+  assert.equal((await r.channel.paste(r.fake.appToken, "app")).ok, true);
+  assert.equal((await r.channel.status()).connected, false, "one new token alone never brings the line back");
+});

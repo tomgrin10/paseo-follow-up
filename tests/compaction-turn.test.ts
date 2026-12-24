@@ -23,6 +23,9 @@ const decision: NeedsYouCall = { ask: "Pick how stale export rows are cleaned up
 // The tail Paseo shows for each kind of compaction turn: the prompt (if any) and the compaction divider, nothing else.
 const smartCompact = [{ type: "user_message", text: "/compact" }, { type: "plugin", id: "card-1", pluginId: "smart-session", kind: "compaction-request", version: 1, data: { title: "Compaction the agent asked for" } }, { type: "compaction", status: "completed", trigger: "manual", preTokens: 321_000 }];
 const typedCompact = [{ type: "user_message", text: "/compact keep the export notes" }, { type: "compaction", status: "completed", trigger: "manual", preTokens: 180_000 }];
+// Claude Code can repeat its answer to an earlier failed /compact behind the one that worked.
+const OLD_WORDS = { type: "assistant_message", text: "Compaction failed · conversation could not be reduced below the context limit" };
+const repeatedWords = [...typedCompact, OLD_WORDS];
 const autoCompact = [{ type: "compaction", status: "completed", trigger: "auto", preTokens: 400_000 }];
 const earlier = [{ type: "user_message", text: "Fix the nightly export" }, { type: "assistant_message", text: "Fixed and merged." }];
 
@@ -75,7 +78,7 @@ test("the reported case: Smart Session's compaction after a done brief adds no s
 });
 
 test("an open decision and its flag stay exactly as they were through every kind of compaction turn", async () => {
-  for (const [name, items, session] of [["Smart Session", smartCompact, true], ["typed /compact", typedCompact, false], ["auto-compaction", autoCompact, false]] as const) {
+  for (const [name, items, session] of [["Smart Session", smartCompact, true], ["typed /compact", typedCompact, false], ["auto-compaction", autoCompact, false], ["typed /compact, an earlier failure repeated", repeatedWords, false]] as const) {
     const s = await service({ session });
     await s.turn("t1", earlier, decision);
     const before = await s.entry();
@@ -122,6 +125,13 @@ test("compactionOnly: a compaction and nothing the agent produced", () => {
   assert.equal(compactionOnly([{ type: "user_message", text: "/compact" }]), false, "no compaction seen");
   for (const work of [{ type: "assistant_message", text: "Done." }, { type: "reasoning", text: "…" }, { type: "tool_call", name: "Bash" }, { type: "todo", items: [] }, { type: "error", message: "boom" }])
     assert.equal(compactionOnly([...autoCompact, work]), false, work.type);
+  // An earlier try's words count for nothing behind a completed compaction, and only there.
+  assert.equal(compactionOnly(repeatedWords), true);
+  assert.equal(compactionOnly([typedCompact[0], { type: "compaction", status: "loading" }, OLD_WORDS]), false, "it never completed: these words are its own");
+  assert.equal(compactionOnly([typedCompact[0], OLD_WORDS, typedCompact[1]]), false, "said before it completed");
+  assert.equal(compactionOnly([{ type: "user_message", text: "Draw the harbour" }, ...autoCompact, OLD_WORDS]), false, "a message waits for an answer: its failure is told");
+  for (const text of [`[System Error] ${OLD_WORDS.text}`, "Prompt is too long", `${OLD_WORDS.text}. ${"So I read the export notes again. ".repeat(12)}`])
+    assert.equal(compactionOnly([...typedCompact, { type: "assistant_message", text }]), false, text.slice(0, 40));
   assert.equal(compactionOnly([...earlier, ...smartCompact]), false, "a tail reaching into an earlier turn isn't this turn alone");
 });
 
@@ -130,7 +140,7 @@ test("a provider without hooks gets no turn-end check for a turn that only compa
   const turnEnd = new TurnEnd({ input: async () => ({ entry: { role: "main", workspaceId: "w1" }, syncedAt: null, needsYouAt: null, nudge: true, receipt: {} }), saveReceipt: async () => undefined, send: async (_a, _w, text) => { sent.push(text); } });
   for (const provider of ["pi", "opencode", "copilot"]) {
     const a = { id: `a-${provider}`, provider, parentAgentId: null };
-    for (const items of [typedCompact, autoCompact]) {
+    for (const items of [typedCompact, autoCompact, repeatedWords]) {
       turnEnd.turnStarted(a.id);
       assert.equal(await turnEnd.turnEnded(a, { kind: "completed" }, "t1", items), null, `${provider}: nothing sent for a compaction`);
     }

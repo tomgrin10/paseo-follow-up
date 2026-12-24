@@ -7,6 +7,7 @@ import { quotaStop } from "../shared/quota-stop";
 import { conversationFull } from "../shared/full-words";
 import { PASEO_UNREACHABLE } from "../shared/queue";
 import { THREAD_MARK } from "../shared/agent-text.mjs";
+import { goesStraight, straightAnswer, straightNotice } from "../shared/straight";
 import { writeFileAtomic } from "./atomic-write";
 
 /**
@@ -22,17 +23,19 @@ import { writeFileAtomic } from "./atomic-write";
  * - **One plain line per outage and line**, written by Follow-up without AI: why, until when, and that the message is
  *   kept. An outage ends when the Assistant finishes a turn. Behind a turn on something else for two minutes: one line
  *   per turn that this message is next.
+ * - **Still out after ten minutes** (still-out-after-ten-minutes-it-goes-straight, docs/channels.md#straight): an agent's
+ *   answer or decisions that wait go to the line themselves, once, and the Assistant is told what went instead.
  *
  * `owed.json` is written before the hand-over, so a restart at any point knows what is owed. With nothing owed there is
  * no timer, and without a line nothing here is loaded or read.
  */
 export type OwedMessage = {
-  /** The message's key in the queue: the line's batch key, or an answer's (server/answers-back.ts). */
+  /** The message's key in the queue: the line's batch key, an answer's (server/answers-back.ts) or decisions' (server/decision-bundle.ts). */
   key: string; line: ChannelId;
   /** The conversation on the line (a Slack DM, a Telegram chat) and Slack's thread, for the plain line. */
   chat: string | null; thread: string | null;
   text: string; images: ImageRef[];
-  /** One of Follow-up's notices about something they asked there (an agent's answer), not their own words. */
+  /** One of Follow-up's notices about something they asked there (an agent's answer, a decision), not their own words. */
   notice?: true;
 };
 type Stopped = { at: number; kind: "failed" | "canceled" | "unseen"; why: string | null; provider: string | null; until: number | null; planned: boolean; /** Follow-up's own next message stopped it, nobody did. */ ours?: true };
@@ -48,6 +51,12 @@ type Owed = OwedMessage & {
   due: number | null; guarded?: true; free?: true; again: number;
   /** How many of its turns someone stopped. */
   stops?: number;
+  /** The Assistant wrote there after it had this, in a turn that didn't finish: they may have it, so it doesn't go straight. */
+  told?: true;
+  /** The line's filter dropped it: only the Assistant can say it in other words. */
+  refused?: true;
+  /** It goes (`going`) or went to the line itself; then `text` is what the Assistant is told instead. */
+  straight?: "going" | "sent";
 };
 type Line = { key: string; line: ChannelId; chat: string | null; thread: string | null; text: string };
 type State = { version: 1; owed: Owed[]; outage: { at: number; told: ChannelId[] } | null; busy: string[]; done: string[]; /** Lines to say that aren't out yet. */ lines: Line[] };
@@ -76,6 +85,10 @@ export type LineOwedOptions = {
   theirs(line: ChannelId, chat: string | null): Promise<boolean | null>;
   /** One plain line there, once per key, as text (no markup), through the line's redaction. */
   post(line: ChannelId, chat: string | null, thread: string | null, text: string, key: string): Promise<void>;
+  /** Sends what a notice carries to the line itself, once however often it's called. "nothing": it's all settled or there. "refused": it isn't on the line (its filter dropped it, or the line moved to another bot). Throws when it can't go now. */
+  straight(o: { key: string; line: ChannelId; chat: string | null; thread: string | null; text: string }): Promise<"sent" | "nothing" | "refused">;
+  /** Takes a message for the Assistant out of the queue; false when it left, or is leaving this moment. */
+  withdraw(key: string): Promise<boolean>;
   /** Its images are done with. */
   drop?(images: ImageRef[]): Promise<void>;
   timeZone?: () => string | null;
@@ -88,6 +101,8 @@ export type LineOwedOptions = {
 export const OWED_FILE = "owed.json";
 /** Not started, or behind another turn, for this long: they hear it. */
 export const OWED_START_MS = 2 * 60_000;
+/** An outage this long: an agent's answer or decision goes to the line itself. */
+export const OWED_STRAIGHT_MS = 10 * 60_000;
 /** A stopped turn is looked at this much later: a turn that took its place, or Session Guard's record, is there by then. */
 export const OWED_SETTLE_MS = 15_000;
 export const OWED_AGAIN_MS = [5, 15, 30, 60].map(m => m * 60_000);
@@ -96,6 +111,10 @@ const MINUTE = 60_000, GUARD_CHECK_MS = 5 * MINUTE, KEPT = 200;
 export const AGAIN_LINE = `${THREAD_MARK}Follow-up sends this again: your turn on it stopped before it finished. Don't repeat what you already did or wrote; if you had already answered in full, write nothing more.`;
 export const againText = (text: string): string => { const at = text.indexOf("\n"); return at < 0 ? `${text}\n${AGAIN_LINE}` : `${text.slice(0, at)}\n\n${AGAIN_LINE}\n${text.slice(at + 1)}`; };
 const GIVEN_UP = "owed:stopped:";
+/** Open decisions on their way to the Assistant (server/decision-bundle.ts), by their key. */
+const decides = (o: Owed) => o.key.startsWith("decisions:");
+/** An answer or decisions that can go without the Assistant. */
+const canGo = (o: Owed) => !!o.notice && !o.straight && !o.refused && goesStraight(o.text) && !((o.spoke || o.told) && straightAnswer(o.text));
 const againKey = (o: Owed) => o.again ? `${o.key}:again:${o.again}` : o.key;
 
 export class LineOwed {
@@ -119,6 +138,8 @@ export class LineOwed {
       s.owed.push({ ...m, since: this.now(), left: null, agent: null, stopped: null, due: null, again: 0 });
     }, true);
   }
+  /** Whether this one is no longer its sender's to hand over: it went straight, goes again from here, or is done with. */
+  owns(key: string): boolean { return !!this.state && (this.state.done.includes(key) || this.state.owed.some(o => o.key === key && (!!o.straight || o.again > 0))); }
   /** The queue settled something. */
   settled(): Promise<void> { return this.change(() => undefined); }
   /** The Assistant sent the developer something there itself; `thread` null: in the newest one. */
@@ -153,7 +174,9 @@ export class LineOwed {
     if (o.stopped?.kind !== "canceled" || o.stopped.ours) return false;
     o.stops = (o.stops ?? 0) + 1;
     if (o.stops < 2) return false;
-    const text = o.notice ? "The Assistant was stopped again before it told you an answer you asked for, so the answer isn't sent to it again. Ask it again to get it."
+    if (o.straight) { this.done(s, o); return true; } // they have it already
+    const text = decides(o) ? "The Assistant was stopped again before it told you about a decision you're needed for, so it isn't sent to it again. The decision is in Needs you in Paseo."
+      : o.notice ? "The Assistant was stopped again before it told you an answer you asked for, so the answer isn't sent to it again. Ask it again to get it."
       : "The Assistant was stopped again before it answered, so your message isn't sent to it again. Write again to have it answered.";
     if (!s.lines.some(l => l.line === o.line && l.chat === o.chat && l.thread === o.thread && l.text === text)) this.say(s, o, `${GIVEN_UP}${againKey(o)}`, text);
     s.outage = null; // nothing of it goes again by itself: the next message that can't be answered says so anew
@@ -189,7 +212,7 @@ export class LineOwed {
   /** Where each message that hasn't reached the chat is in the queue. */
   private async queued(s: State): Promise<void> {
     for (const o of [...s.owed]) {
-      if (o.left !== null) continue;
+      if (o.left !== null || o.straight === "going") continue;
       const item = await this.o.item(againKey(o));
       if (!item) continue;
       if (item.state === "sent") {
@@ -215,6 +238,7 @@ export class LineOwed {
       if (theirs === false) { this.done(s, o); continue; } // the line is someone else's now
       if (theirs === null) continue; // not connected: nothing to do, and no timer
       at(now + t(GUARD_CHECK_MS));
+      if (o.straight === "going") { await this.goStraight(s, o, agent, at, t); continue; }
       if (o.left === null) await this.waiting(s, o, agent, turn, at, t);
       else if (!o.stopped && !turn && at(o.left + t(OWED_START_MS))) {
         // No turn, and none seen ending: it never started, or it ended while this worker didn't run.
@@ -226,6 +250,11 @@ export class LineOwed {
         if (!o.stopped.planned && at(o.stopped.at + t(OWED_SETTLE_MS))) await this.plan(s, o, agent, t);
         if (o.due !== null && at(o.due)) await this.resend(s, o, agent, t);
         if (o.due !== null) at(o.due);
+      }
+      // Still out: not merely busy, and this one had its chance to start.
+      if (!turn && s.outage && s.owed.includes(o) && (o.left === null ? now >= o.since + t(OWED_START_MS) : !!o.stopped?.planned) && canGo(o) && at(s.outage.at + t(OWED_STRAIGHT_MS))) {
+        o.straight = "going";
+        await this.goStraight(s, o, agent, at, t);
       }
     }
     await this.save(s);
@@ -240,11 +269,31 @@ export class LineOwed {
     this.arm(next === Infinity ? next : Math.max(next, now + t(1000)));
   }
 
+  /**
+   * To the line itself. `going` is on disk before anything happens: a restart goes on from here, and the message taken out of
+   * the queue isn't read as one the developer cancelled. Then the Assistant's copy says that it went.
+   */
+  private async goStraight(s: State, o: Owed, agent: string | null, at: (when: number) => boolean, t: (ms: number) => number): Promise<void> {
+    const retry = () => { at(this.now() + t(MINUTE)); };
+    await this.save(s);
+    if (o.left === null && !await this.o.withdraw(againKey(o))) { o.straight = undefined; retry(); return; } // it reaches the Assistant after all
+    let went: "sent" | "nothing" | "refused";
+    try { went = await this.o.straight({ key: o.key, line: o.line, chat: o.chat, thread: o.thread, text: o.text }); }
+    catch (error) { this.o.log?.(`an answer or decision for a line waits: ${why(error)}`); retry(); return; }
+    if (went === "nothing") { this.done(s, o); return; }
+    Object.assign(o, went === "sent" ? { straight: "sent", text: straightNotice(o.text) } : { straight: undefined, refused: true });
+    if (o.left !== null) return; // it goes when its next try is due
+    Object.assign(o, { again: o.again + 1, since: this.now() });
+    await this.save(s);
+    if (agent) await this.send(o);
+  }
+
   /** It hasn't reached the Assistant's chat. */
   private async waiting(s: State, o: Owed, agent: string | null, turn: { at: number | null } | null, at: (when: number) => boolean, t: (ms: number) => number): Promise<void> {
     const item = await this.o.item(againKey(o));
     // The line hands its own message over, and tries again by itself; one that goes again is ours to hand over.
-    if (!item && o.again) await this.send(o);
+    if (!item && o.again && (agent || !o.straight)) await this.send(o); // what already went out is no reason to start an Assistant
+    if (o.straight) return;
     if (!at(o.since + t(OWED_START_MS))) return;
     at(this.now() + t(MINUTE));
     const away = item ? null : await this.o.away();
@@ -281,27 +330,28 @@ export class LineOwed {
       // Just let go: the turn it resumes gets a moment to start.
       if (!o.free) { o.free = true; o.due = this.now() + t(MINUTE); return; }
     }
-    Object.assign(o, { again: o.again + 1, since: this.now(), left: null, behind: undefined, spoke: undefined, stopped: null, due: null, guarded: undefined, free: undefined });
+    Object.assign(o, { again: o.again + 1, since: this.now(), left: null, behind: undefined, spoke: undefined, stopped: null, due: null, guarded: undefined, free: undefined, ...(o.spoke ? { told: true } : {}) });
     // On disk first: a restart in between sends the same key, which the queue takes once.
     await this.save(s);
     await this.send(o);
   }
   private async send(o: Owed): Promise<void> {
-    try { await this.o.send({ key: againKey(o), text: againText(o.text), images: o.images, notice: !!o.notice }); }
+    try { await this.o.send({ key: againKey(o), text: o.straight ? o.text : againText(o.text), images: o.images, notice: !!o.notice }); }
     catch (error) { this.o.log?.(`a message on a line goes again later: ${why(error)}`); }
   }
 
   /** Once per outage and line. `until`: when it can work again; `due`: when the message goes to it again. */
   private tell(s: State, o: Owed, why: string, until: number | null, due: number | null = null): void {
+    if (o.straight) return; // they have it
     s.outage ??= { at: this.now(), told: [] };
     if (s.outage.told.includes(o.line)) return;
     s.outage.told.push(o.line);
-    const when = until !== null ? this.when(until) : null;
-    const kept = o.notice ? "An answer you asked for is here, and you get it" : `Your message is kept, and it gets ${o.spoke ? "finished" : "answered"}`;
+    const when = until !== null ? this.when(until) : null, then = when ? "then" : "once the Assistant can", straight = canGo(o);
+    const kept = decides(o) ? "A decision you're needed for is here, and you get it" : o.notice ? "An answer you asked for is here, and you get it" : `Your message is kept, and it gets ${o.spoke ? "finished" : "answered"}`;
     this.say(s, o, `owed:${s.outage.at}:${o.line}`, [
       /\.$/.test(why) ? why : `${why}${when ? ` until ${when}` : ""}${o.spoke ? `${when ? "," : ""} and stopped before it finished` : ""}.`,
-      `${kept} ${when ? "then" : "once the Assistant can"}${due !== null ? ` (next try ${this.when(due, true)})` : ""}.`,
-      "The same goes for anything you write meanwhile.",
+      straight ? `${decides(o) ? "A decision you're needed for" : "An answer you asked for"} is here, and you get it in about ten minutes at the latest.` : `${kept} ${then}${due !== null ? ` (next try ${this.when(due, true)})` : ""}.`,
+      straight ? `Anything you write meanwhile is kept, and gets answered ${then}.` : "The same goes for anything you write meanwhile.",
     ].join(" "));
   }
   /** Once per turn it waits behind, per line. */

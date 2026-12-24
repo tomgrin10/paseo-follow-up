@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { CODE_TRIES, CODE_TTL_MS, TelegramChannel, TOKEN_FILE } from "../server/telegram";
+import { CODE_TRIES, CODE_TTL_MS, TelegramChannel, TOKEN_FILE, type InboundMessage } from "../server/telegram";
 import { tokenText } from "../server/telegram-text";
 import { telegramPasteSchema, telegramStatusSchema } from "../shared/channel";
 import { pasted } from "../client/in-turn";
@@ -15,18 +15,20 @@ import { until } from "./support/until";
 type T = { after(fn: () => unknown): void };
 const ALICE = 7001, MALLORY = 6666;
 const RENEWED = "4242:the-same-bot-after-revoke-invented-abc";
+const OTHER_BOT = "5151:another-bot-of-this-person-invented-abcdefg";
 const WRONG = `9999:${"q7".repeat(16)}`;
 const said = (from: number, text: string) => ({ message: { message_id: from, date: 1_700_000_000, chat: { id: from, type: "private" as const }, from: { id: from, is_bot: false, first_name: from === ALICE ? "Alice" : "Mallory" }, text } });
 
-async function rig(t: T, given?: FakeTelegram) {
-  const fake = given ?? await fakeTelegram({ alsoTokens: [RENEWED] }); t.after(() => fake.close());
+async function rig(t: T, given?: FakeTelegram, onMessage?: (m: InboundMessage) => Promise<void>, backoff = { min: 20, max: 100 }) {
+  const fake = given ?? await fakeTelegram({ alsoTokens: [RENEWED, OTHER_BOT] }); t.after(() => fake.close());
   const root = await tempDir(t as never, "tg-setup-"), directory = join(root, "telegram");
   const logs: string[] = [], clock = { ahead: 0 };
-  const channel = new TelegramChannel({ directory, secretsDirectory: join(root, "secrets"), base: fake.base, log: l => logs.push(l), now: () => Date.now() + clock.ahead, poll: { timeoutS: 1, backoff: { min: 20, max: 100 } } });
+  const make = (onMessage?: (m: InboundMessage) => Promise<void>) => new TelegramChannel({ directory, onMessage, secretsDirectory: join(root, "secrets"), base: fake.base, log: l => logs.push(l), now: () => Date.now() + clock.ahead, poll: { timeoutS: 1, backoff } });
+  const channel = make(onMessage);
   channel.start(); t.after(() => channel.stop());
   const kept = () => readFile(join(directory, TOKEN_FILE), "utf8").catch(() => null);
   const pair = async () => { fake.push(said(ALICE, `/start ${(await channel.status()).pairing!.code}`)); await until(async () => (await channel.status()).paired.length === 1, "paired"); };
-  return { fake, channel, directory, logs, clock, kept, pair };
+  return { fake, channel, make, directory, logs, clock, kept, pair };
 }
 
 test("telegram setup, start to end: BotFather's whole message connects, the code is ready at once, and Start finishes", async t => {
@@ -193,4 +195,38 @@ test("telegram setup: a token typed by hand is never sent half-typed; a paste is
   for (const letter of RENEWED) { assert.equal(pasted(typed, typed + letter), false); typed += letter; }
   assert.equal(pasted("", RENEWED), true);
   assert.equal(pasted(WRONG, RENEWED), true, "pasted over another one");
+});
+
+test("telegram setup: a new token for the same bot loses no message: one being handled and one waiting each arrive once", async t => {
+  const got: string[] = []; let go!: () => void; const gate = new Promise<void>(r => { go = r; });
+  const r = await rig(t, undefined, async m => { got.push(m.message.text!); if (got.length === 1) await gate; });
+  await r.channel.paste(r.fake.token); await r.pair();
+  r.fake.push(said(ALICE, "ship the invoice page")); await until(() => got.length === 1, "the first is being handled");
+  r.fake.push(said(ALICE, "then the refund mail"));
+  await until(async () => (await r.channel.poller.backlog()).pending === 2, "the second waits");
+  assert.equal((await r.channel.paste(RENEWED)).ok, true);
+  await until(() => r.fake.calls.some(c => c.method === "getUpdates" && c.token === RENEWED), "the new token polls");
+  go();
+  await until(async () => (await r.channel.poller.backlog()).pending === 0 && got.length >= 2, "both handled");
+  r.fake.push(said(ALICE, "and tell me")); await until(() => got.includes("and tell me"), "the line goes on");
+  assert.deepEqual(got, ["ship the invoice page", "then the refund mail", "and tell me"]);
+});
+
+test("telegram setup: a message that waits through a new token and a restart still arrives, once", async t => {
+  const fail = async () => { throw new Error("the Assistant is away"); };
+  const r = await rig(t, undefined, fail, { min: 60_000, max: 60_000 });
+  await r.channel.paste(r.fake.token); await r.pair();
+  r.fake.push(said(ALICE, "ship the invoice page"));
+  await until(() => r.logs.some(l => l.includes("failed (try 1)")), "it failed once and waits");
+  await r.channel.paste(RENEWED);
+  await r.channel.stop();
+  const got: string[] = [], next = r.make(async m => { got.push(m.message.text!); });
+  next.start(); t.after(() => next.stop());
+  await until(() => got.length === 1, "after the restart");
+  await until(async () => (await next.poller.backlog()).pending === 0, "marked done");
+  assert.deepEqual(got, ["ship the invoice page"]);
+  // Another bot's updates mean nothing here: its token starts clean.
+  assert.equal(JSON.parse(await readFile(join(r.directory, "inbox.json"), "utf8")).done.length > 0, true);
+  await next.paste(OTHER_BOT);
+  assert.equal(await readFile(join(r.directory, "inbox.json"), "utf8").catch(() => null), null);
 });

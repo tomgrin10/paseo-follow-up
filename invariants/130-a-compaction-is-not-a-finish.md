@@ -4,7 +4,9 @@
    from before stays exactly as it was, open and current; the agent's next real ask supersedes it as any new brief does.
    One predicate decides it, `compactionOnly` (`server/inbox-classifier.ts`): the turn's timeline holds a compaction
    item and nothing the agent produced (reply, reasoning, tool call, to-do list, error); the prompt, plugins' cards and
-   notifications don't count. An empty read is never a compaction (it may be a failed read), and a turn that compacted
+   notifications don't count. Claude Code can repeat its answer to an earlier failed `/compact` behind one that worked:
+   that isn't a reply either (`earlierCompactWords`, 2026-12-24), unless the turn has a message to answer. An empty read
+   is never a compaction (it may be a failed read), and a turn that compacted
    and then worked is a normal finish. Paseo's divider and Smart Session's card are theirs and stay. 2026-11-26, the
    developer: after an agent compacted, its timeline read "Earlier ask, the agent kept going: Nothing needed. …" and
    "Finished · No ask stated", and on a provider without hooks Follow-up also sent the agent a turn-end check. Guarded
