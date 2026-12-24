@@ -11,7 +11,7 @@ import { followUpObligations, deployState, recoveryBatch } from "./follow-up";
 import { communicationSchema, replyRecorded } from "./communication";
 import { taskTriggerSchema } from "./task-trigger";
 import { queueEntrySchema, queueEventSchema, repoQueueSchema } from "./merge-queue";
-import { blockedOnDeveloper, deferredNow, isOpen as questionOpen, questionSchema, waitsOnDeveloper, type Question } from "./questions";
+import { blockedOnDeveloper, deferredNow, isOpen as questionOpen, questionLinkSchema, questionSchema, waitsOnDeveloper, type Question } from "./questions";
 /** The most conditions an Auto-send baseline keeps (invariant 203); past it, the rest count as new. */
 export const AUTO_BASELINE_MAX = 2000;
 /**
@@ -28,7 +28,10 @@ import type { ListPr, ListWorkspace } from "./list";
 import { repoSchema, fullRefOf } from "./forge";
 import { lazySchema } from "./lazy-schema";
 import { SCALE } from "./scale";
+import { TEXT_MAX } from "./ask-text";
 import { finishGitSchema } from "./finish";
+import { ASSISTANT_KEY } from "./assistant-key";
+import { repliesSchema } from "./item-reply";
 
 /** Why a main-agent turn ended canceled (shared/status.ts cancelCause). */
 export const CANCEL_CAUSES = ["stop", "replaced", "compaction", "reload", "closed"] as const;
@@ -190,6 +193,12 @@ export const obligationSchema = lazySchema(() => z.object({
   need: z.enum(["decision", "action"]).optional(),
   /** With need=action: the one line the developer runs (`ask-to-run-shows-the-command`); its card shows Copy and Open in terminal. */
   command: z.string().max(2000).optional(),
+  /** While blocked on the developer: what the ask is about (a shown card, a page, a file), drawn on its card (an-ask-carries-what-it-points-at). */
+  links: z.array(questionLinkSchema).max(10).optional(),
+  /** While blocked on the developer: what they send or paste, whole, on its card with Copy (an-ask-carries-its-text). */
+  text: z.string().max(TEXT_MAX).optional(),
+  /** What earlier evidence linked under the same ask, while the ask names it or says links are below; the card reads it after `links` (an-ask-shows-its-links). */
+  pastLinks: z.array(questionLinkSchema).max(10).optional(),
   /** Background the task carries for whoever works it: Make a task from Your questions puts the question and its answer here. */
   note: z.string().max(2000).optional(),
   /**
@@ -432,7 +441,7 @@ export const workspaceSchema = lazySchema(() => z.object({
   /** pr-events-go-to-the-pr-owner (shared/coordination.ts prRoutes): open PRs a coordinator owns in its own workspace, by
    * PR key, written by the engine's pass. Their repairs and check results go there; this workspace sends none. */
   prRoutes: z.record(z.string(), z.object({ agentId: idSchema, workspaceId: idSchema, title: z.string().nullable() })).optional(),
-  interruption: z.object({ turnId: z.string().nullable(), at: z.string(), kind: z.enum(["canceled", "failed"]), /** Why a canceled turn stopped (shared/status.ts cancelCause); only "stop" holds. */ cause: z.enum(CANCEL_CAUSES).optional(), guardPauseId: z.string().optional(), /** The agent whose turn stopped (since 1.4.0-beta.16). */ agentId: idSchema.optional(), /** Invariant 494: its provider's usage limit stopped it; the hold waits with the quota row, never a Needs-you item. */ quota: z.boolean().optional() }).optional(),
+  interruption: z.object({ turnId: z.string().nullable(), at: z.string(), kind: z.enum(["canceled", "failed"]), /** Why a canceled turn stopped (shared/status.ts cancelCause); only "stop" holds. */ cause: z.enum(CANCEL_CAUSES).optional(), guardPauseId: z.string().optional(), /** The agent whose turn stopped (since 1.4.0-beta.16). */ agentId: idSchema.optional(), /** Invariant 494: its provider's usage limit stopped it; the hold waits with the quota row, never a Needs-you item. */ quota: z.boolean().optional(), /** Its conversation is full: the card or the compaction says so, never the hold as well. */ full: z.boolean().optional() }).optional(),
   // Added with questions; older saved states parse with none.
   questions: z.array(questionSchema).default([]),
   /**
@@ -445,6 +454,8 @@ export const workspaceSchema = lazySchema(() => z.object({
    * worker's Alerts (server/alerts.ts): each source's live set, expired ones read as gone (`liveAlerts`).
    */
   alerts: z.array(alertSchema).max(ALERT_SOURCES_MAX * ALERT_ITEMS_MAX).optional(),
+  /** The developer's Replies about this workspace's Needs-you rows, cards and old tasks (shared/item-reply.ts), by item. */
+  replies: repliesSchema.optional(),
   /** The developer's answers to the run's asks sent from Follow-up, until the owner's file stops showing the ask open. */
   outsideAnswers: z.array(outsideAnswerSchema).max(OUTSIDE_ASKS_MAX).optional(),
   // Added with spec links; older saved states parse with none.
@@ -543,7 +554,7 @@ export type Batch = z.infer<typeof batchSchema>;
 export type Workspace = z.infer<typeof workspaceSchema>;
 export type State = z.infer<typeof stateSchema>;
 /** The reserved key the Assistant's asks are kept under (its cards use the same one, shared/cards.ts ASSISTANT_CARDS). */
-export const ASSISTANT_KEY = "assistant";
+export { ASSISTANT_KEY };
 /** The Assistant's record, made on its first ask: only its questions are ever filled in. */
 export const assistantRecord = (agentId: string, now: number): Workspace => workspaceSchema.parse({
   id: ASSISTANT_KEY, title: "Assistant", goal: "Asks you", mainAgentId: agentId, enable_tracking: true, enable_auto_sends: false, hold: null, archived: false,
@@ -624,8 +635,8 @@ export const FAILED_TURN_HOLD = "The main agent's turn failed. Check it before r
  * holds auto-sends, but it waits with the agent's quota row (Waiting on others), never a Needs-you item or count; the
  * developer's message or the agent's next turn lifts it as any automatic hold.
  */
-export const quotaHold = (w: { hold?: string | null; interruption?: { kind: string; quota?: boolean } }): boolean =>
-  w.hold === FAILED_TURN_HOLD && w.interruption?.kind === "failed" && !!w.interruption.quota;
+export const quotaHold = (w: { hold?: string | null; interruption?: { kind: string; quota?: boolean; full?: boolean } }): boolean =>
+  w.hold === FAILED_TURN_HOLD && w.interruption?.kind === "failed" && !!(w.interruption.quota || w.interruption.full);
 export type Status = "active" | "handling" | "waiting" | "needs-you" | "done";
 /** The first working task whose recorded agent is running right now (invariant `a-task-only-says-working-when-its-agent-is`). */
 export function liveWorkingTask<W extends ListWorkspace>(w: W): W["obligations"][number] | undefined {

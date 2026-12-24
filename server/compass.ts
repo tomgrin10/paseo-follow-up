@@ -9,7 +9,7 @@ import { NoSourceError, type SourceDirectory } from "./source-tools";
 import type { AiJobs } from "./ai-jobs";
 import type { MorningBriefStore } from "./morning-brief";
 import { artifactLinks, parseChatRefs } from "../shared/morning-brief";
-import { isWorkday, priorityName, zoned, type Clock, type QueueIssue } from "../shared/linear-queue";
+import { isWorkday, priorityName, refsOf, zoned, type Clock, type QueueIssue } from "../shared/linear-queue";
 import { chatSearchArgs, parseEvents, rangeArgs } from "../shared/brief-sources";
 import { compassSince, digestLines, suggestions, type CompassSince, type Suggestion } from "../shared/nobody";
 import {
@@ -383,7 +383,7 @@ export class Compass {
       });
       extractions++;
       await this.d.store.mutate(f => { f.day = { date: o.today, extractions }; });
-      if (!r.ok) return { made, all: false, cursorAt, done, failed: `The model couldn't read it (${r.reason}).` };
+      if (!r.ok) return { made, all: false, cursorAt, done, failed: r.reason === "model" ? r.error : `The model couldn't read it (${r.reason}).` };
       const v = validateExtraction(r.value, { source, items: batch, open, glossary: settings.glossary, instructions: settings.instructions, clock: o.clock, now, newId: () => this.newId("n-") });
       refused.push(...v.refused);
       const fresh = v.notes.map(n => { const note = { ...n, place: key }; return { ...note, match: placeNote(note, index) }; });
@@ -469,8 +469,9 @@ export class Compass {
     if (ref.tracker === "linear") {
       if (!this.d.queue) throw new NoSourceError("linear", "list_issues");
       const issues = (await this.d.queue()).filter(i => (ref.scope === "project" ? i.project : i.milestone)?.toLowerCase() === ref.value.toLowerCase());
+      const refOfIssue = refsOf(issues);
       items = issues.map(i => ({
-        ref: i.key, key: i.key, title: i.title, kind: "issue" as const, link: i.url, at: i.updatedAt ?? new Date(now).toISOString(),
+        ref: refOfIssue(i), key: i.key, title: i.title, kind: "issue" as const, link: i.url, at: i.updatedAt ?? new Date(now).toISOString(),
         quote: [`${i.key} ${i.title}`, i.due ? `due ${i.due.slice(0, 10)}` : null, priorityName(i.priority), i.state].filter(Boolean).join(" · "),
         until: ruleUntil(i.due, now), strength: plan ? "low" as const : priorityStrength(i.priority) ?? "normal",
       }));

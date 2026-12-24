@@ -87,7 +87,8 @@ export class TaskWakes {
     const state = await this.deps.snapshot();
     // With the wakes off, the pass keeps only each task's stop clock, which the list reads.
     const plan = planWakes(state.workspaces, await this.loadBook(), settings, now, { clockOnly: !wakesOn });
-    const started = this.started; this.started = new Set();
+    const started = this.started;
+    this.started = new Set();
     const quiet = wakesOn ? await this.quietPass(plan.book, state, settings, started, now) : null;
     if (!wakesOn) { plan.book.agents = {}; plan.book.jobs = {}; }
     await this.write(plan.book);

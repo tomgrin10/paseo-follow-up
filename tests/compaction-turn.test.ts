@@ -137,6 +137,8 @@ test("a provider without hooks gets no turn-end check for a turn that only compa
   }
   assert.deepEqual(sent, []);
   turnEnd.turnStarted("a-pi");
+  const failed = [{ type: "user_message", text: "/compact" }, { type: "assistant_message", text: "Compaction failed: the conversation is too long to summarize" }];
+  assert.equal(await turnEnd.turnEnded({ id: "a-full", provider: "pi", parentAgentId: null }, { kind: "completed" }, "t3", failed), null, "nor for one that failed to compact: it is still full");
   assert.ok(await turnEnd.turnEnded({ id: "a-pi", provider: "pi", parentAgentId: null }, { kind: "completed" }, "t2", [...earlier, { type: "tool_call", name: "edit", callId: "e1" }]), "a turn that changed something is still checked (a words-only one draws no needs_you nudge)");
 });
 

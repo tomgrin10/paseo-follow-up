@@ -16,7 +16,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useOptimisticSetting } from "./optimistic-setting";
 import { agentSettingsRpc, dismissUpdateNoticeRpc, installUpdateRpc, retryMoveRpc, setUpdatesRpc, updatesRpc } from "../shared/contracts";
 import { moveLine } from "../shared/plugin-move";
-import { MODE_HINT, MODE_LABEL, REINSTALL_COMMAND, UPDATE_MODES, WHATS_NEW_LABEL, channelHint, checkedText, copyCommand, selfUpdates, sourceLine, statusCopy, updatesDisabledHint, versionMark, whatsNewHint, type StatusAction, type UpdateMode, type UpdatesChange, type UpdatesView } from "../shared/updates";
+import { MODE_HINT, MODE_LABEL, REINSTALL_COMMAND, UPDATE_MODES, WHATS_NEW_LABEL, channelHint, checkedText, copyCommand, selfUpdates, sourceLine, statusCopy, switchLine, updatesDisabledHint, versionMark, whatsNewHint, type StatusAction, type UpdateMode, type UpdatesChange, type UpdatesView } from "../shared/updates";
 import type { SettingsCategory } from "../shared/settings-nav";
 import type { Channel } from "../shared/version";
 import { Button, errorText, space, text, useNow, type Theme } from "./kit";
@@ -31,6 +31,7 @@ import { useSettingsSyncState } from "./settings-sync";
 import { useText } from "./i18n";
 import { seenFleetLine } from "../shared/hosts-card";
 import { hoverTitle } from "./hover-title";
+import { dateText } from "../shared/kept-intl";
 
 export { updatesKey };
 
@@ -55,7 +56,7 @@ export function UpdateNotice({ theme, compact, openSettings }: { theme: Theme; c
   if (!n) return null;
   const rolled = n.kind === "rolled-back";
   const title = rolled ? `Update to ${n.version} failed, rolled back` : `Follow-up ${n.version} is available`;
-  const detail = rolled ? `You're on ${n.from} again. Nothing to do.` : "Installing reloads Follow-up for a few seconds.";
+  const detail = rolled ? `You're on ${n.from} again. Nothing to do.` : ["Installing reloads Follow-up for a few seconds.", switchLine(query.data?.installKind)].filter(Boolean).join(" ");
   return <View accessibilityRole="summary" style={{ marginHorizontal: compact ? space(true).gutter : 24, marginTop: 8, marginBottom: 4, borderRadius: 8, borderWidth: 1,
     borderColor: rolled ? withAlpha(c.statusWarning, 0.6) : c.border, backgroundColor: c.surface1, paddingHorizontal: 12, paddingVertical: 10, gap: 8 }}>
     <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 10 }}>
@@ -219,7 +220,7 @@ function SourceLine({ view, theme, compact }: { view: UpdatesView; theme: Theme;
 }
 
 const HISTORY_RESULT: Record<string, string> = { updated: "Updated", "rolled-back": "Rolled back", failed: "Failed", skipped: "Skipped" };
-const stamp = (at: number) => { const d = new Date(at); return `${d.toLocaleDateString(undefined, { day: "numeric", month: "short" })} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+const stamp = (at: number) => { const d = new Date(at); return `${dateText(d, undefined, { day: "numeric", month: "short" })} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
 
 /**
  * Settings → General's updates: the status card (version, last check, Check now, what's available or went wrong),
@@ -277,7 +278,7 @@ const SETUP_CARDS: { mode: UpdateMode; hint: string }[] = [
 ];
 /**
  * Setup's Updates step: the same RPCs and controls as Settings → General, as radio cards. Reads without asking npm.
- * Saves on change; passing the step or skipping setup on a fresh install saves the pre-selected mode (server side).
+ * Saves on change; skipping it saves nothing, and Tell me applies until something is saved (invariant 1260).
  */
 export function UpdatesStep({ theme, compact }: { theme: Theme; compact: boolean }) {
   const c = theme.colors; const t = text(c);

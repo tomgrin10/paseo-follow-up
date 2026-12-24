@@ -1,4 +1,5 @@
 // The Pull requests pane's changed files as a tree or a list (invariant 434, `pr-files-tree-and-highlight`).
+import { compareText } from "./kept-intl";
 import type { PrFile } from "./pr-inbox";
 
 /** How the pane lists a PR's changed files: one flat list (the default), or folders that fold. Display `prs_files_view`. */
@@ -49,7 +50,7 @@ export function fileTree(files: PrFile[], closed: ReadonlySet<string> = new Set(
     at.files.push(f);
   }
   const rows: TreeRow[] = [];
-  const byName = (a: string, b: string) => a.localeCompare(b, "en", { sensitivity: "base", numeric: true });
+  const byName = (a: string, b: string) => compareText(a, b, "en", { sensitivity: "base", numeric: true });
   const totals = (n: Node): { additions: number; deletions: number; files: number } => {
     let additions = 0, deletions = 0, count = 0;
     for (const f of n.files) { additions += f.additions; deletions += f.deletions; count++; }

@@ -1,1 +1,0 @@
-- A main agent's message count now includes reports that arrive while it is working, so the advice to split up its work appears when it is really busy.

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { PERIODS } from "./pr-stats";
 import { GITHUB_REPO, githubRepoSchema } from "./forge";
 import { lazySchema } from "./lazy-schema";
+import { dateText } from "./kept-intl";
 
 /**
  * PR statistics' settings (`stats.json`, docs/pr-stats.md): which repositories are on, per repository its window,
@@ -42,7 +43,7 @@ export const statsStatusSchema = lazySchema(() => z.object({
 export type StatsStatus = z.infer<typeof statsStatusSchema>;
 
 export const statsRepoSettingsSchema = lazySchema(() => z.object({
-  /** On: synced and shown. Off with data kept: "Paused · data up to <date>". Deleting removes the entry. */
+  /** On: synced and shown. Off with data kept: "Paused - data up to <date>". Deleting removes the entry. */
   enable_stats: z.boolean(),
   windowDays: z.union([z.literal(30), z.literal(90), z.literal(180)]).default(90),
   team: statsTeamSchema.default({ kind: "everyone" }),
@@ -173,10 +174,10 @@ export type PrStatsOutput = z.infer<typeof prStatsOutputSchema>;
 
 // -- Words (Settings, the opt-in sheet, pr_stats_settings) ----------------------------------------------------------
 
-const shortDate = (s: number, timeZone: string) => { try { return new Date(s * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone }); } catch { return new Date(s * 1000).toISOString().slice(0, 10); } };
+const shortDate = (s: number, timeZone: string) => { try { return dateText(new Date(s * 1e3), "en-US", { month: "short", day: "numeric", timeZone }); } catch { return new Date(s * 1e3).toISOString().slice(0, 10); } };
 const count = (n: number) => n.toLocaleString("en-US");
 export const sizeWords = (bytes: number) => bytes >= 1_000_000 ? `${(bytes / 1_000_000).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1000))} KB`;
-/** One repository's line in Settings (its window is in its options' summary): "On · 3,248 PRs · 1.0 MB", "On · reading · back to Oct 3", "Paused · data up to Nov 2", "Off". */
+/** One repository's line in Settings (its window is in its options' summary): "On - 3,248 PRs - 1.0 MB", "On - reading - back to Oct 3", "Paused - data up to Nov 2", "Off". */
 export function statsRepoLine(row: z.infer<typeof statsRepoRowSchema>, timeZone: string): string {
   const s = row.settings, st = s?.status ?? null;
   if (row.state === "off" || !s) return "Off";
@@ -200,7 +201,7 @@ export function statsRepoWait(row: z.infer<typeof statsRepoRowSchema>): string |
 export function statsWaitWords(st: Pick<StatsStatus, "waiting" | "error">): string | null {
   if (st.error) return st.error.status ? `GitHub returned ${st.error.status}: ${st.error.message}.` : `GitHub refused the read: ${st.error.message}.`;
   if (!st.waiting) return null;
-  const at = st.waiting.until ? new Date(st.waiting.until * 1000).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: false }) : null;
+  const at = st.waiting.until ? dateText(new Date(st.waiting.until * 1e3), "en-US", { hour: "2-digit", minute: "2-digit", hour12: false }) : null;
   return st.waiting.reason === "budget" ? `GitHub limit low · updates again${at ? ` at ${at}` : " after GitHub's reset"}.`
     : st.waiting.reason === "governor" ? "Paused while this machine is busy."
     : st.waiting.reason === "slice" ? `Paused · stats used their share of GitHub's limit this hour${at ? ` · next read ${at}` : ""}.`

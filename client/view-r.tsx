@@ -39,10 +39,13 @@ import { QuestionBody } from "./questions";
 import { PrDetail } from "./pr-sheet";
 import { RecentSteps, stepsHeight } from "./agent-card";
 import { ReplyBox } from "./reply-box";
-import { NeedsYouList } from "./needs-you";
+import { ItemReplyForm, ItemReplyLink, ReplyMark, useSendItemReply } from "./item-reply";
+import { repliedAt, replyKey, type ReplyTarget } from "../shared/item-reply";
+import { NeedsYouList, replyOf } from "./needs-you";
 import { DismissReveal } from "./dismiss";
 import { agentTreeRpc, sendRpc } from "../shared/contracts";
 import { freshLabel, pointedCards, stableOrder, startsFolded } from "../shared/card-view";
+import { foldedPr, notDeployedWords } from "../shared/presentation";
 import { ago, needsYou, stackOrder, waitingOnOthers, type NeedItem } from "../shared/attention";
 import { waitingLine } from "../shared/needs-group";
 import { compactPrStatus, checksState } from "../shared/pr-status";
@@ -54,7 +57,7 @@ import { onlyFailingPr, RerunChecksButton } from "./check-actions";
 import type { RowChip, RowChips } from "../shared/row-chips";
 import { CHIP_SLOP_DOWN } from "../shared/row-chips";
 import { linkedQuestion } from "../shared/task-status";
-import { prTally, capRows, unsettledRows, showAllWords, dockTiles, dockRows, dockOneLine, foundWords, resourceRows, startsOpen, fitCount, indexSections, lastActivityWords, needChips, needLook, needWords, needsCount, needsEntries, needSubs, needsHeading, isUpdateRow, quietNeedsRow, readerAsks, readerPlace, updateEntry, quietRows, sectionSummary, stackRows, keyIntent, queuedWords, readerFor, rowSelect, taskWaitsOnYou, taskWord, viewAtRow, navBack, navGo, INDEX_SPLIT, indexDefaultFraction, type DockTile, type IndexSection, type NavHow, type NeedEntry } from "../shared/view-r";
+import { loneFold, prTally, capRows, unsettledRows, showAllWords, dockTiles, dockRows, dockOneLine, foundWords, resourceRows, startsOpen, fitCount, indexSections, lastActivityWords, needChips, needLook, needWords, needsCount, needsEntries, needSubs, needsHeading, isUpdateRow, quietNeedsRow, readerAsks, readerPlace, updateEntry, quietRows, sectionSummary, stackRows, keyIntent, queuedWords, readerFor, rowSelect, taskWaitsOnYou, taskWord, viewAtRow, navBack, navGo, INDEX_SPLIT, indexDefaultFraction, type DockTile, type IndexSection, type NavHow, type NeedEntry } from "../shared/view-r";
 import { DisplaySplit } from "./display-split";
 import { BAND_CHIPS, boardLayout, COLUMN_MIN, LEAD_MIN, PAIR_MIN, TILE_ROWS, type BoardTile } from "../shared/overview-board";
 import { takeViewAt, useViewAt } from "./view-at";
@@ -758,6 +761,7 @@ function Reader(props: ReaderProps) {
   const { listRows, open, workspace: w, theme, compact, now, place, wide, rows, cards, linked, res, openAgent, browserReady, parts, onAnswered, onPick, back, nav, position, index, bare = false } = props;
   const c = theme.colors; const t = text(c, compact);
   const paseo = usePaseo();
+  const sendReply = useSendItemReply();
   const pin = usePinResource(w.id);
   const pad = compact ? 16 : 28;
   const beside = place === "panel";
@@ -774,10 +778,14 @@ function Reader(props: ReaderProps) {
   const [openGroups, setOpenGroups] = useState<readonly string[]>([]);
   const bigTitle = compact ? t.title : { color: c.foreground, fontSize: 18, lineHeight: 25, fontWeight: "600" as const };
   // The reply box under agent, PR and card items; never under a question (one text box at a time), never beside the chat.
-  const reply = (agentId: string, about: string | null, name = "the main agent", inRow = false) => beside ? null : <View style={{ marginTop: inRow ? 0 : 20, marginHorizontal: -14 }}>
-    <ReplyBox theme={theme} compact={compact} agentName={name} hint={null} placeholder={`Reply to ${name}`} target={{ kind: "agent", agentId }} docked={inRow}
-      onSend={async (words, images) => { await paseo.agents.ref(agentId).send(about ? `About ${about}: ${words}` : words, images?.length ? { images } : undefined); }} />
+  // About a row or a card (`item`), the words go through follow.reply-item: the worker names it, finds who can answer and marks it.
+  const reply = (agentId: string, about: string | null, name = "the main agent", inRow = false, item: { target: ReplyTarget; title: string } | null = null) => beside ? null : <View style={{ marginTop: inRow ? 0 : 20, marginHorizontal: -14 }}>
+    {item && <ReplyMark reply={{ ...item, repliedAt: repliedAt(w.replies, replyKey(item.target), item.title) }} theme={theme} compact={compact} style={{ paddingHorizontal: 14, paddingBottom: inRow ? 0 : 8 }} />}
+    <ReplyBox theme={theme} compact={compact} agentName={name} hint={null} placeholder={`Reply to ${name}`} target={{ kind: "agent", agentId }} about={item?.target} docked={inRow}
+      onSend={async (words, images) => { if (item) await sendReply(item, words, images); else await paseo.agents.ref(agentId).send(about ? `About ${about}: ${words}` : words, images?.length ? { images } : undefined); }} />
   </View>;
+  // The shared Reply where no box sits under the item: its link, then the field in place.
+  const itemReply = (n: NeedItem) => { const r = replyOf(w, n); return r && <View style={{ gap: 8, marginTop: 8, alignItems: "flex-start" }}><ItemReplyLink reply={r} theme={theme} compact={compact} /><ItemReplyForm reply={r} theme={theme} compact={compact} /></View>; };
   const head = (icon: string, color: string, title: string | { id: string; title: string }, meta?: ReactNode) => <View style={{ gap: 4, marginBottom: 14, maxWidth: HEAD_MAX }}>
     <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 10 }}>
       <View style={{ paddingTop: compact ? 4 : 3 }}><RowGlyph icon={icon} color={color} size={16} theme={theme} /></View>
@@ -823,13 +831,14 @@ function Reader(props: ReaderProps) {
       } else if (n.kind === "merge" || n.kind === "reviewers") {
         body = <>{head(n.kind === "merge" ? "GitMerge" : "Users", n.kind === "merge" ? readable(c.statusSuccess, c) : c.statusWarning, n.title, n.detail)}{briefWords}
           <PrDetail workspace={w} prKey={n.prKey} intent={n.kind === "merge" ? "merge" : "reviewers"} theme={theme} compact={compact} browserReady={browserReady} />
-          {reply(w.mainAgentId, `${prRef(n.prKey)}`)}</>;
+          {beside ? itemReply(n) : reply(w.mainAgentId, null, "the main agent", false, { target: { workspaceId: w.id, key: n.key }, title: n.title })}</>;
       } else if (n.kind === "send") {
         // The index row's glyph and colour (needLook): one ask wears one icon in the row and the reader.
         const l = needLook({ kind: "item", item: n });
         // Its Send is here (invariant 317): the Messages strip below leaves a send that waits on you to Needs you.
         body = <>{head(l.icon, headlineColor(l.tone, c), `Send ${n.what}`, needWords(n, w).line ?? undefined)}{briefWords}
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 12, marginBottom: 4 }}><SendButton w={w} item={n} theme={theme} compact={compact} />{(() => { const failing = onlyFailingPr(w.prs); return failing && <RerunChecksButton workspaceId={w.id} pr={failing} theme={theme} compact={compact} />; })()}</View>
+          {itemReply(n)}
           <View style={{ marginHorizontal: compact ? -16 : -12 }}>{parts.messages}</View>
           {failingPrs(w).map(p => <View key={p.key} style={{ marginTop: 18, paddingTop: 16, borderTopWidth: 1, borderTopColor: c.border }}>
             <PrDetail workspace={w} prKey={p.key} intent={null} theme={theme} compact={compact} browserReady={browserReady} />
@@ -876,11 +885,13 @@ function Reader(props: ReaderProps) {
     }
     case "prs-all": {
       const groups = stackRows(w.prs, x => shownTone(x, w, now));
+      const { rows, folded, words } = loneFold(groups);
       body = <>{head("GitPullRequest", c.foreground, "All pull requests", allWords(w.prs.length, groups))}
-        {groups.map(g => <View key={g.kind === "lone" ? g.pr.key : g.stack} style={{ marginBottom: 18 }}>
+        {rows.map(g => <View key={g.kind === "lone" ? g.pr.key : g.stack} style={{ marginBottom: 18 }}>
           {g.kind === "stack" ? <AllStack w={w} stack={g.stack} words={g.words} now={now} theme={theme} compact={compact} onPick={onPick} fix={fix} />
             : <StackLadder w={w} prs={[g.pr]} now={now} theme={theme} compact={compact} onPick={onPick} fix={fix} />}
-        </View>)}</>;
+        </View>)}
+        {folded.length > 0 && <LoneFinished w={w} prs={folded} words={words} now={now} theme={theme} compact={compact} onPick={onPick} fix={fix} />}</>;
       break;
     }
     case "card": case "earlier": {
@@ -895,14 +906,14 @@ function Reader(props: ReaderProps) {
         break;
       }
       const card = cards.byId.get(open.id);
-      const cardReply = (inRow: boolean) => card && reply(card.by, `"${card.title}"`, card.by === w.mainAgentId ? "the main agent" : card.byTitle?.trim() || "the agent", inRow);
+      const cardReply = (inRow: boolean) => card && reply(card.by, null, card.by === w.mainAgentId ? "the main agent" : card.byTitle?.trim() || "the agent", inRow, { target: { workspaceId: w.id, card: card.id }, title: card.title });
       // Wide (invariant 301): the card up to READER_CARD_MAX, its reply box beside it once the reader holds both, else
       // under it at the card's width.
       body = card ? wide && readerW >= READER_CARD_MAX + 28 + CONTEXT_MIN ? <View testID="follow-up-card-row" style={{ flexDirection: "row", alignItems: "flex-start", gap: 28 }}>
-        <View style={{ flex: 1, minWidth: 0, maxWidth: READER_CARD_MAX }}><View style={{ marginHorizontal: compact ? -16 : 0 }}><ShownCard card={card} workspace={w} theme={theme} compact={compact} now={now} place="large" openQuestion={id => { const it = needsYou(w, now).find(x => x.kind === "question" && x.questionId === id); if (it) onPick({ kind: "need", item: it }); }} /></View></View>
+        <View style={{ flex: 1, minWidth: 0, maxWidth: READER_CARD_MAX }}><View style={{ marginHorizontal: compact ? -16 : 0 }}><ShownCard card={card} workspace={w} theme={theme} compact={compact} now={now} place="large" reply={beside} openQuestion={id => { const it = needsYou(w, now).find(x => x.kind === "question" && x.questionId === id); if (it) onPick({ kind: "need", item: it }); }} /></View></View>
         <View style={{ flex: 1, minWidth: CONTEXT_MIN, maxWidth: CONTEXT_MAX }}>{cardReply(true)}</View>
       </View> : <View style={{ maxWidth: READER_CARD_MAX }}>
-        <View style={{ marginHorizontal: compact ? -16 : 0 }}><ShownCard card={card} workspace={w} theme={theme} compact={compact} now={now} place="large" openQuestion={id => { const it = needsYou(w, now).find(x => x.kind === "question" && x.questionId === id); if (it) onPick({ kind: "need", item: it }); }} /></View>
+        <View style={{ marginHorizontal: compact ? -16 : 0 }}><ShownCard card={card} workspace={w} theme={theme} compact={compact} now={now} place="large" reply={beside} openQuestion={id => { const it = needsYou(w, now).find(x => x.kind === "question" && x.questionId === id); if (it) onPick({ kind: "need", item: it }); }} /></View>
         {cardReply(false)}
       </View> : <Text style={t.meta}>This card is no longer shown.</Text>;
       break;
@@ -1046,7 +1057,7 @@ function StackLadder({ w, prs, now, theme, compact, onPick, fix }: { w: Workspac
 function AllStack({ w, stack, words, now, theme, compact, onPick, fix }: { w: Workspace; stack: string; words: string; now: number; theme: Theme; compact: boolean; onPick: (o: Open) => void; fix: QueuedFix | null }) {
   const c = theme.colors; const t = text(c, compact);
   const prs = stackOrder(w.prs.filter(p => p.stack === stack));
-  const settled = prs.filter(p => p.snapshot?.state === "MERGED" || p.snapshot?.state === "CLOSED");
+  const settled = prs.filter(foldedPr);
   const [showMerged, setShowMerged] = useState(false);
   const shown = showMerged ? prs : prs.filter(p => !settled.includes(p));
   return <View style={{ gap: 4 }}>
@@ -1054,11 +1065,26 @@ function AllStack({ w, stack, words, now, theme, compact, onPick, fix }: { w: Wo
       <Icon name="Layers" size={14} color={c.foreground} /><Text style={[t.label, { flex: 1 }]}>{stack}</Text><Text style={t.meta}>{words}</Text>
     </Pressable>
     <StackLadder w={w} prs={shown} now={now} theme={theme} compact={compact} onPick={onPick} fix={fix} />
-    {settled.length > 0 && <Pressable accessibilityRole="button" accessibilityState={{ expanded: showMerged }} onPress={() => setShowMerged(v => !v)} style={{ alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 4, paddingVertical: compact ? 10 : 4, paddingLeft: 28 }}>
-      <Icon name={showMerged ? "ChevronDown" : "ChevronRight"} size={12} color={c.foregroundMuted} />
-      <Text style={t.meta}>{showMerged ? "Hide merged" : `${settled.length} merged`}</Text>
-    </Pressable>}
+    {settled.length > 0 && <MergedToggle open={showMerged} words={`${settled.length} merged${notDeployedWords(settled)}`} indent={28} theme={theme} compact={compact} onPress={() => setShowMerged(v => !v)} />}
   </View>;
+}
+
+/** All pull requests' finished PRs outside a stack, behind one toggle after everything else (`finished-prs-fold`). */
+function LoneFinished({ w, prs, words, now, theme, compact, onPick, fix }: { w: Workspace; prs: readonly Pr[]; words: string; now: number; theme: Theme; compact: boolean; onPick: (o: Open) => void; fix: QueuedFix | null }) {
+  const [open, setOpen] = useState(false);
+  return <View style={{ gap: 4 }}>
+    <MergedToggle open={open} words={words} indent={0} theme={theme} compact={compact} onPress={() => setOpen(v => !v)} />
+    {open && prs.map(p => <StackLadder key={p.key} w={w} prs={[p]} now={now} theme={theme} compact={compact} onPick={onPick} fix={fix} />)}
+  </View>;
+}
+
+/** The row that shows and hides finished PRs in All pull requests. */
+function MergedToggle({ open, words, indent, theme, compact, onPress }: { open: boolean; words: string; indent: number; theme: Theme; compact: boolean; onPress: () => void }) {
+  const c = theme.colors; const t = text(c, compact);
+  return <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={onPress} style={{ alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 4, paddingVertical: compact ? 10 : 4, paddingLeft: indent }}>
+    <Icon name={open ? "ChevronDown" : "ChevronRight"} size={12} color={c.foregroundMuted} />
+    <Text style={t.meta}>{open ? "Hide merged" : words}</Text>
+  </Pressable>;
 }
 
 /** What a PR's checks are doing, in words: the failed ones by name, else running or passed. */
@@ -1468,7 +1494,7 @@ function Board(p: BoardProps) {
       case "activity": return <ActivityTile p={p} rows={activity} fit={fit} />;
       case "card": {
         return newest ? <View testID="follow-up-board-card" style={tileFrame(c, compact, true)}>
-          <ShownCard card={newest} workspace={w} theme={theme} compact={compact} now={now} place="large" openQuestion={id => { const it = needsYou(w, now).find(x => x.kind === "question" && x.questionId === id); if (it) onPick({ kind: "need", item: it }); }} />
+          <ShownCard card={newest} workspace={w} theme={theme} compact={compact} now={now} place="large" reply openQuestion={id => { const it = needsYou(w, now).find(x => x.kind === "question" && x.questionId === id); if (it) onPick({ kind: "need", item: it }); }} />
         </View> : null;
       }
     }

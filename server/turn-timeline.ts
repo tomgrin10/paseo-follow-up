@@ -1,5 +1,6 @@
 import type { Daemon } from "./daemon";
 import { cacheAge } from "../shared/cache-age";
+import { BACKSTOP_REFRESH_MS } from "./directory";
 import { isAgentNote } from "../shared/message-sender";
 
 /**
@@ -62,7 +63,7 @@ const fromTurnStart = (entries: Entry[]): Entry[] => {
   return entries.slice(Math.max(i, entries.length - TURN_READ_CAP));
 };
 
-type AgentState = { end: Cursor | null; prompt: Entry[]; /** The turn start's read ran before Paseo had added the prompt: the next message read is it. */ late: boolean; seen: number; joined: JoinedMessage[]; chain: Promise<unknown> };
+type AgentState = { end: Cursor | null; prompt: Entry[]; /** The turn start's read ran before Paseo had added the prompt: the next message read is it. */ late: boolean; seen: number; joined: JoinedMessage[]; chain: Promise<unknown>; busy: number; usedAt: number };
 type Kept = { from: Cursor; end: Cursor; entries: Entry[]; at: number; turnId: string | null };
 
 export class TurnTimeline {
@@ -72,6 +73,24 @@ export class TurnTimeline {
   requests = 0;
   entries = 0;
   constructor(private now = Date.now) {}
+
+  /** How many agents and turn reads are in memory, for tests. */
+  held(): { agents: number; reads: number } { return { agents: this.agents.size, reads: this.kept.size }; }
+
+  /**
+   * Discovery's last step, with every agent Paseo lists (a-map-by-id-forgets-what-is-gone): drops the agents that are
+   * gone, and the turn reads too old to use. The list can be BACKSTOP_REFRESH_MS old, so an agent it lacks goes only
+   * once it has been unused that long, and never while a read of its timeline is running or waiting.
+   */
+  forget(listed: ReadonlySet<string>): void {
+    const now = this.now();
+    for (const [id, s] of this.agents) if (!listed.has(id) && !s.busy && cacheAge(now, s.usedAt) > BACKSTOP_REFRESH_MS) { this.agents.delete(id); this.kept.delete(id); }
+    this.dropOldReads();
+  }
+  private dropOldReads(): void {
+    const now = this.now();
+    for (const [id, kept] of this.kept) if (cacheAge(now, kept.at) > TURN_READ_KEEP_MS) this.kept.delete(id);
+  }
 
   /** Turn start: what's new since this agent's last read, normally just the prompt. */
   started(client: Daemon, id: string): Promise<unknown[]> {
@@ -103,6 +122,7 @@ export class TurnTimeline {
       const turn = fromTurnStart(mergeReads(state.prompt, read));
       state.prompt = [];
       const first = turn[0]; const end = state.end;
+      this.dropOldReads();
       if (first && end) this.kept.set(id, { from: { epoch: end.epoch, seq: first.seqStart - 1 }, end, entries: turn, at: this.now(), turnId });
       return ownTurn(turn, turnId).map(e => e.item);
     });
@@ -152,10 +172,12 @@ export class TurnTimeline {
   }
 
   private serial<T>(id: string, work: (state: AgentState) => Promise<T>): Promise<T> {
-    const state = this.agents.get(id) ?? { end: null, prompt: [], late: false, seen: -1, joined: [], chain: Promise.resolve() };
+    const state = this.agents.get(id) ?? { end: null, prompt: [], late: false, seen: -1, joined: [], chain: Promise.resolve(), busy: 0, usedAt: 0 };
     this.agents.set(id, state);
+    state.busy++;
     const run = state.chain.then(() => work(state), () => work(state));
-    state.chain = run.catch(() => undefined);
+    const done = () => { state.busy--; state.usedAt = this.now(); };
+    state.chain = run.then(done, done);
     return run;
   }
 
