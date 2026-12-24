@@ -1,1 +1,0 @@
-- Installing Follow-up from a source folder works again on Paseo 0.21.5 and later. Paseo used to refuse to build it.

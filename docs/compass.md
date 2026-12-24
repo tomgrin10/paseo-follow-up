@@ -137,6 +137,9 @@ key is its issue, its workspace by the one predicate Dispatch reads), and the ca
 - **Caps** (`COMPASS`): 8 sources, 5 places each, 25 model calls a day for all of Compass, 40 messages and 8 k
   characters a call, 60 live notes, 64 KB a doc, 15 notes a tracker place and 10 a calendar. A cap reached says so on
   the place ("Paused until tomorrow"), never silently.
+- **Held for room** (`held-is-not-failed`, invariant 1308.2): a scheduled read past the hourly AI budget
+  ([usage](usage.md)) keeps the place's cursor and says when it goes on (`heldUntil`); the loop then reads only the held
+  places. It isn't a failed read and uses none of the day's model calls.
 
 ## Extraction
 

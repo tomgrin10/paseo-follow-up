@@ -19,6 +19,7 @@ import { flagHeadline } from "../shared/headline";
 import { rowFlagHeadline, tailSteps, HOME_GROUPS, type PaseoWorkspaceLite, type TailStep } from "../shared/home";
 import { isOpen as questionOpen } from "../shared/questions";
 import { classify, latestPrompt, ledgerSender, type Sources } from "./inbox-classifier";
+import type { ChannelId } from "../shared/channel-id";
 import { answerThere, noticeOrigin, noticeThreads, relayPrompt, type RelayOrigin } from "../shared/relay";
 import { channelOf, threadOf, threadsOf } from "../shared/channel";
 import {
@@ -33,7 +34,6 @@ import { conversationGone } from "./agent-load";
 import { transcriptTail } from "./transcript";
 import { modelName, resolveAgentPick, type AgentPick, type Catalog } from "../shared/agent-settings";
 import { refOf } from "../shared/forge";
-import type { ChannelId } from "../shared/channel-id";
 
 type AgentSnapshot = LoadSignals & { id: string; workspaceId?: string | null; archivedAt?: string | null; title?: string | null; labels?: Record<string, string> };
 /** The slice of the plugin's Paseo API the Overseer uses. Typed loosely so tests can pass a fake. */
@@ -120,6 +120,8 @@ export type OverseerDeps = {
    * contributor). Absent (tests of the plain forward), every send is a plain forward.
    */
   relay?(input: { agentId: string; ask: string; origin: RelayOrigin | null }): Promise<{ id: string } | { refused: string }>;
+  /** Whose chat a prompt from a line came from (a-line-answers-the-person-who-asked); null when that isn't known. */
+  asker?(channel: ChannelId, prompt: string): Promise<string | null>;
   /** The permission part of an agent's launch config (shared/launch-mode.ts), from Paseo's catalog and config. */
   launch?: HelperLaunch;
   /** The "overseer" role from Settings -> Agents. Default: Claude, newest Opus, bypass. */
@@ -653,9 +655,10 @@ export class Overseer {
     const text = promptFor(turn, words) ?? latestPrompt(items)?.message?.text;
     if (!text) return null;
     const channel = channelOf(text);
-    if (!channel) return noticeOrigin(text);
     const from = channel === "slack" ? threadOf(text) : null;
-    return { channel, ...(from ? { thread: from } : {}) };
+    const origin: RelayOrigin | null = channel ? { channel, ...(from ? { thread: from } : {}) } : noticeOrigin(text);
+    const chat = origin?.channel === "telegram" ? await this.d.asker?.(origin.channel, text).catch(() => null) : null;
+    return origin && chat ? { ...origin, chat } : origin;
   }
 
   /**

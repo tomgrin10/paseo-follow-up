@@ -33,8 +33,8 @@ const KEEP_MS = 7 * 24 * 3_600_000;
 export type AnswersBackOptions = {
   /** Follow-up's data folder: answers.json, and the lines' relays.json from before it existed. */
   directory: string;
-  /** Sends the Assistant one message, once per key (the message queue's `enqueueOnce`). */
-  tell(text: string, key: string): Promise<void>;
+  /** Sends the Assistant one message, once per key (the message queue's `enqueueOnce`), about this request. */
+  tell(text: string, key: string, requestId: string): Promise<void>;
   /** The workspace's name as Home shows it. */
   name(workspaceId: string | null): Promise<string>;
   now?: () => number;
@@ -100,7 +100,7 @@ export class AnswersBack {
 
   private async tell(r: AnswerRequest, event: AnswerEvent, key: string): Promise<boolean> {
     try {
-      await this.o.tell(answerReport({ ask: r.ask, name: await this.o.name(r.workspaceId), agentId: r.askedOf, origin: r.origin ?? null, event }), key);
+      await this.o.tell(answerReport({ ask: r.ask, name: await this.o.name(r.workspaceId), agentId: r.askedOf, origin: r.origin ?? null, event }), key, r.id);
       return true;
     } catch (error) { this.o.log?.(`an answer for the Assistant waits: ${why(error)}`); return false; }
   }

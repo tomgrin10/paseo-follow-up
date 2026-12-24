@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { writeFile } from "node:fs/promises";
+import { mkdir, readFile, rmdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ChannelDecisions, DECISIONS_FILE, type DecisionQuestion } from "../server/telegram-decisions";
-import { messageBlocks } from "../server/slack-inbound";
+import { messageBlocks, SlackInbound } from "../server/slack-inbound";
 import { slackText } from "../server/slack-text";
 import { SENT_DECISIONS_MAX, slackSendInputSchema, telegramSendInputSchema } from "../shared/contracts";
 import type { OutPicture } from "../server/telegram-pictures";
@@ -256,4 +256,43 @@ test("buttons: a decision sent before the update, by an agent, keeps answering a
   assert.deepEqual(edits.map(e => e.text.split("\n").at(-1)), ["You answered: <i>neither, wait</i>", "You chose <b>A. Retry twice</b>."]);
   await d.put(chat, "assistant-1", "CSV or JSON?", "k1", [exp()]);
   assert.equal(await d.claims(CHAT, null, "a"), false, "with one of the Assistant's open, a letter on its own goes to it");
+});
+
+test("a send that fails says so and leaves nothing behind: tried again, the decision goes once; one the filter drops is over", async t => {
+  let fails = true;
+  const { d, sent } = await telegramLine(t, { send: () => { if (fails) throw new Error("no network"); } });
+  await assert.rejects(d.forward(chat, "agent-1", "ws-export", EXPORT), /no network/, "the caller keeps it (server/decision-bundle.ts)");
+  fails = false;
+  assert.deepEqual([await d.forward(chat, "agent-1", "ws-export", EXPORT), await d.forward(chat, "agent-1", "ws-export", EXPORT), sent.length], [true, false, 1]);
+});
+
+test("a message whose record couldn't be saved is sent again under its key, not taken for one that's there", async t => {
+  const { d, sent, directory } = await telegramLine(t);
+  await mkdir(join(directory, DECISIONS_FILE)); // a folder in its place: the save fails
+  const put = () => d.put(chat, "assistant-1", "CSV or JSON?", "k1", [{ workspaceId: "ws-export", questionId: "Q1", question: EXPORT }]);
+  await assert.rejects(put());
+  await rmdir(join(directory, DECISIONS_FILE));
+  const again = await put();
+  assert.deepEqual([again?.duplicate, sent.length], [undefined, 1], "its key keeps it one message");
+  assert.equal((await put())?.duplicate, true);
+  assert.equal(JSON.parse(await readFile(join(directory, DECISIONS_FILE), "utf8")).open.length, 1);
+});
+
+test("with a full record, a message is kept with every decision it asks", async t => {
+  const { d, edits, directory } = await telegramLine(t);
+  const two = [{ workspaceId: "ws-export", questionId: "Q1", question: EXPORT }, { workspaceId: "ws-billing", questionId: "Q1", question: BILLING }];
+  await d.put(chat, "assistant-1", "Two things.", "k-two", two);
+  for (let i = 0; i < 199; i++) await d.forward(chat, "agent-1", `ws-${i}`, { ...EXPORT, id: `Q${i + 10}` });
+  const open = JSON.parse(await readFile(join(directory, DECISIONS_FILE), "utf8")).open as { put?: string; workspaceId: string; token: string }[];
+  assert.deepEqual(open.filter(x => x.put).map(x => x.workspaceId), ["ws-export", "ws-billing"]);
+  await d.press(CHAT, `qa:${open.find(x => x.workspaceId === "ws-billing")!.token}:A`);
+  assert.match(edits.at(-1)!.text, /1\. Which export format\?\n2\. Resend the invoices: /, "drawn from both");
+  for (let i = 0; i < 2; i++) await d.forward(chat, "agent-1", `ws-late-${i}`, { ...EXPORT, id: `Q${i + 900}` });
+  assert.equal((JSON.parse(await readFile(join(directory, DECISIONS_FILE), "utf8")).open as { put?: string }[]).filter(x => x.put).length, 0, "and goes with all of them");
+});
+
+test("slack: a rewrite while the line isn't connected is a failed one, so the message is told how it ended later", async t => {
+  const inbound = new SlackInbound({ directory: await tempDir(t, "slack-in-"), app: async () => APP, withApi: async () => null, deliver: async () => undefined });
+  t.after(() => inbound.stop());
+  await assert.rejects(inbound.edit(DM, A, "You chose A."), /Slack isn't connected/);
 });

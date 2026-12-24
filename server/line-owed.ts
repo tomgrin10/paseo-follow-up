@@ -32,7 +32,10 @@ import { writeFileAtomic } from "./atomic-write";
 export type OwedMessage = {
   /** The message's key in the queue: the line's batch key, an answer's (server/answers-back.ts) or decisions' (server/decision-bundle.ts). */
   key: string; line: ChannelId;
-  /** The conversation on the line (a Slack DM, a Telegram chat) and Slack's thread, for the plain line. */
+  /**
+   * The conversation on the line (a Slack DM, a Telegram chat) and Slack's thread, for the plain line. A notice's `chat` is
+   * null when several people are on the line and nobody knows which of them asked: only the Assistant hears of it.
+   */
   chat: string | null; thread: string | null;
   text: string; images: ImageRef[];
   /** One of Follow-up's notices about something they asked there (an agent's answer, a decision), not their own words. */
@@ -113,8 +116,10 @@ export const againText = (text: string): string => { const at = text.indexOf("\n
 const GIVEN_UP = "owed:stopped:";
 /** Open decisions on their way to the Assistant (server/decision-bundle.ts), by their key. */
 const decides = (o: Owed) => o.key.startsWith("decisions:");
+/** The Assistant wrote there with this answer at hand: they may have it. (Decisions with their buttons are known by themselves.) */
+const said = (o: Owed) => !!(o.spoke || o.told) && !!straightAnswer(o.text);
 /** An answer or decisions that can go without the Assistant. */
-const canGo = (o: Owed) => !!o.notice && !o.straight && !o.refused && goesStraight(o.text) && !((o.spoke || o.told) && straightAnswer(o.text));
+const canGo = (o: Owed) => o.chat !== null && !!o.notice && !o.straight && !o.refused && goesStraight(o.text) && !said(o);
 const againKey = (o: Owed) => o.again ? `${o.key}:again:${o.again}` : o.key;
 
 export class LineOwed {
@@ -145,7 +150,7 @@ export class LineOwed {
   /** The Assistant sent the developer something there itself; `thread` null: in the newest one. */
   spoke(line: ChannelId, chat: string | null, thread: string | null): Promise<void> {
     return this.change(s => {
-      const had = s.owed.filter(o => o.line === line && o.chat === chat && o.left !== null);
+      const had = s.owed.filter(o => o.line === line && (o.chat === chat || o.chat === null) && o.left !== null);
       const to = thread ?? had.at(-1)?.thread ?? null;
       for (const o of had) if (o.thread === to) o.spoke = true;
     });
@@ -178,7 +183,7 @@ export class LineOwed {
     const text = decides(o) ? "The Assistant was stopped again before it told you about a decision you're needed for, so it isn't sent to it again. The decision is in Needs you in Paseo."
       : o.notice ? "The Assistant was stopped again before it told you an answer you asked for, so the answer isn't sent to it again. Ask it again to get it."
       : "The Assistant was stopped again before it answered, so your message isn't sent to it again. Write again to have it answered.";
-    if (!s.lines.some(l => l.line === o.line && l.chat === o.chat && l.thread === o.thread && l.text === text)) this.say(s, o, `${GIVEN_UP}${againKey(o)}`, text);
+    if (o.chat !== null && !s.lines.some(l => l.line === o.line && l.chat === o.chat && l.thread === o.thread && l.text === text)) this.say(s, o, `${GIVEN_UP}${againKey(o)}`, text);
     s.outage = null; // nothing of it goes again by itself: the next message that can't be answered says so anew
     this.done(s, o);
     return true;
@@ -186,6 +191,14 @@ export class LineOwed {
   private done(s: State, o: Owed): void {
     s.owed = s.owed.filter(x => x !== o); s.done = [...s.done, o.key].slice(-KEPT);
     if (o.images.length) void this.o.drop?.(o.images).catch(() => undefined);
+  }
+  /**
+   * Whose message a prompt of the Assistant's is (a-line-answers-the-person-who-asked): the conversation of what is owed
+   * here and stands in it. Null when nothing owed does, or two people's.
+   */
+  async askedBy(line: ChannelId, prompt: string): Promise<string | null> {
+    const chats = new Set((await this.read()).owed.filter(o => o.line === line && o.text.trim() && [o.text, againText(o.text)].some(t => prompt.includes(t.trim()))).map(o => o.chat));
+    return chats.size === 1 ? [...chats][0]! : null;
   }
   /** Whether an image is still needed: the queue lets go of its images once they're sent. */
   holds(imageId: string): boolean { return !!this.state?.owed.some(o => o.images.some(i => i.id === imageId)); }
@@ -238,7 +251,12 @@ export class LineOwed {
       if (theirs === false) { this.done(s, o); continue; } // the line is someone else's now
       if (theirs === null) continue; // not connected: nothing to do, and no timer
       at(now + t(GUARD_CHECK_MS));
-      if (o.straight === "going") { await this.goStraight(s, o, agent, at, t); continue; }
+      if (o.straight === "going") {
+        // It couldn't go the first time. A turn that runs now may say it, so it waits for its end; one that said it leaves nothing to send.
+        if (turn) { at(now + t(MINUTE)); continue; }
+        if (!said(o)) { await this.goStraight(s, o, agent, at, t); continue; }
+        o.straight = undefined;
+      }
       if (o.left === null) await this.waiting(s, o, agent, turn, at, t);
       else if (!o.stopped && !turn && at(o.left + t(OWED_START_MS))) {
         // No turn, and none seen ending: it never started, or it ended while this worker didn't run.
@@ -344,7 +362,7 @@ export class LineOwed {
   private tell(s: State, o: Owed, why: string, until: number | null, due: number | null = null): void {
     if (o.straight) return; // they have it
     s.outage ??= { at: this.now(), told: [] };
-    if (s.outage.told.includes(o.line)) return;
+    if (o.chat === null || s.outage.told.includes(o.line)) return;
     s.outage.told.push(o.line);
     const when = until !== null ? this.when(until) : null, then = when ? "then" : "once the Assistant can", straight = canGo(o);
     const kept = decides(o) ? "A decision you're needed for is here, and you get it" : o.notice ? "An answer you asked for is here, and you get it" : `Your message is kept, and it gets ${o.spoke ? "finished" : "answered"}`;
@@ -377,8 +395,9 @@ export class LineOwed {
     this.timer = setTimeout(() => { this.timer = null; void this.change(() => undefined); }, Math.min(2 ** 31 - 1, Math.max(0, when - this.now())));
     (this.timer as { unref?: () => void }).unref?.();
   }
-  private async read(): Promise<State> {
-    if (this.state) return this.state;
+  private reading: Promise<State> | null = null;
+  private read(): Promise<State> { return this.reading ??= this.load(); }
+  private async load(): Promise<State> {
     let saved: State | null = null;
     try { saved = JSON.parse(await readFile(join(this.o.directory, OWED_FILE), "utf8")) as State; } catch { /* none yet */ }
     this.state = saved?.version === 1 && Array.isArray(saved.owed) ? saved : { version: 1, owed: [], outage: null, busy: [], done: [], lines: [] };
