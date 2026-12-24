@@ -66,6 +66,8 @@ export type UpdaterDeps = {
 
 type Ready = NonNullable<UpdatesFile["ready"]>;
 const HISTORY = 20;
+/** Returning to the plugin list removes and reinstalls: after one that failed, an automatic try waits at least this long. */
+const RETURN_RETRY_MS = 3_600_000;
 const UPDATED_SHOWN_MS = 7 * 24 * 3_600_000;
 const TERMINAL = new Set(["updated", "failed", "rolled-back", "rollback-failed"]);
 /** The installer's update steps. updates.jsonl also holds the 2.0 move's steps (`moving` … `moved`), which aren't installs. */
@@ -310,7 +312,7 @@ export class Updater {
     await this.notes(target, trust);
     const manual = file.ready?.manual === true;
     if (mode !== "auto" && !manual) return;
-    if (!manual && await this.blocked(target, snap)) return;
+    if (!manual && await this.blocked(target, snap, !!s.parked)) return;
     const ready: Ready = file.ready ?? { version: target, since: this.now(), manual: false, lastBusyAt: null };
     const busy = await this.d.busy(false);
     const decision = quietWindow({ now: this.now(), readySince: ready.since, lastBusyAt: ready.lastBusyAt ?? null, busy, quietMs: this.d.timing?.quietMs });
@@ -335,13 +337,16 @@ export class Updater {
     this.quietTimer = this.setTimer(() => { this.quietTimer = null; void this.evaluate().catch(() => undefined); }, ms);
   }
 
-  /** An automatic update never retries a version that was rolled back, nor one that failed since the last check. */
-  private async blocked(version: string, snap: RegistrySnapshot): Promise<boolean> {
+  /**
+   * An automatic update never retries a version that was rolled back, nor one that failed since the last check. A return
+   * to the plugin list also waits an hour: opening Settings checks too, and each try reinstalls Follow-up.
+   */
+  private async blocked(version: string, snap: RegistrySnapshot, returning: boolean): Promise<boolean> {
     const events = await readEvents(this.d.directory);
     const last = [...events].reverse().find(e => e.to === version && TERMINAL.has(e.event));
     if (!last) return false;
     if (last.event === "rolled-back" || last.event === "rollback-failed") return true;
-    return last.event === "failed" && (snap.okAt ?? 0) <= last.at;
+    return last.event === "failed" && (snap.okAt ?? 0) <= last.at + (returning ? RETURN_RETRY_MS : 0);
   }
 
   async view(): Promise<UpdatesView> {
@@ -357,6 +362,7 @@ export class Updater {
     let notice: UpdatesView["notice"] = null;
     if (updatable(me)) {
       if (phase.kind === "rolled-back") notice = { id: `rolled-back:${phase.version}`, kind: "rolled-back", version: phase.version, from: phase.from };
+      else if (phase.kind === "current" && phase.problem) notice = { id: `still-installed:${me.version}`, kind: "rolled-back", version: me.version, from: null, stayed: true };
       // Every newer stable earns a Home notice in Tell me mode; prereleases stay in Settings → General.
       // The rollback notice reports a failure, not an available update.
       else if (phase.kind === "available" && mode === "notify" && announcesUpdate(me.version, phase.version)) notice = { id: `available:${phase.version}`, kind: "available", version: phase.version, from: null };

@@ -67,7 +67,8 @@ export const updatesViewSchema = lazySchema(() => z.object({
   pendingNotes: z.array(noteSchema),
   history: z.array(historyEntrySchema),
   /** The Home line, if one should show (dismissed ones are already filtered out). */
-  notice: z.object({ id: z.string(), kind: z.enum(["available", "rolled-back"]), version: z.string(), from: z.string().nullable() }).nullable(),
+  notice: z.object({ id: z.string(), kind: z.enum(["available", "rolled-back"]), version: z.string(), from: z.string().nullable(),
+    /** `version` failed and is still installed: there was no way back. A flag, not a kind: an older app reads this view too. */ stayed: z.boolean().optional() }).nullable(),
   /** 2.0's one-time move to the new plugin id (shared/plugin-move.ts); absent or null when there's nothing to say. */
   move: moveViewSchema.nullable().optional(),
   /** What the app last saw of every host's Follow-up (invariant 493); absent or null with one host. */

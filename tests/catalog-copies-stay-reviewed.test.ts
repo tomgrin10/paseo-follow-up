@@ -144,6 +144,37 @@ test("when that one is bad too, it goes back to the same old version", async () 
   assert.deepEqual([(await readCatalogHome(w.dir))?.version, (await readCatalogHome(w.dir))?.refused], ["3.0.0", "3.2.0"]);
 });
 
+test("a version whose install from the list failed never ran, so it isn't refused; what was refused before still is", async () => {
+  const w = world({ listed: false, pin: "3.2.0" });
+  writeFileSync(join(w.dir, CATALOG_HOME), JSON.stringify({ registry: REGISTRY, version: "3.0.0", integrity: hash("3.0.0"), refused: "3.1.0", at: 1 }));
+  w.before = c => { if (c.startsWith("install ") && !c.startsWith("install npm:")) throw pretendsToFail("npm error ETIMEDOUT"); };
+  const r = await run(w, "return", "3.2.0", { fromIntegrity: hash("3.0.0") });
+  assert.deepEqual([r.result, r.last.event, now(w), setting(w)], ["failed", "failed", ["3.0.0", "npm"], "changed-by-hand"]);
+  assert.match(r.last.reason!, /ETIMEDOUT/);
+  assert.deepEqual([(await readCatalogHome(w.dir))?.version, (await readCatalogHome(w.dir))?.refused], ["3.0.0", "3.1.0"]);
+  // The list answers again: the same version goes in.
+  w.before = undefined;
+  const again = await run(w, "return", "3.2.0", { fromIntegrity: hash("3.0.0") });
+  assert.deepEqual([again.result, now(w), setting(w), await readCatalogHome(w.dir)], ["updated", ["3.2.0", "list"], "changed-by-hand", null]);
+});
+
+test("a wrong file from the list went in, so that version is refused", async () => {
+  const w = world({ listed: false, pin: "3.2.0" }); w.installs.set("3.2.0", "sha512-other");
+  const r = await run(w, "return", "3.2.0", { fromIntegrity: hash("3.0.0") });
+  assert.deepEqual([r.last.event, now(w), (await readCatalogHome(w.dir))?.refused], ["rolled-back", ["3.0.0", "npm"], "3.2.0"]);
+  assert.match(r.last.reason!, /different file/);
+});
+
+test("return: after Paseo was away for minutes, the new version still gets its full time to report in", async () => {
+  const w = world({ listed: false, pin: "3.1.0" }); let away = 0;
+  w.before = c => {
+    if (c === "list" && away > 0) { away--; throw new Error("WebSocket closed"); }
+    if (c === "install acme/follow-up" && !w.calls.includes("dropped")) { w.calls.push("dropped"); put(w, "3.1.0", true); away = 10; throw new Error("WebSocket closed"); }
+  };
+  const r = await run(w, "return", "3.1.0", { fromIntegrity: hash("3.0.0"), timing: { probationMs: 60, loadTimeoutMs: 5, watchEveryMs: 1, reconnectMs: 60_000 } });
+  assert.deepEqual([r.result, now(w)], ["updated", ["3.1.0", "list"]], JSON.stringify(r.events));
+});
+
 for (const route of ["catalog", "return"] as const) {
   const setUp = () => { const w = world({ listed: route === "catalog", pin: "3.1.0" }); if (route === "catalog") w.bad.add("3.1.0"); return w; };
   const wanted = route === "catalog" ? ["3.0.0", "npm"] : ["3.1.0", "list"];
