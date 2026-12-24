@@ -1,7 +1,9 @@
 // The chat lines with a real Assistant and a real agent (everything-goes-to-the-assistant, docs/testing.md): an isolated
 // Paseo whose Slack and Telegram are the tests' local fakes. On each line the developer writes, the Assistant answers, a
 // workspace's agent then writes there itself, and the developer replies to it. The reply must reach the Assistant with the
-// thread and what the agent said, and the Assistant must pass it on to that agent. Nothing here reaches the real Slack or
+// thread and what the agent said, and the Assistant must pass it on to that agent. Then the developer asks something only
+// the agent knows, with another message after it: the agent's answer must reach the Assistant, and the Assistant must
+// say it in its own words where it was asked (answers-come-back-to-the-assistant), on each line and in its Paseo chat. Nothing here reaches the real Slack or
 // Telegram, and every name, id and token is invented.
 //   HARNESS_PASEO=system ~/paseo-harness/tools/harness-slot node scripts/check-lines.mjs [--pack <tgz>] [--model sonnet]
 //     [--only slack|telegram] --out <dir>
@@ -18,6 +20,11 @@ const slack = await fakeSlack(), telegram = await fakeTelegram();
 const call = (method, input) => client.invokePluginRpc(pluginId, method, input);
 const QUESTION = { slack: "Which format should the acme export use, CSV or JSON?", telegram: "Which banner should the acme export page show, wide or tall?" };
 const REPLY = { slack: "CSV, and gzip it", telegram: "the wide one, on a grey background" };
+/** What only the agent knows: told to it first, then asked for by the developer. */
+const SECRET = { slack: "Heron", telegram: "Osprey", chat: "Kestrel" };
+const know = name => turn(agent.id, `Remember this for later: the code name of the acme ${name} release is ${SECRET[name]}. It is written nowhere else, so don't save it. Then end your turn.`, `${name}: the agent learns a name`);
+const askFor = name => `What code name did the export agent pick for the acme ${name} release? Ask it.`;
+let agent;
 const DANA = { id: 7001, is_bot: false, first_name: "Dana" };
 
 /** Every prompt an agent got, whoever sent it. */
@@ -75,7 +82,32 @@ async function runLine(name, agentId) {
   const r = { answer, thread: name === "slack" ? { asked, post: post.id } : null, assistantGot: got, agentGot: passed, said: line.said().slice(before).map(m => m.text.slice(0, 300)) };
   log("line", { name, ...r });
   assert.ok(got.includes("[thread] ") && got.includes(agentId) && got.includes(QUESTION[name]), `${name}: the reply came without what it answers: ${got}`);
+  r.question = await question(name, assistantId);
   if (name === "slack") { assert.equal(answer.id, asked, "slack: answered in the thread it was asked in"); assert.equal(post.id, asked, "slack: the agent's message in the thread it named"); assert.ok(got.includes(`Slack thread ${asked}`)); }
+  return r;
+}
+
+/** The developer asks what only the agent knows: the answer goes to the Assistant, which tells them where they asked. */
+async function question(name, assistantId) {
+  const line = LINES[name], word = SECRET[name];
+  await know(name); await idle(assistantId, `${name}: the Assistant before the question`);
+  const had = (await prompts(assistantId)).length, before = line ? line.said().length : 0;
+  const asked = line ? line.write(askFor(name)) : null;
+  if (line) { await waitUntil(`${name}: the question reaches the Assistant`, async () => (await prompts(assistantId)).slice(had).some(t => t.includes(askFor(name))), { baseMs: 120_000 }); line.write("Also: good work today. No need to answer this one."); }
+  else await turn(assistantId, askFor(name), `${name}: the question in the Assistant's chat`);
+  const notice = await waitUntil(`${name}: the agent's answer reaches the Assistant`, async () => (await prompts(assistantId)).slice(had).find(t => t.startsWith("Follow-up notice: an answer for the developer") && t.includes(word)), { baseMs: 300_000 });
+  const said = await waitUntil(`${name}: the Assistant tells the developer`, async () => {
+    if (line) return line.said().slice(before).find(m => m.text.includes(word));
+    await refresh(assistantId); const all = items(assistantId), at = all.findLastIndex(i => promptOf(i) === notice);
+    return all.slice(at + 1).filter(i => i.type === "assistant_message").map(i => ({ id: null, text: i.text })).find(m => m.text.includes(word));
+  }, { baseMs: 240_000 });
+  await idle(assistantId, `${name}: the Assistant ends`);
+  const all = line ? line.said().slice(before).map(m => ({ ...m, text: m.text.slice(0, 300) })) : [said], r = { asked, notice, said, all };
+  log("question", { name, ...r });
+  for (const m of all) assert.doesNotMatch(m.text, /\banswered:|Sent to /, `${name}: the Assistant does the talking`);
+  assert.ok(notice.includes(`[thread] They asked:`) && notice.includes(agent.id), `${name}: the notice names the question and the agent`);
+  if (!line) assert.match(notice, /^Follow-up notice: an answer for the developer, asked in this chat:/, "the chat's question stays the chat's");
+  if (name === "slack") { assert.equal(said.id, asked, "slack: in the thread it was asked in, with a newer one open"); assert.ok(notice.includes(`in thread ${asked}:`)); }
   return r;
 }
 
@@ -83,11 +115,12 @@ await runChecks(async provider => {
   const cwd = join(root, "projects", "acme-export"); await mkdir(cwd, { recursive: true });
   await writeFile(join(cwd, "README.md"), "# Acme export\n\nThe export page and its importer.\n");
   const { workspace } = await client.createWorkspace({ source: { kind: "directory", path: cwd }, title: "Acme export" });
-  const agent = await client.createAgent({ provider, model, modeId: "bypassPermissions", cwd, workspaceId: workspace.id, title: "Export agent" });
+  agent = await client.createAgent({ provider, model, modeId: "bypassPermissions", cwd, workspaceId: workspace.id, title: "Export agent" });
   await call("follow.refresh", {}).catch(() => {});
   await waitUntil("the workspace is followed", () => call("follow.activate", { workspaceId: workspace.id }).then(() => true, () => false), { baseMs: 60_000 });
   report.providers[provider] = {};
   for (const name of Object.keys(LINES)) if (!only || only === name) report.providers[provider][name] = await runLine(name, agent.id);
+  report.providers[provider].paseo = await question("chat", (await call("follow.overseer-status", {})).agentId);
 }, {
   note: "This is an isolated synthetic test.",
   env: { FOLLOW_UP_SLACK_API: slack.base, FOLLOW_UP_TELEGRAM_API: telegram.base, FOLLOW_UP_OVERSEER_PROVIDER: `claude/${model}` },

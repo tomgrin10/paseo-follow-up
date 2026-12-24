@@ -169,7 +169,7 @@ export type ChannelItem = { kind: "text" | "voice"; text: string; at: number; se
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, "0")}`;
 
 /** Every way a text can start a new line, so none starts one without its mark. */
-const LINES = /\r\n|[\n\r\v\f\u0085\u2028\u2029]/;
+export const LINES = /\r\n|[\n\r\v\f\u0085\u2028\u2029]/;
 const marked = (mark: string, text: string) => text.split(LINES).map(l => `${mark}${l}`).join("\n");
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim().slice(0, 120);
 /** Which images go with a message: one line each, in the order they are attached. */
@@ -201,8 +201,12 @@ export function threadInput(t: ThreadContext, pass = true): string {
 }
 /** The one Slack thread a channel message came from, or null: none named, or several. */
 export function threadOf(text: string): string | null {
-  const ids = new Set(text.split("\n").flatMap(l => l.startsWith(THREAD_MARK) ? /^Slack thread (\d+\.\d+)(?:,|$)/.exec(l.slice(THREAD_MARK.length))?.[1] ?? [] : []));
-  return ids.size === 1 ? [...ids][0]! : null;
+  const ids = threadsOf(text);
+  return ids.length === 1 ? ids[0]! : null;
+}
+/** Every Slack thread a channel message names. */
+export function threadsOf(text: string): string[] {
+  return [...new Set(text.split("\n").flatMap(l => l.startsWith(THREAD_MARK) ? /^Slack thread (\d+\.\d+)(?:,|$)/.exec(l.slice(THREAD_MARK.length))?.[1] ?? [] : []))];
 }
 /** The line that names what a message held and couldn't bring. */
 export const undeliveredInput = (parts: readonly string[]): string => marked(UNDELIVERED_MARK, parts.map(oneLine).join(", "));

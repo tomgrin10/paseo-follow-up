@@ -307,7 +307,7 @@ Only in the Assistant's session, through `follow.overseer-act` (`server/overseer
 | `workstreams` | Every workspace, grouped as Home groups them. |
 | `agent_digest` | One agent's last steps. Reads the transcript on disk when the agent isn't loaded. |
 | `route_candidates` | Scores workspaces for an ask. |
-| `send_to_agent` | Forwards the developer's words to the agent that owns the work. What the developer asked (from Telegram, or `question`) is a request with an id and the call that answers it (`shared/relay.ts`), so the answer goes back to where the developer asked. |
+| `send_to_agent` | Forwards the developer's words to the agent that owns the work. What the developer asked (from Telegram, or `question`) is a request with an id and the call that answers it (`shared/relay.ts`), so the answer comes back to the Assistant with where the developer asked, and the Assistant tells them. `thread` names the Slack thread it is about when several are open. |
 | `start_workspace` | Starts a new workspace as Dispatch's Create PR (an alias of `dispatch`, with the Assistant's new-workspace gate). `provider`, `model`, `thinking`: the new agent (invariant 369). Dry run, then confirm. |
 | `rerank` | Re-ranks Home's Priority sort. |
 

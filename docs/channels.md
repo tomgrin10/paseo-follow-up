@@ -218,7 +218,9 @@ until a message arrives and reaches whichever agent the developer routed to.
 
 ### Answers come back
 
-A request that starts on a channel ends there. When the Assistant relays something the developer asked to an agent
+The developer phones their assistant; the assistant does the talking with everyone else. An agent's answer never goes
+to a line by itself: it comes back to the Assistant, which tells the developer what matters, where they asked
+(`answers-come-back-to-the-assistant`). When the Assistant relays something the developer asked to an agent
 (`send_to_agent`: anything from a channel, or a question typed to the Assistant, `question`), the relay is a
 Your-questions request (`via: "assistant"`), and its message follows one contract,
 `shared/relay.ts` (invariant 1061, `a-relay-carries-its-id-and-how-to-answer`):
@@ -228,11 +230,12 @@ Your-questions request (`via: "assistant"`), and its message follows one contrac
   (`context_reply {requestId, text}`). `parseRelay` reads the id and origin back from any message; the turn-end
   capture finds the message by the same id.
 - **Where it was asked.** The worker reads it from the prompt the Assistant is answering (its tail, on the tool call
-  only): `channelOf` in `shared/channel.ts` recognises `channelInput`'s header. The request keeps it as `origin`
-  (`{ channel: "telegram" }`, or null for Paseo). The model never has to say where it was asked.
+  only): `channelOf` in `shared/channel.ts` recognises `channelInput`'s header, `threadOf` Slack's thread, and `noticeOrigin`
+  (`shared/relay.ts`) the first line of one of Follow-up's notices, so a question asked again keeps its place. The
+  request keeps it as `origin` (`{ channel: "slack", thread }`, or null for Paseo). Only with several Slack threads
+  open does the Assistant name one (`send_to_agent`'s `thread`), and it must be one a recent message came from.
 - **How it settles.** Like any question: `context_reply`, `note_question` (it matches the open request), or the
-  turn's end (the agent's last message). The channel side sends the settled answer to `origin`; a Paseo request
-  lands in Your questions.
+  turn's end (the agent's last message). Your questions lists it too, with where it was asked.
 - **Not a request.** The Assistant's own task forwards from Paseo and `reply_to_ask` (the developer answering that
   agent's own ask) stay plain forwards: no request, no Your-questions row. An agent
   that can't answer with `context_reply` (no tracked workspace's main agent or contributor) gets a plain forward,
@@ -241,23 +244,30 @@ Your-questions request (`via: "assistant"`), and its message follows one contrac
   answer from what it can read: `workstreams` (PRs, checks, the current ask) and `agent_digest` (open asks, open
   tasks, last steps). It relays only when an agent's judgement is needed.
 
-On Telegram, the channel side is `server/relay-return.ts` (`a-request-ends-where-it-started`). Whichever way the
-agent answers a request whose `origin` is Telegram, the answer goes back to the chat that asked:
+`server/answers-back.ts` brings it back. For Slack, Telegram and the Assistant's own chat in Paseo alike:
 
-- **Bound when asked.** The first time an asking request with a Telegram origin is seen (the same save that made it),
-  it is bound to the chat that wrote last, the developer's newest message there, and the bot connected then, in
-  `telegram/relays.json`. Everything sent about it (the answer, the status, a decision) quotes that message
-  (`reply_parameters`, sent anyway if it was deleted). Nothing about the
-  chat goes into the request itself. A request first seen already settled (a restart in between) is never guessed a
-  chat.
-- **Once, through the one path.** A settled request sends one message through `TelegramInbound.reply` (the redaction
-  filter, once per key `relay:<id>`): the answer, or that it was answered in a chat that couldn't be read, or why the
-  ask failed. A withdrawn one sends nothing. A reply to that message goes to the Assistant.
-- **Never silence.** A request still unanswered 10 minutes after it reached its agent gets one short status
-  (`relay-status:<id>`); the answer still follows when it comes.
-- **Only its own bot.** Another bot connected since the question means the answer stays in Paseo (Your questions).
-  A send Telegram refused for now is tried again a minute later.
-- **Off is zero work.** Without a request from Telegram nothing loads: no module, no read, no file, no timer.
+- **One notice per answer.** A settled request sends the Assistant one message (`answerReport` in
+  `shared/answer-report.ts`, key `answer:<id>`): where it was asked, their question, the workspace and agent, the
+  answer, and how to answer there (`slack_send` with the thread, `telegram_send`, or its chat). It is told to read it,
+  ask the agent again if it is unclear, and say what matters in its own words.
+- **Why there is none, too.** An ask that failed, or was answered in a chat that couldn't be read, comes back the same
+  way. A withdrawn one says nothing.
+- **Never silence.** Ten minutes after the agent got the question without an answer, the Assistant hears so once
+  (`answer-slow:<id>`) and tells the developer where it stands; the answer still follows.
+- **Never the developer's words.** The notice opens `Follow-up notice: `, which no reader takes for the developer
+  (`shared/message-sender.ts`), the question and the agent's words are on `[thread] ` lines (invariant 1282), and it is
+  never sent in one envelope with the developer's own message.
+- **Once, across restarts.** `answers.json` keeps the ids of the requests seen while they were asking. One first seen
+  settled is old and isn't told. The first run after an update takes over what a line still owed (`relays.json`).
+- **No Assistant to tell:** the answer waits and is tried again, a minute later, then less often.
+- **Off is zero work.** Without a request through the Assistant nothing loads: no module, no read, no file, no timer.
+  Each answer costs one Assistant turn and no other model run.
+
+`server/relay-return.ts` keeps where on a line a question was asked, for the decisions below
+(`a-request-ends-where-it-started`): the first time an asking request from a line is seen (the same save that made it),
+it is bound to the chat that wrote last, the developer's newest message there and the bot connected then, in the line's
+`relays.json`. Another bot connected since means a decision stays in Paseo. A settled request is marked answered there,
+so an older version after a rollback doesn't send its answer again.
 
 ### Decisions
 
@@ -495,9 +505,8 @@ or at start when `slack/inbound.json` is there; with the switch off it never loa
   sent, even when the save after it fails, so a retry never posts it twice. The Assistant lists it directly, natively
   and on the stdio bridge alike (`withOverseer` in `server/mcp.mjs`); other agents reach it through `run_action`. Off
   with the switch.
-- **Answers come back** (`a-request-ends-where-it-started`): a question the Assistant relays with a Slack origin gets
-  its answer, or why there is none, in the thread it was asked in (`server/relay-return.ts` with `channel: "slack"`,
-  its state in `slack/`): the route saved with the request, never the thread of a newer DM.
+- **Answers come back to the Assistant** ([above](#answers-come-back)), which answers in the thread the question was
+  asked in. Where that is stays in `slack/relays.json` for the decisions.
 - **Decisions** asked while handling such a question go there as a message with one Block Kit button per option
   (value `qa:<token>:<letter>`, the same `ChannelDecisions` as Telegram's, its state in `slack/decisions.json`), in
   rows of 25 so every option is pressable. A press or a typed letter in the request's thread answers it as the card

@@ -2,11 +2,11 @@
 // work that needs subagents, code changes or a PR, or a long run, goes to a new followed workspace with its own main
 // agent, never to subagents of the Assistant. What it says and how the workspace's Done and asks come back to where the
 // developer asked. Pure: the worker, the Assistant and the tests agree.
-import { CHANNEL_NAMES, type ChannelId } from "./channel-id";
 import { clipText } from "./clip-text";
+import { answerThere, noticeHead, type RelayOrigin } from "./relay";
 
-/** Where the developer asked for the work: a channel, or null for the Assistant's chat in Paseo. */
-export type HandoffOrigin = { channel: ChannelId } | null;
+/** Where the developer asked for the work: a channel (and Slack's thread), or null for the Assistant's chat in Paseo. */
+export type HandoffOrigin = RelayOrigin | null;
 
 /** The web app's address. Paseo's desktop and phone apps open the same route. */
 export const PASEO_APP_URL = "https://app.paseo.sh";
@@ -24,11 +24,6 @@ export function workspaceLink(serverId: string | null | undefined, workspaceId: 
 }
 
 const base64Url = (text: string) => btoa(String.fromCharCode(...new TextEncoder().encode(text))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
-
-/** How the Assistant answers there: the channel's send tool, or its own reply in Paseo. */
-const answerThere = (origin: HandoffOrigin) => origin
-  ? `on ${CHANNEL_NAMES[origin.channel]} with ${origin.channel}_send`
-  : "in this chat";
 
 /** start_workspace's note after a handoff starts: say where the work went, there, in one line. */
 export function handoffNote(title: string, origin: HandoffOrigin): string {
@@ -52,7 +47,7 @@ export type HandoffEvent =
 export function handoffReport(r: { name: string; link: string | null; origin: HandoffOrigin; event: HandoffEvent }): string {
   const where = r.link ? `${r.name} (${r.link})` : r.name;
   const tell = `Tell the developer ${answerThere(r.origin)} in one line, with the link.`;
-  const head = "Follow-up, about work you handed over:";
+  const head = noticeHead("handoff", r.origin);
   switch (r.event.kind) {
     case "started": return `${head} ${where} started. ${tell}`;
     case "done": return `${head} ${where} is done${r.event.summary ? `: ${clipText(r.event.summary.replace(/\s+/g, " ").trim(), 400)}` : "."} ${tell}`;

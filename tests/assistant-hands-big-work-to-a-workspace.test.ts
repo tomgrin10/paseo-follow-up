@@ -10,6 +10,8 @@ import { asksForWork } from "../shared/overseer";
 import { channelInput } from "../shared/channel";
 import { BUILTIN_ACTIONS, HANDOFF_ACTION, HANDOFF_LINE, actionsFor, renderAction } from "../shared/dispatch";
 import { handoffReport, workspaceLink } from "../shared/handoff";
+import { messageSender } from "../shared/message-sender";
+import { noticeOrigin } from "../shared/relay";
 import { assistantSubagentNudge, startsSubagent } from "../shared/agent-text.mjs";
 import { shipped } from "./support/shipped";
 import { hookEnv } from "./support/hook-env";
@@ -94,12 +96,15 @@ test("the developer's request is the go-ahead for a handoff, and only for one", 
 
 test("a handoff asked on Slack is told on Slack", async t => {
   const f = await fixture(t);
-  f.typed(channelInput({ channel: "slack", name: "", items: [{ kind: "text", text: "go through the review queue and nudge the stale ones", at: NOW }] }));
+  f.typed(channelInput({ channel: "slack", name: "", items: [{ kind: "text", text: "go through the review queue and nudge the stale ones", at: NOW, thread: { id: "1700000001.000100", words: "", posts: [] } }] }));
   const plan = await f.start({ task: "Go through the review queue; nudge the stale ones.", pr: false });
   assert.deepEqual(plan.blockers, []);
   const out = await f.confirm(plan.planId!);
-  assert.match(out.note!, /on Slack with slack_send/);
-  assert.deepEqual((f.started[0] as { origin: unknown }).origin, { channel: "slack" });
+  assert.match(out.note!, /on Slack with slack_send and thread "1700000001\.000100"/);
+  assert.deepEqual((f.started[0] as { origin: unknown }).origin, { channel: "slack", thread: "1700000001.000100" });
+  const report = handoffReport({ name: "acme review queue", link: null, origin: { channel: "slack", thread: "1700000001.000100" }, event: { kind: "done", summary: "yes, start ACME-12" } });
+  assert.deepEqual(noticeOrigin(report), { channel: "slack", thread: "1700000001.000100" }, "what the Assistant asks an agent about it goes back there");
+  assert.equal(messageSender(report).kind, "follow-up", "never the developer's own message, whatever the workspace said");
 });
 
 test("Handoffs: the Assistant hears of the start, each new ask and the Done once, with the link; nothing is copied", async t => {

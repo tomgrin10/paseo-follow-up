@@ -646,49 +646,35 @@ test("inbound: reactions turned off while a 👀 waits to retry: the retry never
   assert.deepEqual(fake.reactions.filter(r => r.messageId === m.message!.message_id), [], "no reaction after the setting went off");
 });
 
-// ---------- a-request-ends-where-it-started: end to end, Telegram -> Assistant relay -> agent -> Telegram ----------
+// ---------- answers-come-back-to-the-assistant: end to end, Telegram -> Assistant -> agent -> Assistant -> Telegram ----------
 
 import { ContextRequests } from "../server/context-requests";
-import { RelayReturn } from "../server/relay-return";
+import { AnswersBack } from "../server/answers-back";
 import { channelOf } from "../shared/channel";
-import { parseRelay, relayPrompt } from "../shared/relay";
+import { noticeOrigin, parseRelay, relayPrompt } from "../shared/relay";
 
-test("inbound: a question asked on Telegram and relayed to an agent gets the agent's context_reply back in the same chat", async t => {
-  const { fake, channel, inbound, delivered, root } = await line(t);
-  // Wired as the worker wires it (index.server.ts): every change to the requests goes to the Telegram return.
+test("inbound: an agent's answer to a question asked on Telegram goes to the Assistant, and only its own words reach the chat", async t => {
+  const { fake, inbound, delivered, root } = await line(t);
+  // Wired as the worker wires it (index.server.ts): every change to the requests goes to the Assistant's side.
   const requests = trackPersistence(root, new ContextRequests(join(root, "requests")));
-  const relay = new RelayReturn({
-    directory: join(root, "telegram"),
-    route: async () => { const bot = await channel.botId(); const last = await inbound.lastMessage(); return bot && last ? { chatId: last.chatId, bot, replyTo: last.messageId } : null; },
-    send: async (route, body, key, agentId) => { const r = await inbound.reply(route.chatId, body, key, agentId ? { kind: "agent", agentId, label: "acme checkout" } : { kind: "assistant" }, route.replyTo ?? null); return r.sent || "filtered" in r; },
-    name: async () => "acme checkout",
-  });
-  t.after(() => relay.stop());
-  const swept: Promise<void>[] = [];
-  requests.onChange = () => { swept.push(requests.list().then(list => relay.changed(list))); };
+  const told: string[] = [];
+  const answers = new AnswersBack({ directory: join(root, "requests"), tell: async text => { told.push(text); }, name: async () => "acme checkout" });
+  t.after(() => answers.stop());
+  requests.onChange = () => { void requests.list().then(list => answers.changed(list)); };
 
-  const question = fake.push(text("ask the checkout agent if the rounding fix is ready"));
+  fake.push(text("ask the checkout agent if the rounding fix is ready"));
   await until(() => delivered.length === 1, "the message reaches the Assistant");
-  assert.equal(delivered[0].target.kind, "assistant");
-
-  // The Assistant relays it (send_to_agent): the request's origin comes from the prompt it is answering.
-  const channelId = channelOf(delivered[0].text);
-  assert.equal(channelId, "telegram");
-  const { request } = await requests.ask({ workspaceId: "ws-checkout", agentId: "agent-checkout", cardKey: null, card: "", target: "agent", ask: "Is the rounding fix ready to ship?", via: "assistant", origin: { channel: channelId! } }, "developer", "agent-checkout");
-  const toAgent = relayPrompt({ id: request.id, ask: request.ask, origin: request.origin });
+  // The Assistant asks the agent (send_to_agent): the request's origin comes from the prompt it is answering.
+  const { request } = await requests.ask({ workspaceId: "ws-checkout", agentId: "agent-checkout", cardKey: null, card: "", target: "agent", ask: "Is the rounding fix ready to ship?", via: "assistant", origin: { channel: channelOf(delivered[0].text)! } }, "developer", "agent-checkout");
+  const asked = parseRelay(relayPrompt({ id: request.id, ask: request.ask, origin: request.origin }))!;
   await requests.delivered(request.id, new Date().toISOString());
-
-  // The agent reads the id from its message and answers with context_reply.
-  const asked = parseRelay(toAgent)!;
   await requests.reply(asked.requestId, "agent-checkout", "Yes: the last check passed a minute ago.");
-  await until(async () => { await Promise.all(swept); return fake.sent.some(m => m.text.includes("the last check passed")); }, "the answer on Telegram");
-  const answers = fake.sent.filter(m => m.text.includes("the last check passed"));
-  assert.equal(answers.length, 1, "once");
-  assert.equal(answers[0].chat.id, DANA, "in the chat that asked");
-  assert.equal(answers[0].text, "<b>acme checkout</b> answered:\n\nYes: the last check passed a minute ago.");
-  assert.equal((answers[0].options as { parse_mode?: string }).parse_mode, "HTML");
-  // It quotes the question it answers, and still goes if that message was deleted.
-  assert.deepEqual((answers[0].options as { reply_parameters?: unknown }).reply_parameters, { message_id: question.message!.message_id, allow_sending_without_reply: true });
+  await until(() => told.length === 1, "the answer at the Assistant");
+  assert.match(told[0], /They asked: Is the rounding fix ready to ship\?[\s\S]*acme checkout \(agent agent-checkout\) answered:\n\[thread\] Yes: the last check passed a minute ago\./);
+  assert.deepEqual(noticeOrigin(told[0]), { channel: "telegram" });
+  assert.deepEqual(fake.sent.filter(m => /answered|last check/.test(m.text)), [], "nothing goes to the chat by itself");
+  await inbound.reply(DANA, "It's ready to ship.", "agent:assistant:a1", { kind: "assistant" });
+  assert.equal(fake.sent.at(-1)!.text, "It's ready to ship.");
   await requests.flush();
 });
 
