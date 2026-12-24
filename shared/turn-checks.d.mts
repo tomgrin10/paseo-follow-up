@@ -51,13 +51,15 @@ export type TurnEndFacts = {
   /** When the turn started (ms); 0 when the hook never saw it. */
   startedAt?: number;
   /** pr-events-go-to-the-pr-owner: the main agent's roll-up (scopes.json) and the key it last heard. */
-  rollup?: { line: string; prs: Record<string, string>; done?: Record<string, string> } | null;
+  rollup?: { line: string; prs: Record<string, string>; done?: Record<string, string>; merged?: Record<string, string> } | null;
   /** Each PR's state the agent last heard, by the roll-up or by its own watch. */
   /** the-task-is-the-report: the task updates the main agent hasn't heard (freshUpdates). */
   updates?: readonly { key: string; line: string }[];
   rollupSaid?: Record<string, string> | null;
   /** 876.2: the finished-task keys the agent already heard counted (the receipt's `done`). */
   rollupDoneSaid?: Record<string, unknown> | null;
+  /** 876.4: the merged PRs the agent already heard of (the receipt's `merged`). */
+  rollupMergedSaid?: Record<string, unknown> | null;
   /** a-nudge-checks-the-leaf-first: the main agent's list of tasks nothing moves (scopes.json `nothingMoving`) and what it last heard. */
   nothingMoving?: readonly NothingMovingEntry[] | null;
   nothingMovingSaid?: NothingMovingReceipt | null;
@@ -136,4 +138,8 @@ export function namedUpdates<U extends { key: string; line: string }>(fresh: rea
 export function updatesReceipt(list: readonly { key: string }[] | null | undefined, said: { said?: Record<string, string> } | null | undefined, fresh: readonly { key: string }[], now: number): { said: Record<string, string>; at: string };
 export function freshDone(rollup: { done?: Record<string, string> } | null | undefined, heard: Record<string, unknown> | null | undefined): number;
 /** a-count-never-costs-a-turn (876.2): the count for the next prompt's hook text, and the receipt to save with it. */
-export function promptDone(role: string | null | undefined, rollup: { done?: Record<string, string> } | null | undefined, heard: { prs?: Record<string, string>; done?: Record<string, unknown> } | null | undefined): { line: string | null; receipt: { prs: Record<string, string>; done: Record<string, string>; at: number } | null };
+export function promptDone(role: string | null | undefined, rollup: { done?: Record<string, string>; merged?: Record<string, string> } | null | undefined, heard: RollupReceipt | null | undefined): { line: string | null; receipt: (RollupReceipt & { prs: Record<string, string>; at: number }) | null };
+export type RollupReceipt = { prs?: Record<string, string>; done?: Record<string, string>; merged?: Record<string, string>; at?: number };
+/** 876.4: the merged PRs the agent hasn't heard of, and the one way the roll-up receipt is written. */
+export function freshMerges(rollup: { merged?: Record<string, string> } | null | undefined, heard: Record<string, unknown> | null | undefined): string[];
+export function rollupReceipt(heard: RollupReceipt | null | undefined, said: RollupReceipt, now: number): RollupReceipt & { prs: Record<string, string>; at: number };

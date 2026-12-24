@@ -244,6 +244,8 @@ export const loadLine = (agents, total, who = null, updates = false) => `${agent
 export const rollupLine = (green, failing, who, running) => `Coordinators' PRs: ${[green.length ? `${green.length} green (${green.slice(0, 5).join(", ")}${green.length > 5 ? ", …" : ""})` : null, failing ? `${failing} failing (with ${who})` : null, running ? `${running} running` : null].filter(Boolean).join(", ")}. Merges are yours.`;
 /** 876.2: the roll-up's count of tasks the main agent's coordinators finished that it hasn't heard of. */
 export const doneRollupLine = n => `${n} task${n === 1 ? "" : "s"} done by coordinators since your last turn.`;
+/** 876.4: the workspace's PRs that merged and the main agent hasn't heard of, by key. */
+export const mergedRollupLine = keys => `Merged since you last heard: ${keys.slice(0, 5).join(", ")}${keys.length > 5 ? ` and ${keys.length - 5} more` : ""}.`;
 /** the-task-is-the-report: how many updated tasks one text names, and how much of the evidence each line keeps. */
 export const UPDATES_SHOWN = 10;
 const UPDATE_EVIDENCE = 200;

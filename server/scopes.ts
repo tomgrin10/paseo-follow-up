@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import type { State, Workspace } from "../shared/model";
 import type { AgentMode, AgentWorkflow } from "../shared/pr-workflow";
 import { dueByAgent, type DueEntry } from "../shared/task-due";
-import { coordinatorsDone, coordinatorsOf, ownedByAgent, rollupOf, type OwnedTask, type Rollup } from "../shared/coordination";
+import { coordinatorsDone, coordinatorsOf, mergesOf, ownedByAgent, rollupOf, type OwnedTask, type Rollup } from "../shared/coordination";
 import { askAgent, runOpen } from "../shared/outside-run";
 import { openTaskIds } from "../shared/task-links";
 import type { NothingMovingEntry } from "../shared/task-nudges";
@@ -30,7 +30,7 @@ export type Role = "main" | "contributor" | "recovery";
  * the run, which the line names.
  */
 export type RunEntry = { plugin: string; open: boolean; asks: string[]; sameIds: string[] };
-/** `rollup` (pr-events-go-to-the-pr-owner): a main agent's one line on its coordinators' open PRs, said by its Stop hook when a PR's state differs from what the agent last heard (`prs`), plus (876.2, `doneSince`: One list of tasks nothing moves on) the tasks they finished lately and after the count first ran (`done`), counted once each. */
+/** `rollup` (pr-events-go-to-the-pr-owner): a main agent's one line on its coordinators' open PRs, said by its Stop hook when a PR's state differs from what the agent last heard (`prs`), plus (876.2, `doneSince`: One list of tasks nothing moves on) the tasks they finished lately and after the count first ran (`done`), counted once each, and (876.4) its own PRs that merged (`merged`), named once each. */
 /**
  * `nothingMoving` (a-nudge-checks-the-leaf-first): a main agent's list of handed-off tasks nothing moves, which its Stop
  * hook says at most once an hour, each task once. Present only while One list of tasks nothing moves is on; then the
@@ -41,7 +41,7 @@ type Entry = { role: Role; workspaceId: string; workflow?: AgentWorkflow; demote
  * `workflow` (1.4.0-beta.14) is the workspace's PR workflow and review-fix command, so the hook and bridge give
  * GitHub-only workspaces GitHub instructions. Absent: Graphite with /fix-pr, as every earlier version said.
  */
-export function scopes(state: State, workflow?: (w: Workspace) => AgentWorkflow, now = Date.now(), runFile?: (w: Workspace) => string | null, dues?: Map<string, Record<string, DueEntry[]>>, nothingMoving?: (w: Workspace) => NothingMovingEntry[] | null, doneSince: string | null = null, taskUpdates = false): Record<string, Entry> {
+export function scopes(state: State, workflow?: (w: Workspace) => AgentWorkflow, now = Date.now(), runFile?: (w: Workspace) => string | null, dues?: Map<string, Record<string, DueEntry[]>>, nothingMoving?: (w: Workspace) => NothingMovingEntry[] | null, doneSince: string | null = null, taskUpdates = false, mergedSince: string | null = null): Record<string, Entry> {
   const agents: Record<string, Entry> = {};
   const coordinators = coordinatorsOf(state.workspaces);
   for (const w of state.workspaces) {
@@ -56,7 +56,10 @@ export function scopes(state: State, workflow?: (w: Workspace) => AgentWorkflow,
     // 876.2: the tasks its coordinators finished lately ride the same roll-up, while the switch is on (`doneSince`, the
     // count's first run; null: off).
     const done = doneSince ? coordinatorsDone(w, now, doneSince) : {};
-    const rollup = Object.keys(done).length ? { line: prRollup?.line ?? "", prs: prRollup?.prs ?? {}, done } : prRollup;
+    // 876.4: its merged PRs ride the same way, whatever that switch says (`mergedSince` null: a caller that writes no file).
+    const merged = mergedSince ? mergesOf(w, now, mergedSince) : {};
+    const extra = { ...(Object.keys(done).length ? { done } : {}), ...(Object.keys(merged).length ? { merged } : {}) };
+    const rollup = Object.keys(extra).length ? { line: prRollup?.line ?? "", prs: prRollup?.prs ?? {}, ...extra } : prRollup;
     const list = nothingMoving?.(w) ?? null;
     const updates = taskUpdates ? unheardUpdates(w) : [];
     agents[w.mainAgentId] = { role: "main", workspaceId: w.id, ...flow, ...(rollup ? { rollup } : {}), ...(list?.length ? { nothingMoving: list } : {}), ...(updates.length ? { updates } : {}) };
@@ -143,14 +146,15 @@ export function firstRunStamp(path: string, now = () => Date.now()): () => Promi
  * `tasks` (a-hand-off-carries-its-task): each tracked workspace's open task ids (8 characters), only while Hand-offs link
  * their task is on (`taskLinks`), for the hook's line about a brief that names none of the caller's tasks.
  */
-export function scopeWriter(directory: string, workflow?: { agent(w: Workspace): AgentWorkflow; summary(state: State): AgentMode | "mixed" | null; runFile?(w: Workspace): string | null; taskLinks?(): boolean; dispositions?(): boolean | "dry-run"; nothingMoving?(w: Workspace): NothingMovingEntry[] | null; doneSince?(): Promise<string | null>; taskUpdates?(): UpdateMode; howTo?(w: Workspace): string | null }) {
+export function scopeWriter(directory: string, workflow?: { agent(w: Workspace): AgentWorkflow; summary(state: State): AgentMode | "mixed" | null; runFile?(w: Workspace): string | null; taskLinks?(): boolean; dispositions?(): boolean | "dry-run"; nothingMoving?(w: Workspace): NothingMovingEntry[] | null; doneSince?(): Promise<string | null>; mergedSince?(): Promise<string | null>; taskUpdates?(): UpdateMode; howTo?(w: Workspace): string | null }) {
   let last: string | null = null;
   return async (state: State): Promise<void> => {
     const now = Date.now();
     const dues = new Map<string, Record<string, DueEntry[]>>();
     const updates = workflow?.taskUpdates?.() ?? "off";
     const since = await workflow?.doneSince?.().catch(() => null) ?? null;
-    const agents = workflow ? scopes(state, w => workflow.agent(w), now, workflow.runFile ? w => workflow.runFile!(w) : undefined, dues, workflow.nothingMoving ? w => workflow.nothingMoving!(w) : undefined, since, updates !== "off") : scopes(state, undefined, now, undefined, dues);
+    const mergedSince = await workflow?.mergedSince?.().catch(() => null) ?? null;
+    const agents = workflow ? scopes(state, w => workflow.agent(w), now, workflow.runFile ? w => workflow.runFile!(w) : undefined, dues, workflow.nothingMoving ? w => workflow.nothingMoving!(w) : undefined, since, updates !== "off", mergedSince) : scopes(state, undefined, now, undefined, dues);
     if (workflow?.howTo) for (const w of state.workspaces) { const e = agents[w.mainAgentId], text = e?.role === "main" && e.workspaceId === w.id ? workflow.howTo(w) : null; if (text) e!.howTo = text; }
     // Its words to the owners follow only once the main agent really hears the updates, and only where they can update.
     const owners = ownerScopes(state, agents, now, dues, updates === "live" && !!workflow?.taskLinks?.());

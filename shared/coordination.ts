@@ -200,8 +200,9 @@ export function prRoutes(workspaces: readonly Workspace[]): Map<string, Record<s
 /** `prs`: each green or failing PR's state by PR key (running ones aren't news). The Stop hook says the line when one differs
  * from what the agent last heard, by the roll-up or by its own watch (`hook-state/rollup-<agent>.json` `prs`). */
 export type RollupState = "green" | "failing";
-/** `done` (876.2): the tasks the main agent's coordinators finished lately, `<id8>@<finishedAt>` to finishedAt (`coordinatorsDone`); the hook counts the keys it hasn't said (receipt `done`). `line` is "" when no PR is green or failing. */
-export type Rollup = { line: string; prs: Record<string, RollupState>; done?: Record<string, string> };
+/** `done` (876.2): the tasks the main agent's coordinators finished lately, `<id8>@<finishedAt>` to finishedAt (`coordinatorsDone`); the hook counts the keys it hasn't said (receipt `done`). `line` is "" when no PR is green or failing.
+ * `merged` (876.4): the workspace's own PRs that merged lately, PR key to when (`mergesOf`), said once each the same way (receipt `merged`). */
+export type Rollup = { line: string; prs: Record<string, RollupState>; done?: Record<string, string>; merged?: Record<string, string> };
 /**
  * The main agent's one roll-up line (pr-events-go-to-the-pr-owner): its coordinators' open PRs, green, failing (with
  * whom) and running, said at its turn end when the green or failing set changed. Null when none is green or failing.
@@ -243,6 +244,23 @@ export function coordinatorsDone(w: Pick<Workspace, "mainAgentId" | "obligations
     found.push([`${o.id.slice(0, 8)}@${o.finishedAt}`, o.finishedAt]);
   }
   return Object.fromEntries(found.sort((a, b) => b[1].localeCompare(a[1])).slice(0, DONE_ROLLUP.max));
+}
+
+/**
+ * a-result-is-told-once-and-a-merge-always (876.4): the workspace's PRs that merged in the last DONE_ROLLUP.hours, newest
+ * first. A wait ends with the first green result, so a merge after it reached nobody. `since`: when this first ran
+ * (`rollup-merged-since.json`); no merge before it is said.
+ */
+export function mergesOf(w: Pick<Workspace, "prs">, now: number, since: string | null = null): Record<string, string> {
+  const from = since ? Date.parse(since) : NaN;
+  const found: [string, string][] = [];
+  for (const p of w.prs) {
+    const s = p.snapshot;
+    if (s?.state !== "MERGED") continue;
+    const when = s.mergedAt ?? s.closedAt ?? s.observedAt, at = Date.parse(when);
+    if (now - at <= DONE_ROLLUP.hours * 3_600_000 && !(at < from)) found.push([p.key, when]);
+  }
+  return Object.fromEntries(found.sort((a, b) => Date.parse(b[1]) - Date.parse(a[1])).slice(0, DONE_ROLLUP.max));
 }
 
 /** What a watch verdict tells the roll-up: passed is green, a failure or a conflict failing; anything else nothing. */
