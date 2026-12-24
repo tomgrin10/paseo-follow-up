@@ -22,6 +22,7 @@ import { taskSchedule } from "./task-trigger";
 import { agentFacts, lowerLead, nowOf, positionText, type NowWorkspace } from "./now";
 import { freshPriorities, priorityRow, type Priority, type PrioritySourceKind } from "./priorities";
 import { DEFAULT_SORT, sortItems, type SortMode } from "./sort";
+import { connectedLine } from "./connected-note";
 import { forwardNote, isAgentNote, messageSender, notificationText, senderLabel, workItems } from "./message-sender";
 import { ANSWER_TIER, type ContextRequest } from "./catch-up";
 import { answerLine, questionLine, questionsByWorkspace } from "./your-questions";
@@ -1076,7 +1077,7 @@ export function userStep(text: string): TailStep | null {
   if (s.kind === "developer") return s.text ? { kind: "you", text: s.text } : null;
   const from = senderLabel(s);
   // A batch or recovery opens with its own header ("Follow-up batch b-7"), which the label already says.
-  const body = s.kind === "follow-up" && (s.what === "batch" || s.what === "recovery") ? s.text.split("\n").slice(1).join("\n").trim() || s.text : s.text;
+  const body = s.kind === "follow-up" && s.what === "setup" ? connectedLine(s.text) ?? s.text : s.kind === "follow-up" && (s.what === "batch" || s.what === "recovery") ? s.text.split("\n").slice(1).join("\n").trim() || s.text : s.text;
   return from && body ? { kind: "message", from, text: body } : null;
 }
 /** Paseo 0.15+ projects an agent's message into an `agent_message` tool call: the same "From …" row as its envelope. */
