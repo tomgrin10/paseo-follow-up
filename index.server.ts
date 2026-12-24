@@ -9,7 +9,7 @@ import { readSharedJson } from "./server/shared-file";
 import { machineCostOf, ownWindow, usageStats, type MeterWindow, type UsagePeriod, type UsageStats } from "./shared/usage-stats";
 import { FOLDED_CONTEXT_NOTE, foldedLinksNote } from "./shared/one-ask";
 import { picturesAsCards, type AskLink } from "./server/ask-pictures";
-import { NO_QUEUE, requeue, resolveQueue, type RepoQueue } from "./shared/merge-queue";
+import { labelQueue, needsCheck, NO_QUEUE, prQueueState, requeue, resolveQueue, statusOnly, type RepoQueue } from "./shared/merge-queue";
 import { mergeUsageStats, seenParts, type UsageHostInput, type UsageSeen } from "./shared/usage-fleet";
 import { githubUsage, ingestCommands, withGithub } from "./server/github-usage";
 import { jobRuns } from "./server/job-runs";
@@ -22,7 +22,7 @@ import { newestActivity } from "./shared/home-arrange";
 import { plainError } from "./shared/errors";
 import { TranscriptTitleLookup, TranscriptTitleStore, trackedTitleTranscripts } from "./server/transcript-titles";
 import { fillLinkedTitles, fillWorkspaceTitles, localTitles, workspaceNeedsTitles, type TitleIndex } from "./shared/local-titles";
-import { stopWorker } from "./server/teardown";
+import { settleWithin, stopWorker } from "./server/teardown";
 import { Alerts } from "./server/alerts";
 import { AgentApprovals } from "./server/approvals";
 import { hideStillNeeded, stillNeededDays, stillNeededList, stillNeededRow, stillNeededValues } from "./shared/still-needed";
@@ -60,7 +60,7 @@ import { buildHome, followUpLog, lastWorkdayEnd, raisedLeads, type Workstream } 
 import { arrangeHome, needsNow, parseHomeView } from "./shared/home-arrange";
 import { filterOf } from "./shared/filters";
 import { workspaceNow } from "./shared/now";
-import { assistantAlerts, liveNeedItems, needsYou } from "./shared/attention";
+import { assistantAlerts, liveNeedItems, needsYou, queueFixing } from "./shared/attention";
 import { homeReplies, issueRef, repliedAt, replyKey } from "./shared/item-reply";
 import { replyReader, sendReply, type ItemReplyDeps } from "./server/item-reply";
 import { stableMessageId } from "./server/delivery";
@@ -85,10 +85,11 @@ import { GithubOffError, githubOffText } from "./shared/github-setup";
 import { browserRepositories, browserWorkspaces, prClaims, prOwner } from "./server/pr-owner";
 import { bundleCounts, exportBundle, importLinks, importWorkspace, markMoved, parseBundle } from "./shared/workspace-transfer";
 import { ASSISTANT_KEY, assistantAsks, holderOf, questionHolders, type State, type Workspace } from "./shared/model";
-import { bandNote, hotNote, hotWhere, lanesOf } from "./shared/coordination";
+import { hotNote, hotWhere, lanesOf, shortTitle } from "./shared/coordination";
 import { createdItems } from "./server/created-items";
 import { missingPrError, registerPr } from "./server/register-pr";
 import { TurnLoad } from "./server/turn-load";
+import { HowTo } from "./server/how-to";
 import { handoffsWaiting } from "./shared/coordination";
 import { loadLine } from "./shared/agent-text.mjs";
 import { isWorkspaceRoot, type WorkspaceAgent } from "./server/workspace-agent";
@@ -148,11 +149,13 @@ import { Wait, waitStatus, type WaitPaseoConfig } from "./server/wait";
 import { removeGlobalRegistrations } from "./server/mcp-registrations";
 import { TrustBypass } from "./server/trust-bypass";
 import { scopes } from "./server/scopes";
-import { TASK_LINK_KEY, auditTask, briefTask, firstPrompt, linkPossible, linkTask, linkedUpdate, openLink, ownerChain, ownsOpenTask, writerRefusal, writerTask, type ChainLookup, type TaskRef, type WriteVia } from "./shared/task-links";
+import { TASK_LINK_KEY, auditTask, briefTask, firstPrompt, linkPossible, linkTask, linkedUpdate, openLink, ownerChain, ownsOpenTask, prRefusal, registerTasks, writerRefusal, writerTask, type ChainLookup, type TaskRef, type WriteVia } from "./shared/task-links";
 import { resolveTask } from "./shared/task-dup";
 import { TaskLinker } from "./server/task-links";
 import { EndedJobs } from "./server/task-movers";
 import { TaskWakes } from "./server/task-wakes";
+import { TaskUpdates } from "./server/task-updates";
+import { clearHeard, noteUpdate, taskWords, type UpdateMode } from "./shared/task-updates";
 import type { NothingMovingEntry } from "./shared/task-nudges";
 import { movingPage, movingView } from "./shared/task-movers";
 import { namedWake } from "./shared/parked";
@@ -185,7 +188,10 @@ import { firstRunStamp, scopeWriter, workflowSummary } from "./server/scopes";
 import { turnPrint } from "./server/outside-runs/turn-print";
 import { maintainTasks, type NudgeReceipt } from "./shared/task-due";
 import { PrWorkflowStore } from "./server/pr-workflow";
-import { anyNoReview, commandName, handsMergeBack, reviewRules } from "./shared/pr-workflow";
+import { LabelQueues } from "./server/label-queues";
+import { QueueNext } from "./server/queue-next";
+import { QueueReads } from "./server/queue-reads";
+import { anyNoReview, commandName, handsMergeBack, mayLabel, reviewRules } from "./shared/pr-workflow";
 import { applyChange, configReviewRules, emptyPrWorkflowConfig, mergeMethodFor, noReviewRepos } from "./shared/workflows";
 import { gitProjectRepo } from "./server/daemon";
 import { cacheAge } from "./shared/cache-age";
@@ -215,9 +221,10 @@ import { RpcTiming } from "./server/rpc-timing";
 import { hostAtLeast, hostFeature, ROW_BADGES_SINCE, type ServerInfo } from "./server/host-features";
 import { WorkspaceStatePublisher } from "./server/workspace-state";
 import { workspaceStates as statesOf, WORKSPACE_STATE_KEY } from "./shared/workspace-state";
+import { PromptOffers, watchLaunches } from "./server/prompt-offers";
 import { CHANGED_INSTRUCTIONS_HEADER, CODEX_PROMPT_MIN, atLeast, changedInstructions, codexVersion, promptRecordPath, withSystemPrompt, type BridgeTexts, type PromptDeps, type PromptRecord } from "./server/session-prompt";
 import { configuredAutoAccept, launchConfig, picksOwnMode, type HelperLaunch } from "./shared/launch-mode";
-import { baseProvider, blockedTools, isAcp, openCapabilities, providerKinds, providerNotes, setProviderKinds } from "./shared/provider-support";
+import { baseProvider, blockedTools, isAcp, openCapabilities, providerCaps, providerKinds, providerNotes, setProviderKinds } from "./shared/provider-support";
 import { SessionCapabilities, withoutCapabilities } from "./server/session-capabilities";
 import { noteOpen } from "./server/tools-off-open";
 import { ToolsOffCards } from "./server/tools-off-cards";
@@ -251,6 +258,7 @@ import { AgentReader, SourceToolsStore } from "./server/source-hosts";
 import { HttpMcpHost } from "./server/http-mcp";
 import { anySourceOn, SourceSetup, SourceSetupStore } from "./server/source-setup";
 import { countedAlerts, INVITE_KEY } from "./shared/source-setup";
+import { EndpointKeys } from "./server/endpoint-key";
 import { SecretRequests, withSecretWrites } from "./server/secret-requests";
 import { SECRET_SOURCE, secretLifetimeOf, secretRequestIdOf } from "./shared/secret-requests";
 import { SecretGuard, createSecretStore } from "./server/secret-core/index";
@@ -406,11 +414,20 @@ export default function contribute(host: PluginServerContext) {
   let dispositionsOn = true;
   // Its dry run (on by default): scopes.json says "dry-run" and the hook logs the line instead of saying it.
   let dispositionsDry = true;
+  // the-task-is-the-report: on and out of its dry run, the main agent hears task updates and the count of 876.2 is off.
+  let updatesOn = true;
+  let updatesDry = true;
+  const updateMode = (): UpdateMode => updatesOn ? updatesDry ? "dry-run" : "live" : "off";
   let nothingMovingOf: ((w: Workspace) => NothingMovingEntry[]) | null = null;
   const listOf = (w: Workspace) => taskNudgesOn && nothingMovingOf && w.taskMovers !== false && w.taskAgents ? nothingMovingOf(w) : null;
   // 876.2: the finished-task count starts when it first runs with its switch on (no backlog at install).
   const doneStamp = firstRunStamp(join(directory, "rollup-done-since.json"));
-  const writeScopes = scopeWriter(directory, { agent: w => prWorkflow.agentWorkflow(workspaceRepo(w), touchedRepos(w)), summary: state => workflowSummary([...knownRepos(state)].map(r => prWorkflow.agentMode(r))), runFile: w => gateway.outsideRuns?.file(w.id) ?? null, taskLinks: () => taskLinksOn, doneSince: async () => taskNudgesOn ? doneStamp() : null, dispositions: () => dispositionsOn ? (dispositionsDry ? "dry-run" : true) : false, nothingMoving: listOf });
+  // the-how-to-comes-once: a main agent whose second agent starts work hears how to run agents, once (Coordination tips).
+  const howTo = new HowTo(directory, {
+    snapshot: () => store.snapshot(), rows: () => gateway.agentRows(new Set()), on: () => gate("coordination:how-to"),
+    facts: () => ({ updates: updateMode() === "live", links: taskLinksOn }), changed: () => { void store.snapshot().then(writeScopes).catch(() => undefined); },
+  });
+  const writeScopes = scopeWriter(directory, { agent: w => prWorkflow.agentWorkflow(workspaceRepo(w), touchedRepos(w)), summary: state => workflowSummary([...knownRepos(state)].map(r => prWorkflow.agentMode(r))), runFile: w => gateway.outsideRuns?.file(w.id) ?? null, taskLinks: () => taskLinksOn, doneSince: async () => taskNudgesOn && updateMode() !== "live" ? doneStamp() : null, taskUpdates: updateMode, howTo: w => howTo.text(w), dispositions: () => dispositionsOn ? (dispositionsDry ? "dry-run" : true) : false, nothingMoving: listOf });
   // Every write: scopes for the hooks, then any open brief whose questions are now all settled resolves (every answer
   // path writes here, so one check covers them all; tests/stale-brief.test.ts).
   // Not awaited: onChanged runs inside the store's write queue, and resolving a brief can write the store again
@@ -457,6 +474,7 @@ export default function contribute(host: PluginServerContext) {
   // Settings -> Agents: which agent each special role uses, in agents.json (defaults when absent).
   const agentSettings = new AgentSettingsStore(directory);
   void agentSettings.turnDispositionSettings().then(s => { if (s.dryRun !== dispositionsDry) { dispositionsDry = s.dryRun; void store.snapshot().then(writeScopes).catch(() => undefined); } }).catch(() => undefined);
+  void agentSettings.taskUpdateSettings().then(s => { if (s.dryRun !== updatesDry) { updatesDry = s.dryRun; void store.snapshot().then(writeScopes).catch(() => undefined); } }).catch(() => undefined);
   // Outside runs (docs/outside-runs.md): another plugin's run per workspace, read on the engine's own tick, behind the
   // one switch Settings -> Agents -> "Show Progress runs" (agents.json enable_outside_runs; absent means on).
   // Paseo's plugin list: one cached read every reader shares (idle-daemon-reads-are-shared, server/plugin-list.ts).
@@ -484,6 +502,26 @@ export default function contribute(host: PluginServerContext) {
   github.workflow = repo => prWorkflow.workflow(repo);
   // The developer's merge queue setting per repository (invariant 829); Settings and set_pr_workflow write it.
   github.queueSetting = repo => prWorkflow.queueSetting(repo);
+  // A queue a repository shows by itself, where only an app may push to main (invariant 1234): read once, kept on disk.
+  const labelQueues = new LabelQueues(directory, githubApi());
+  void labelQueues.load();
+  labelQueues.onChanged = repo => { github.fullReadNext(repoKey(repo)); prInboxKept?.queueChanged(); };
+  github.labelQueues = labelQueues;
+  const queueNext = new QueueNext(githubApi());
+  queueNext.onChanged = () => prInboxKept?.queueChanged();
+  github.queueNext = queueNext;
+  // What moves while a PR waits in a label queue (invariant 1239): one read for the engine and the page.
+  const queueReads = new QueueReads(githubApi(), {
+    tracked: async () => (await store.snapshot()).workspaces.filter(w => w.enable_tracking && !w.archived).flatMap(w => w.prs).flatMap(p => p.snapshot && (labelQueue(p.snapshot.queue) || statusOnly(p.snapshot.queue)) ? [{ repo: p.repo, number: p.number, head: p.snapshot.head, base: p.snapshot.base, labels: p.snapshot.labels ?? null, queue: p.snapshot.queue, state: prQueueState(p), check: p.snapshot.state === "OPEN" ? p.snapshot.queueCheck ?? null : null }] : []),
+    waited: () => checkWatches.watched(), resting: owner => github.resting(owner), spent: (owner, rate) => github.noteBudget(owner, rate),
+  });
+  queueReads.onMoved = (keys, search) => {
+    github.readNext(keys);
+    if (search) prInboxKept?.queueChanged();
+    // The engine's own read runs right before its pass; the page's asks for one.
+    if (queueReads.looking()) void engine.nudge().catch(() => undefined);
+  };
+  github.queueReads = queueReads;
   workspaceRepos = gateway.workspaceRepos;
   prWorkflow.paths = async () => {
     const paths = new Map<string, string[]>();
@@ -559,7 +597,26 @@ export default function contribute(host: PluginServerContext) {
       watches: async () => (await checkWatches.list()).map(x => ({ agentId: x.agentId, prKey: x.prKey, until: x.until })),
       changed: () => { scopesSoon ??= setTimeout(() => { scopesSoon = null; void store.snapshot().then(writeScopes).catch(() => undefined); }, 50); },
     },
+    quiet: {
+      agents: async () => {
+        const open = (await store.snapshot()).workspaces.flatMap(w => w.questions).flatMap(q => q.askedBy && !q.answer && !q.closed ? [q.askedBy] : []);
+        return gateway.agentRows(new Set([...open, ...(await checkWatches.list()).filter(x => Date.parse(x.until) > Date.now()).map(x => x.agentId)]));
+      },
+      entries: async (id, since) => inboxDirectory.liveEntries!(id, since),
+    },
   });
+  // The task is the report (server/task-updates.ts): the main agent's one message while it stays idle, and dropping the
+  // marks of updates it heard. In its dry run (it ships on) every text only goes to task-updates.jsonl.
+  const taskUpdates = new TaskUpdates(directory, {
+    snapshot: () => store.snapshot(),
+    mode: async () => { updatesOn = await gate("task-updates:say"); return updateMode(); },
+    agent: async id => {
+      const a = gateway.directory.cached(id) ?? (await gateway.directory.read({ fresh: "agents" })).agents.find(r => r.agent.id === id)?.agent;
+      return a ? { status: a.status, archived: !!a.archivedAt } : null;
+    },
+    clear: (id, heard) => store.mutateWorkspace(id, w => { if (heard) clearHeard(w, heard); else for (const o of w.obligations) delete o.unheard; }),
+  });
+  engine.taskUpdates = taskUpdates;
   nothingMovingOf = w => taskWakes.nothingMoving(w.id);
   // Landed work closes itself (server/landed-closes.ts, landed-work-closes-itself): planned after each pass, at most
   // every 5 min, behind its switch; while dry run is on (it ships on) every close is only logged to landed-closes.jsonl.
@@ -582,6 +639,8 @@ export default function contribute(host: PluginServerContext) {
           o.status = "done"; o.evidence = c.evidence; o.finishedAt = at; o.revision++;
           o.closedBy = { at, landedAt: c.landedAt, notice: c.notice };
           delete o.recheckAt; delete o.ask; delete o.need; delete o.blockedAt;
+          // The main agent hears it with its next turn, unless the task was its own (its close notice says it then).
+          if (updatesOn && o.workingAgentId && o.workingAgentId !== w.mainAgentId) noteUpdate(w, o, null, null, now);
           made.push(c);
           changed(w);
         }
@@ -635,13 +694,14 @@ export default function contribute(host: PluginServerContext) {
     agents: async () => (await agentSettings.load()).file as unknown as Record<string, unknown>,
     install: () => onboarding.init().then(f => f.install, () => null),
     writeDisplay: async (field, value) => { const now = await displayBridge.read(); await displayBridge.write(now.revision, { ...now.values, [field]: value }); },
-    writeAgents: async (field, value) => { if (field === "enable_wait") await agentSettings.setWait(value); else if (field === "enable_outside_runs") await agentSettings.setOutsideRuns(value); else if (field === "enable_coordination_tips") await agentSettings.setCoordinationTips(value); else if (field === "enable_task_links") await agentSettings.setTaskLinks(value); else if (field === "enable_task_movers") await agentSettings.setTaskMovers(value); else if (field === "enable_task_wakes") await agentSettings.setTaskWakes(value); else if (field === "enable_task_nudges") await agentSettings.setTaskNudges(value); else if (field === "enable_landed_closes") await agentSettings.setLandedCloses(value); else if (field === "enable_turn_dispositions") await agentSettings.setTurnDispositions(value); else if (field === "enable_parked_wakes") await agentSettings.setParkedWakes(value); else throw new Error(`No agents.json switch ${field}.`); },
+    writeAgents: async (field, value) => { if (field === "enable_wait") await agentSettings.setWait(value); else if (field === "enable_outside_runs") await agentSettings.setOutsideRuns(value); else if (field === "enable_coordination_tips") await agentSettings.setCoordinationTips(value); else if (field === "enable_task_links") await agentSettings.setTaskLinks(value); else if (field === "enable_task_movers") await agentSettings.setTaskMovers(value); else if (field === "enable_task_wakes") await agentSettings.setTaskWakes(value); else if (field === "enable_task_nudges") await agentSettings.setTaskNudges(value); else if (field === "enable_task_updates") await agentSettings.setTaskUpdates(value); else if (field === "enable_landed_closes") await agentSettings.setLandedCloses(value); else if (field === "enable_turn_dispositions") await agentSettings.setTurnDispositions(value); else if (field === "enable_parked_wakes") await agentSettings.setParkedWakes(value); else throw new Error(`No agents.json switch ${field}.`); },
   });
   const gate = (id: string) => features.gateOrDefault(id);
   // Progress runs: the engine's reader keeps its own copy of the switch, set here and on every set-feature.
   void gate("progress:read").then(v => { outsideRuns.enabled = v; });
   // a-hand-off-carries-its-task: the hook's open task ids in scopes.json follow the switch (rewritten when it moves).
   void gate("task-links:line").then(v => { taskLinksOn = v; });
+  void gate("task-updates:say").then(v => { if (v !== updatesOn) { updatesOn = v; void store.snapshot().then(writeScopes).catch(() => undefined); } });
   void gate("task-nudges:list").then(v => { taskNudgesOn = v; });
   // every-developer-turn-has-a-disposition: the hook asks scopes.json `dispositions` (rewritten when the switch moves).
   void gate("turn-dispositions:line").then(v => { if (v !== dispositionsOn) { dispositionsOn = v; void store.snapshot().then(writeScopes).catch(() => undefined); } });
@@ -903,6 +963,7 @@ export default function contribute(host: PluginServerContext) {
   checkWatches.attachQueue(queue);
   scheduledTasks.attachQueue(queue);
   taskWakes.attachQueue(queue);
+  taskUpdates.attachQueue(queue);
   inbox.attachQueue(queue);
   // Overseer forwards and reports handed to an agent: no record of their own, so the queue item is their status
   // (follow_queue_list). Archived agents cancel, with the reason on the item.
@@ -1309,8 +1370,9 @@ export default function contribute(host: PluginServerContext) {
     };
     return ownerChain(agentId, lookup);
   };
-  // a-task-s-agent-updates-its-task: linked, or an agent of its owner chain works on an open task.
-  const live = async (agentId: string): Promise<Live> => { const display = await inboxSettings(); const state = await store.snapshot(); const roles = scopes(state); return { role: roles[agentId]?.role ?? null, inbox: display.enable_inbox, off: agentText.featuresOff(display), linked: (!!openLink(state, agentId) || (!roles[agentId] && ownsOpenTask(state, await cachedChain(agentId, roles)))) && await gate("task-links:tools") }; };
+  // a-task-s-agent-updates-its-task: linked, or an agent of its owner chain works on an open task. A new agent whose
+  // brief wasn't readable at its turn's start is linked here (nothing is read once it is known).
+  const live = async (agentId: string): Promise<Live> => { await taskLinks.firstTurn(agentId).catch(() => undefined); const display = await inboxSettings(); const state = await store.snapshot(); const roles = scopes(state); return { role: roles[agentId]?.role ?? null, inbox: display.enable_inbox, off: agentText.featuresOff(display), linked: (!!openLink(state, agentId) || (!roles[agentId] && ownsOpenTask(state, await cachedChain(agentId, roles)))) && await gate("task-links:tools") }; };
   const invoke: Invoke = async (method, input, context) => {
     const handler = handlers.get(method); if (!handler) throw new Error(`Unknown Follow-up method ${method}.`);
     // Native agent tools run as an agent's request (invariant 439).
@@ -1355,6 +1417,7 @@ export default function contribute(host: PluginServerContext) {
     await ready;
     if (stopped || loadError) return;
     if (engine.paused()) jobRuns().hold("pr-check", "memory", Date.now() + TICK_MS);
+    if (!engine.paused()) await queueReads.tick().catch(() => undefined);
     await jobRuns().track("pr-check", () => engine.tick({ background: true }), () => Date.now() + TICK_MS).catch(() => undefined);
     feeds.workspaces();
     // Due PR-stats syncs ride this loop (no timer of their own) and are never awaited here.
@@ -1422,29 +1485,11 @@ export default function contribute(host: PluginServerContext) {
   };
 
   /**
-   * a-hand-off-carries-its-task: the task of a caller that isn't one of a workspace's root agents (main, contributor,
-   * recovery) and is linked to an open task, while Hand-offs link their task is on; null takes the usual path. Its
-   * register_pr and update_obligation write that task's workspace, never another.
+   * The caller of register_pr or update_obligation when it isn't one of a workspace's root agents (main, contributor,
+   * recovery), while Hand-offs link their task is on: the state and its owner chain (`ownerChain`, cut below the first
+   * root agent). Null takes the usual path, where the root guard applies.
    */
-  const linkedCaller = async (agentId: string, paseo: PluginHandlerContext["paseo"]): Promise<TaskRef | null> => {
-    const state = await store.snapshot();
-    if (scopes(state)[agentId]) return null;
-    const link = openLink(state, agentId);
-    if (!link || !await gate("task-links:tools")) return null;
-    const agent = (await paseo.agents.ref(agentId).refresh())?.agent;
-    if (!agent || agent.archivedAt) return null;
-    if (agent.workspaceId && await isWorkspaceRoot(agent, async id => (await paseo.agents.ref(id).refresh())?.agent)) return null;
-    return link;
-  };
-  /**
-   * a-task-s-agent-updates-its-task: update_obligation's caller when it writes a task as a non-root agent, through its
-   * link or as the task's working agent or one of that agent's descendants (`ownerChain` cut below the first root
-   * agent, `writerTask`); null takes the usual path, where the root guard applies. A root agent always takes the usual
-   * path. A non-root agent whose id names an open task it may not write (a root agent's) is refused with the call that
-   * works (`writerRefusal`). Re-checked inside the write (`taskWorkspace`).
-   */
-  type TaskCall = TaskRef & { via: WriteVia; owners: string[] };
-  const taskCaller = async (agentId: string, id: string | undefined, paseo: PluginHandlerContext["paseo"]): Promise<TaskCall | null> => {
+  const nonRootCaller = async (agentId: string, paseo: PluginHandlerContext["paseo"]): Promise<{ state: State; owners: string[]; workspaceId: string | null } | null> => {
     const state = await store.snapshot();
     const roles = scopes(state);
     if (roles[agentId] || !await gate("task-links:tools")) return null;
@@ -1457,7 +1502,20 @@ export default function contribute(host: PluginServerContext) {
       if (!a) return null;
       return { parent: a.labels?.["paseo.parent-agent-id"] ?? null, root: id !== agentId && (!!roles[id] || await isWorkspaceRoot(a, find)) };
     };
-    const owners = await ownerChain(agentId, lookup);
+    return { state, owners: await ownerChain(agentId, lookup), workspaceId: agent.workspaceId ?? null };
+  };
+  /**
+   * a-task-s-agent-updates-its-task: update_obligation's caller when it writes a task as a non-root agent, through its
+   * link or as the task's working agent or one of that agent's descendants (`ownerChain` cut below the first root
+   * agent, `writerTask`); null takes the usual path, where the root guard applies. A root agent always takes the usual
+   * path. A non-root agent whose id names an open task it may not write (a root agent's) is refused with the call that
+   * works (`writerRefusal`). Re-checked inside the write (`taskWorkspace`).
+   */
+  type TaskCall = TaskRef & { via: WriteVia; owners: string[] };
+  const taskCaller = async (agentId: string, id: string | undefined, paseo: PluginHandlerContext["paseo"]): Promise<TaskCall | null> => {
+    const caller = await nonRootCaller(agentId, paseo);
+    if (!caller) return null;
+    const { state, owners } = caller;
     const ref = writerTask(state, agentId, owners, id);
     if (ref) return { ...ref, owners };
     const refusal = id ? writerRefusal(state, agentId, owners, id) : null;
@@ -1470,11 +1528,16 @@ export default function contribute(host: PluginServerContext) {
     if (!now || now.taskId !== call.taskId) throw new Error("The task you were updating is no longer open or no longer yours; report to the agent that started you.");
     return findWorkspace(state, call.workspaceId);
   };
-  /** register_pr's linked caller (#977) re-checks only its link. */
-  const linkedWorkspace = (state: State, agentId: string, link: TaskRef): Workspace => {
-    const now = openLink(state, agentId);
-    if (!now || now.taskId !== link.taskId) throw new Error("The task your brief named is no longer open; report to the agent that started you.");
-    return findWorkspace(state, link.workspaceId);
+  /**
+   * a-task-s-agent-updates-its-task: register_pr writes the workspace of the caller's own task (`registerTasks`), never
+   * a PR another task has (`prRefusal`); asked again inside the write, since either may have changed.
+   */
+  const registerWorkspace = (state: State, agentId: string, caller: { owners: string[]; workspaceId: string | null }, key: string): Workspace => {
+    const call = registerTasks(state, agentId, caller.owners, key, caller.workspaceId);
+    if (!call) throw new Error("The task you were registering a PR for is no longer open or no longer yours; report to the agent that started you.");
+    const refused = prRefusal(state, agentId, caller.owners, call, key);
+    if (refused) throw new Error(refused);
+    return findWorkspace(state, call.workspaceId);
   };
   handle(rpc.projectSettingsRpc, async () => { await requireReady(); return { projects: await gateway.projects(await store.snapshot()) }; });
   handle(rpc.setProjectTrackingRpc, async ({ projectId, enable_default_tracking }) => {
@@ -1599,6 +1662,11 @@ export default function contribute(host: PluginServerContext) {
    * hand-offs waiting. Facts, so Coordination tips off keeps them. `lastHour` is null while the Needs-you inbox is off:
    * the messages are counted where it classifies them, and unknown is not none.
    */
+  /** Who wrote most of it, for the advice: at most two agents by title, only when they wrote more than once each. */
+  const loadWriters = (agentId: string) => {
+    const top = turnLoad.writers(agentId).flatMap(x => { const title = x.count > 1 ? gateway.directory.cached(x.id)?.title?.trim() : null; return title ? [{ title: shortTitle(title), count: x.count }] : []; });
+    return top.length ? { count: top.reduce((n, x) => n + x.count, 0), titles: top.map(x => x.title) } : null;
+  };
   const mainLoad = async (w: Workspace) => ({
     lastHour: (await inboxSettings().catch(() => null))?.enable_inbox ? turnLoad.counts(w.mainAgentId) : null,
     handoffsWaiting: handoffsWaiting(w), agentMessagesPerHour: await agentSettings.agentMessagesPerHour(),
@@ -1636,7 +1704,8 @@ export default function contribute(host: PluginServerContext) {
   const wakesOf = async (w: Workspace) => {
     if (w.taskMovers === false || !await gate("task-wakes:send")) return {};
     const wakes = await taskWakes.view(w.id, w.taskAgents as never);
-    return wakes.length ? { wakes } : {};
+    const quietAgents = await taskWakes.quiet(w.id);
+    return { ...(wakes.length ? { wakes } : {}), ...(quietAgents.length ? { quietAgents } : {}) };
   };
   handle(rpc.syncWorkspaceRpc, async ({ agentId, summary, milestone, answered }, { paseo }) => {
     await requireReady();
@@ -1657,7 +1726,7 @@ export default function contribute(host: PluginServerContext) {
     // The load advice (coordination section 3): the main agent's messages from agents this hour at or above the
     // threshold, at most once an hour, and only while Coordination tips is on (the counts stay in workspace_status).
     const load = w.mainAgentId === agentId ? turnLoad.counts(agentId) : null;
-    const advice = load && load.agents >= await agentSettings.agentMessagesPerHour() && await gate("coordination:load") && turnLoad.advise(agentId) ? loadLine(load.agents, load.total) : null;
+    const advice = load && load.agents >= await agentSettings.agentMessagesPerHour() && await gate("coordination:load") && turnLoad.advise(agentId) ? loadLine(load.agents, load.total, loadWriters(agentId), updateMode() === "live" && taskLinksOn) : null;
     // every-developer-turn-has-a-disposition: `answered` is the turn's disposition; the hook clears its pending line
     // (PostToolUse sees the call), so the worker only says it back.
     return { workspaceId: w.id, synced: true as const, ...(answered ? { answered: `Turn ${answered} recorded as answered in its turn.` } : {}), ...(due ? { due } : {}), ...(advice ? { coordination: advice } : {}) };
@@ -1704,10 +1773,11 @@ export default function contribute(host: PluginServerContext) {
     const number = linked?.number ?? givenNumber;
     if (!repo || !number) throw new Error("Give the PR's url, or its repo and number.");
     await requireReady();
-    // a-hand-off-carries-its-task: a linked builder registers its PR in its task's workspace, as its owner.
-    const link = await linkedCaller(agentId, paseo);
-    const workspaceId = link ? link.workspaceId : await callerWorkspaceId(agentId, paseo);
     let registered = prKeyOf(repo, number);
+    // a-task-s-agent-updates-its-task: a task's agent registers its PR in its task's workspace, as the PR's owner.
+    const caller = await nonRootCaller(agentId, paseo);
+    const link = caller && registerTasks(caller.state, agentId, caller.owners, registered, caller.workspaceId);
+    const workspaceId = link ? link.workspaceId : await callerWorkspaceId(agentId, paseo);
     // register-checks-the-pr-exists (invariant 1059): a PR not tracked yet is checked with its host once (cost 1) before it is stored, so a
     // mistyped slug is refused with the host's answer instead of showing as a dead, Closed PR. Uncertain: stored as before.
     const tracked = (await store.snapshot()).workspaces.some(w => w.id === workspaceId && !!findPr(w.prs, registered));
@@ -1716,7 +1786,7 @@ export default function contribute(host: PluginServerContext) {
       if (refused) throw new Error(refused);
     }
     const result = await store.mutate(state => {
-      const w = link ? linkedWorkspace(state, agentId, link) : agentWorkspace(state, agentId, "write", workspaceId, "pr");
+      const w = link ? registerWorkspace(state, agentId, caller!, registered) : agentWorkspace(state, agentId, "write", workspaceId, "pr");
       const { altered, key } = registerPr(w, agentId, { repo, number, stack, parentNumber, disposition, state: recorded, agentMerges });
       registered = key;
       if (altered) changed(w); return w;
@@ -1762,18 +1832,19 @@ export default function contribute(host: PluginServerContext) {
       const before = tips ? lanesOf(w) : null;
       // One ask, one task (every-developer-turn-has-a-disposition): a second developer turn on a task says so.
       const asks: { secondAsk?: string } = {};
+      const words = new Map(updatesOn ? w.obligations.map(o => [o.id, taskWords(o)]) : []);
       try { obligation = updateObligation(w, { ...asked, caller: agentId, canShow }, asks); }
       catch (error) { throw listsTasks(error) || pointsRefusal(error) ? error : new Error(teach("update_obligation", (error as Error).message)); }
       if (link) auditTask(obligation, { agentId, via: link.via, at: new Date().toISOString() });
       syncTaskQuestions(w, Date.now());
+      // the-task-is-the-report: the main agent hears another agent's update by itself; that agent needs no message for it.
+      const heard = updatesOn && noteUpdate(w, obligation, words.get(obligation.id) ?? null, agentId, Date.now());
       // one-decision-one-card: say so when the blocked task is already asked (or answered) as a question.
       // The rules of the fields this call set (trigger, communication) come with its reply (agent-text-has-one-home).
-      // A write that moves the lanes into a bigger band carries one coordination tip, once (coordination-tips-say-it-once),
-      // and names a file it made hot (or, with the band tip, the hottest one).
+      // A write that makes a file hot names it, once (coordination-lanes-follow-files).
       const after = before ? lanesOf(w) : null;
-      const band = before && after ? bandNote(before.lanes.length, after.lanes.length) : null;
-      const hot = before && after ? hotNote(before.hot, after.hot, !!band) : null;
-      const note = [coverNote(w, obligation.id), ...(pictures?.notes ?? []), ...agentText.fieldNotes(input), asks.secondAsk ? agentText.secondAskLine(asks.secondAsk) : null, parkedNote && obligation.status === "waiting" && !namedWake(obligation, w, Date.now(), { recheck: false }) ? agentText.NOTHING_NAMED_NOTE : null, band, hot ? agentText.hotFileLine(hot.path, hotWhere(hot)) : null].filter(Boolean).join(" ");
+      const hot = before && after ? hotNote(before.hot, after.hot) : null;
+      const note = [coverNote(w, obligation.id), ...(pictures?.notes ?? []), ...agentText.fieldNotes(input), asks.secondAsk ? agentText.secondAskLine(asks.secondAsk) : null, parkedNote && obligation.status === "waiting" && !namedWake(obligation, w, Date.now(), { recheck: false }) ? agentText.NOTHING_NAMED_NOTE : null, hot ? agentText.hotFileLine(hot.path, hotWhere(hot)) : null, heard && !updatesDry ? agentText.UPDATE_HEARD_NOTE : null].filter(Boolean).join(" ");
       changed(w); return { ...w, updatedObligationId: obligation.id, ...(note ? { note } : {}) };
     });
     void engine.nudge(result.id); return result;
@@ -2554,7 +2625,10 @@ export default function contribute(host: PluginServerContext) {
     for (const p of prInboxKept?.lastPrs() ?? []) if (p.queue && !newest.has(repoKey(p.repo))) newest.set(repoKey(p.repo), { at: "", value: p.queue });
     return newest;
   };
-  const prWorkflowView = async (fresh = false) => { const [merges, access, queues] = await Promise.all([repoMerges(), repoAccess(), repoQueues()]); return prWorkflow.view(await prWorkflowRepos(), fresh, repo => merges.get(repo)?.value ?? null, repo => access.get(repo)?.canMerge ?? null, repo => queues.get(repo)?.value ?? null); };
+  const prWorkflowView = async (fresh = false) => {
+    // Check again asks the repositories whose main takes pushes from an app only what merges there (invariant 1234).
+    if (fresh) await settleWithin(Promise.allSettled([...await prWorkflowRepos()].filter(r => labelQueues.asked(r) || prWorkflow.queueSetting(r)?.kind === "label").map(r => labelQueues.detect(r, true))), 5_000);
+    const [merges, access, queues] = await Promise.all([repoMerges(), repoAccess(), repoQueues()]); return prWorkflow.view(await prWorkflowRepos(), fresh, repo => merges.get(repo)?.value ?? null, repo => access.get(repo)?.canMerge ?? null, repo => { const read = queues.get(repo)?.value; return read && read.from !== "setting" ? read : labelQueues.known(repo); }, repo => labelQueues.likely(repo), repo => labelQueues.others(repo)); };
   handle(rpc.prWorkflowRpc, async ({ refresh }) => {
     await requireReady();
     const view = await prWorkflowView(!!refresh);
@@ -2573,14 +2647,16 @@ export default function contribute(host: PluginServerContext) {
     if (input.mergeQueue !== undefined && input.repo) {
       const key = repoKey(input.repo);
       const setting = prWorkflow.queueSetting(input.repo);
+      if (needsCheck(setting)) labelQueues.want(input.repo);
       github.fullReadNext(key);
       await store.mutate(state => {
         for (const w of state.workspaces) for (const p of w.prs) {
           const snap = p.snapshot; if (!snap || repoKey(p.repo) !== key) continue;
-          const queue = requeue(snap, setting);
+          const queue = requeue(snap, setting, labelQueues.known(p.repo));
           if (JSON.stringify(queue) !== JSON.stringify(snap.queue)) p.snapshot = { ...snap, queue };
         }
       });
+      prInboxKept?.queueChanged();
     }
     return prWorkflowView();
   });
@@ -2668,9 +2744,19 @@ export default function contribute(host: PluginServerContext) {
     // Graphite label only where the repository ships through Graphite.
     // Copy link copies Graphite's page where the repository ships through Graphite (Shipping PRs' workflow).
     shipsViaGraphite: async repo => await prWorkflow.workflow(repo).catch(() => "github") === "graphite",
+    labelQueues: {
+      known: repo => { const setting = prWorkflow.queueSetting(repo); return setting ? resolveQueue({ setting, graphite: false, found: labelQueues.known(repo) }) : labelQueues.known(repo); },
+      want: repo => { const setting = prWorkflow.queueSetting(repo); if (!setting || needsCheck(setting)) labelQueues.want(repo); },
+    },
+    queueNext, queueReads, queueFixingOf: async (workspaceId, key) => { const w = (await store.snapshot()).workspaces.find(x => x.id === workspaceId); return !!w && queueFixing(w, key); },
+    // Invariant 1234.3: only in a No review repository, and never a PR handed back.
+    agentMayMerge: async key => { const p = (await store.snapshot()).workspaces.filter(w => !w.archived).flatMap(w => w.prs).find(x => samePrKey(x.key, key)); return mayLabel(p ?? { repo: repoOfKey(key) }); },
     queueFor: async (repo, found) => {
       const setting = prWorkflow.queueSetting(repo);
-      if (setting) return resolveQueue({ setting, githubQueue: found.kind === "github", graphite: false });
+      if (setting) return resolveQueue({ setting, githubQueue: found.kind === "github", graphite: false, found: labelQueues.known(repo) });
+      const shown = labelQueues.known(repo);
+      if (shown && found.kind !== "github") return shown;
+      if (found.from === "history" || found.from === "rules") return NO_QUEUE;
       if (found.kind !== "graphite") return found;
       return await prWorkflow.workflow(repo).catch(() => "github") === "graphite" ? found : NO_QUEUE;
     },
@@ -2686,7 +2772,7 @@ export default function contribute(host: PluginServerContext) {
     },
     // Invariant 327: a tracked PR's merge, auto-merge and reviewers go through its workspace, so its panel, Home and
     // Needs you move with it; anything else goes through the page's own inventory, read fresh first.
-    act: async (action, chain, heads, workspace, reviewers, base) => {
+    act: async (action, chain, heads, workspace, reviewers, base, by) => {
       const target = chain.at(-1)!;
       if (workspace && (action === "merge" || action === "auto_merge" || action === "auto_merge_off")) {
         // Merged already is what Merge asked for (merged-stays-merged), so the row says Merged, never "failed" with a Retry.
@@ -2696,11 +2782,11 @@ export default function contribute(host: PluginServerContext) {
         const blocked = [...plan.blockers, ...plan.prs.flatMap(p => p.blockers.map(b => `${refOf(p.repo, p.number)}: ${b}`))];
         // Refused only because an earlier request is still unconfirmed: said as that (Check, never a blind Retry).
         if (blocked.length) return { state: plan.pending ? "uncertain" as const : "failed" as const, result: blocked[0]! };
-        return actions.confirm(plan.id, action === "merge" && plan.prs.length > 1 ? "downstack" : "target");
+        return actions.confirm(plan.id, action === "merge" && plan.prs.length > 1 ? "downstack" : "target", by);
       }
       if (workspace && action === "add_reviewers") return actions.requestReviewers(workspace, target.key, reviewers);
       // Retarget (invariant 1014) goes straight to the forge for a tracked PR too: its next read moves the workspace.
-      return actions.inboxAct(action, chain, heads, reviewers, base);
+      return actions.inboxAct(action, chain, heads, reviewers, base, by);
     },
   }));
   // Invariant 398 (`the-pr-page-opens-on-its-last-list`): with the page on, the worker keeps its list warm every 10
@@ -2780,8 +2866,8 @@ export default function contribute(host: PluginServerContext) {
   });
   handle(rpc.prSectionsRpc, async () => (await prInbox()).sections());
   handle(rpc.setPrSectionsRpc, async input => (await prInbox()).setSections(input));
-  handle(rpc.prBatchPlanRpc, async ({ action, keys, reviewers }) => { await requireReady(); return (await prInbox()).plan(action, keys, reviewers); });
-  handle(rpc.prBatchRpc, async ({ action, keys, reviewers, card, ack }) => {
+  handle(rpc.prBatchPlanRpc, async ({ action, keys, reviewers, by }) => { await requireReady(); return (await prInbox()).plan(action, keys, reviewers, by); });
+  handle(rpc.prBatchRpc, async ({ action, keys, reviewers, card, ack, by }) => {
     await requireReady();
     // A press on one of the Assistant's cards: kept for its next turn with GitHub's answers (docs/assistant-cards.md).
     // Queued (ack), it is recorded once its writes ran, so the line never says "running"; refused PRs go with it.
@@ -2789,7 +2875,7 @@ export default function contribute(host: PluginServerContext) {
       if (card && overseer) void overseer.recordCardClick({ card, at: new Date().toISOString(), action, keys, ...(reviewers?.length ? { reviewers } : {}), results: [...results.map(r => ({ key: r.key, state: r.state, result: r.result })), ...refused.map(r => ({ key: r.key, state: "refused", result: r.why }))] }).catch(() => undefined);
     };
     let refused: { key: string; why: string }[] = [];
-    const out = await (await prInbox()).batch(action, keys, reviewers, { ack, ...(ack && card ? { onSettled: results => record(results, refused) } : {}) });
+    const out = await (await prInbox()).batch(action, keys, reviewers, { ack, ...(by ? { by } : {}), ...(ack && card ? { onSettled: results => record(results, refused) } : {}) });
     refused = out.refused;
     if (!ack) record(out.results, out.refused);
     else if (!out.results.length) record([], out.refused);
@@ -3112,7 +3198,7 @@ export default function contribute(host: PluginServerContext) {
     // Providers whose last session got none of Follow-up's tools, with why: Home's notice, and agents (agent parity).
     // Turn on: which of each row's switches are still off in Paseo's config (tools-turn-on-waits-for-a-person).
     const toolsOff = await toolsOffRows();
-    return { notes, toolsOff, roles: Object.values(roles).map(r => ({ ...r, summary: roleSummary(r, labelsFor(r, cat)) })), invalid, catalog: shown, wait: await currentWait(), outsideRuns: await outsideRuns.status(), agentMessagesPerHour: await agentSettings.agentMessagesPerHour(), taskWakes: { ...await agentSettings.taskWakeSettings(), log: taskWakes.logPath }, landedCloses: { ...await agentSettings.landedCloseSettings(), log: landedCloses.logPath }, turnDispositions: { ...await agentSettings.turnDispositionSettings(), log: join(directory, "turn-dispositions.jsonl") } };
+    return { notes, toolsOff, roles: Object.values(roles).map(r => ({ ...r, summary: roleSummary(r, labelsFor(r, cat)) })), invalid, catalog: shown, wait: await currentWait(), outsideRuns: await outsideRuns.status(), agentMessagesPerHour: await agentSettings.agentMessagesPerHour(), taskWakes: { ...await agentSettings.taskWakeSettings(), log: taskWakes.logPath }, landedCloses: { ...await agentSettings.landedCloseSettings(), log: landedCloses.logPath }, turnDispositions: { ...await agentSettings.turnDispositionSettings(), log: join(directory, "turn-dispositions.jsonl") }, taskUpdates: { ...await agentSettings.taskUpdateSettings(), log: taskUpdates.logPath } };
   };
   // What's new and Settings -> General. Follow-up's own install comes from Paseo's plugin list, read once per worker.
   const versions = new VersionsStore(directory);
@@ -3230,13 +3316,14 @@ export default function contribute(host: PluginServerContext) {
   handle(rpc.retryMoveRpc, async () => { await pluginMove.retry(); return updatesView(); });
   handle(rpc.dismissUpdateNoticeRpc, async ({ id }) => { await updater.dismiss(id); return updatesView(); });
   handle(rpc.agentSettingsRpc, async ({ catalog, fresh }, { paseo }) => { await requireReady(); seen(paseo); return agentSettingsView(!!catalog, !!fresh); });
-  handle(rpc.setAgentSettingRpc, async ({ role, entry, agent_messages_per_hour: perHour, task_wakes: wakeChange, landed_closes: landedChange, turn_dispositions: dispositionChange }, { paseo }) => {
+  handle(rpc.setAgentSettingRpc, async ({ role, entry, agent_messages_per_hour: perHour, task_wakes: wakeChange, landed_closes: landedChange, turn_dispositions: dispositionChange, task_updates: updateChange }, { paseo }) => {
     await requireReady(); seen(paseo);
     if (role && entry !== undefined) await agentSettings.save(role, entry);
     if (perHour !== undefined) await agentSettings.setAgentMessagesPerHour(perHour);
     if (wakeChange !== undefined) await agentSettings.setTaskWakeSettings(wakeChange);
     if (landedChange !== undefined) await agentSettings.setLandedCloseSettings(landedChange);
     if (dispositionChange !== undefined) { await agentSettings.setTurnDispositionSettings(dispositionChange); dispositionsDry = (await agentSettings.turnDispositionSettings()).dryRun; void store.snapshot().then(writeScopes).catch(() => undefined); }
+    if (updateChange !== undefined) { await agentSettings.setTaskUpdateSettings(updateChange); updatesDry = (await agentSettings.taskUpdateSettings()).dryRun; void store.snapshot().then(writeScopes).catch(() => undefined); }
     return agentSettingsView(true);
   });
   // The developer's timezone, reported by their Follow-up client: an agent's "tonight"/"tomorrow" snooze resolves in it,
@@ -3262,7 +3349,9 @@ export default function contribute(host: PluginServerContext) {
     if (id === "compass") void sourceSetup?.switchSet().catch(() => undefined);
     if (id === "slack") void slackSync();
     if (id === "task-links") { taskLinksOn = on; void store.snapshot().then(writeScopes).catch(() => undefined); }
+    if (id === "coordination" && !on) { howTo.clear(); void store.snapshot().then(writeScopes).catch(() => undefined); }
     if (id === "task-nudges") { taskNudgesOn = on; void store.snapshot().then(writeScopes).catch(() => undefined); }
+    if (id === "task-updates") { updatesOn = on; void store.snapshot().then(writeScopes).catch(() => undefined); }
     if (id === "turn-dispositions") { dispositionsOn = on; void store.snapshot().then(writeScopes).catch(() => undefined); }
     void writeBriefState().catch(() => undefined);
     feeds.home();
@@ -3533,7 +3622,7 @@ export default function contribute(host: PluginServerContext) {
   sourceDirectory().useHttp(new HttpMcpHost(async () => (await morningBriefStore.read()).sources.endpoint ?? null));
   // The brief's sources (server/brief-sources.ts): what the host has, the switches, each source's health, Retry.
   briefSources = new BriefSources({
-    store: morningBriefStore, tools: sourceDirectory(), deviceZone: () => clientTimeZone,
+    store: morningBriefStore, tools: sourceDirectory(), deviceZone: () => clientTimeZone, keys: new EndpointKeys(join(directory, "mcp-endpoint")),
     ranker: async () => { const s = await ranker!.state(); return { lastRunAt: s.lastRunAt, health: s.health, errors: s.errors }; },
     sweep: () => linearQueue!.lastSweep(),
     githubAccounts: () => githubApi().accounts(),
@@ -3767,6 +3856,7 @@ export default function contribute(host: PluginServerContext) {
   handle(rpc.readCompassRpc, async (_input, context) => { await requireReady(); if (!await gate("compass:read")) throw new Error(featureOffMessage("compass")); const r = await compass!.readWithin(actorOf(context).kind === "agent" ? "agent" : "manual"); return { ...r, view: await compassAll() }; });
   // Compass off: Settings -> Compass opening asks the host nothing, and Retry, Check again and Preview are refused.
   handle(rpc.briefSourcesRpc, async ({ check }) => { await requireReady(); return briefSources!.view({ check: !!check && await gate("compass:read") }); });
+  handle(rpc.endpointKeyRpc, async input => { await requireReady(); return briefSources!.setKey(input); });
   handle(rpc.setBriefSourcesRpc, async input => { await requireReady(); return setInputs(input); });
   // Setup by conversation: the Overseer's setup tools (sources_scan, source_test, source_connect, source_sign_in) and
   // the panel's cards run these. A scan lists only; a test is one read the developer's setup asked for.
@@ -4766,6 +4856,11 @@ export default function contribute(host: PluginServerContext) {
   // and the hook leaves it out (server/session-prompt.ts). Codex takes it from 0.121.
   const hostPrompt = hostFeature("checkoutWorktreeList", () => withDaemon(async client => (client as ServerInfoClient).getLastServerInfoMessage?.()));
   let codexPrompt: Promise<boolean> | null = null;
+  const promptOffers = new PromptOffers({
+    read: async id => /^[\w-]+$/.test(id) ? JSON.parse(await readFile(join(directory, promptRecordPath(id)), "utf8")) as PromptRecord : null,
+    write: async (id, record) => { if (/^[\w-]+$/.test(id)) await writeFileAtomic(join(directory, promptRecordPath(id)), JSON.stringify(record), { mode: 0o600 }); },
+    watch: launched => watchLaunches(launched),
+  });
   const promptDeps: PromptDeps = {
     // A Codex session: Follow-up's hooks in the home it uses, and whether Codex runs them, asked before the session
     // opens (at most CODEX_OPEN_WAIT_MS; unknown keeps the hook, as before).
@@ -4784,9 +4879,7 @@ export default function contribute(host: PluginServerContext) {
       if (!entry || entry.role === "recovery") return null;
       return agentText.workspaceText({ contributor: entry.role === "contributor", workflow: entry.workflow, native, clientEntry: clientEntry(), bridge, off: agentText.featuresOff(await inboxSettings()) });
     },
-    record: async (agentId, hash) => {
-      if (/^[\w-]+$/.test(agentId)) await writeFile(join(directory, promptRecordPath(agentId)), JSON.stringify({ hash, at: Date.now() } satisfies PromptRecord), { mode: 0o600 });
-    },
+    record: (agentId, hash, reason) => promptOffers.opened(agentId, hash, reason),
   };
   // A workspace text that changed since the session's system prompt leads the agent's next Follow-up tool result, once.
   const restartNotice = async (agentId: string, native: boolean): Promise<string | null> => {
@@ -4800,14 +4893,19 @@ export default function contribute(host: PluginServerContext) {
   };
   changedLead = async agentId => {
     const text = await changedInstructions(agentId, {
-      recorded: async id => /^[\w-]+$/.test(id) ? JSON.parse(await readFile(join(directory, promptRecordPath(id)), "utf8")) as PromptRecord : null,
-      workspace: promptDeps.workspace!, record: promptDeps.record!,
+      workspace: promptDeps.workspace!, tell: (id, hash) => promptOffers.tell(id, hash),
     });
     const run = await runLineFor(agentId, true).catch(() => null);
     // Invariant 921: a role that lists tools this session wasn't opened with is said plainly, once per role, whichever
     // path comes first (this result, the bridge's, the hook's prompt); not tied to the changed text, which the hook may have said.
     const missing = /^[\w-]+$/.test(agentId) ? await restartNotice(agentId, true) : null;
-    return [text ? `${CHANGED_INSTRUCTIONS_HEADER}\n\n${text}` : null, missing, run].filter(Boolean).join("\n\n") || null;
+    // the-task-is-the-report: where no hook runs, the task updates it hasn't heard come with this result.
+    const provider = gateway.directory.cached(agentId)?.provider;
+    const hookless = !!provider && providerCaps(provider, { hooksRun: baseProvider(provider) === "codex" ? codexHooks.hooksRun(codexHomeNow) : null }).turnEnd === "event";
+    const updates = hookless ? await taskUpdates.forReply(agentId, turnStartedAt.get(agentId) ?? null).catch(() => null) : null;
+    // the-how-to-comes-once, on the same seam.
+    const runs = hookless ? await howTo.forReply(agentId).catch(() => null) : null;
+    return [text ? `${CHANGED_INSTRUCTIONS_HEADER}\n\n${text}` : null, missing, run, updates, runs].filter(Boolean).join("\n\n") || null;
   };
   const opensBackground = (request: Parameters<BackgroundAgents["checkOpen"]>[0], paseo: PluginHandlerContext["paseo"]) =>
     background.checkOpen(request, async id => (await paseo.agents.ref(id).refresh())?.agent as { background?: unknown } | undefined);
@@ -4852,7 +4950,8 @@ export default function contribute(host: PluginServerContext) {
     questionSettings.subscribe(() => { feeds.home(); settingsTouched(); }),
     // The shared directory learns from events instead of polling Paseo (see DaemonDirectory). Registered first so the
     // handlers below read the patched rows.
-    server.on("agent.turn_started", async event => gateway.directory.turnStarted(event.agent, event.turnId)),
+    server.on("agent.turn_started", async event => { gateway.directory.turnStarted(event.agent, event.turnId); taskWakes.turnStarted(event.agent.id); await ready; if (!stopped && !loadError) await howTo.turnStarted(event.agent.id).catch(() => undefined); }),
+    server.on("agent.turn_ended", async event => { if (!stopped && !loadError) await howTo.turnEnded(event.agent.id).catch(() => undefined); }),
     server.on("agent.turn_started", async event => { turnEnd.turnStarted(event.agent.id, event.agent.provider); if (baseProvider(event.agent.provider) === "codex") void codexHomeFor().then(home => codexHooks.refresh(home, codexUserHome)).catch(() => undefined); }),
     server.on("agent.turn_ended", async event => gateway.directory.turnEnded(event.agent, event.outcome)),
     // A report workspace whose report ended is archived once its agent's turn ends (server/report-send.ts).
@@ -4887,10 +4986,14 @@ export default function contribute(host: PluginServerContext) {
     server.on("agent.permission_resolved", async event => gateway.directory.permissionResolved(event.agent.id, event.requestId)),
     server.on("agent.archived", async event => gateway.directory.agentArchived(event.agent.id, event.archivedAt)),
     server.on("agent.closed", async event => gateway.directory.agentClosed(event.agent.id)),
+    () => promptOffers.stop(),
+    server.on("agent.closed", async event => promptOffers.forget(event.agent.id)),
+    server.on("agent.archived", async event => promptOffers.forget(event.agent.id)),
     // 0.16: the background flag first shows up here (it isn't in session_open yet), so the hook learns it now.
-    server.on("agent.created", async (event, { paseo }) => { await ready; const background = await isBackground(event.agent.id, paseo); await gateway.directory.agentCreated(event.agent); if (!background) taskLinks.created({ id: event.agent.id, parentAgentId: event.agent.parentAgentId, workspaceId: event.agent.workspaceId, title: event.agent.title }); }),
+    server.on("agent.created", async (event, { paseo }) => { const background = ready.then(() => isBackground(event.agent.id, paseo)); taskLinks.created({ id: event.agent.id, parentAgentId: event.agent.parentAgentId, workspaceId: event.agent.workspaceId, title: event.agent.title, background }); await background; await gateway.directory.agentCreated(event.agent); }),
     // a-hand-off-carries-its-task: a new agent's first turn reads its first prompt once and links the task it names.
     server.on("agent.turn_started", async (event, { paseo }) => { await ready; if (stopped || loadError) return; linkApi = paseo; await taskLinks.firstTurn(event.agent.id).catch(() => undefined); }),
+    server.on("agent.turn_ended", async event => { if (!stopped && !loadError) await taskLinks.firstTurn(event.agent.id).catch(() => undefined); }),
     server.on("workspace.created", async event => gateway.directory.workspaceCreated(event.workspace)),
     server.on("workspace.archived", async event => gateway.directory.workspaceArchived(event.workspace.id)),
     server.on("agent.turn_started", async () => updater.activity()),
@@ -5042,7 +5145,7 @@ export default function contribute(host: PluginServerContext) {
     // outlives it can't write, because the store closes before the lock is released. Nothing is awaited before
     // stopWorker: a wait here has a deadline of its own on top (2026-12-22: 1.5 s for the secrets guard, past Paseo's 2 s).
     engineLink.close();
-    await stopWorker({ prs: prInboxKept ?? undefined, files: [contextRequests, checkWatches, reviewerStore, agentSettings, prWorkflow, queue, prStats, alerts, prInboxFile, githubUsage(), jobRuns()], ready, guard: () => secretsStarted.then(() => secretGuard.stop()), hooks: hooksStarted ? () => agentHooks.stop() : undefined, actions, closeConnections, engine, store, inbox: inbox.store, unlock: async () => store.releaseLock() });
+    await stopWorker({ prs: prInboxKept ?? undefined, files: [contextRequests, checkWatches, reviewerStore, agentSettings, prWorkflow, labelQueues, queue, prStats, alerts, prInboxFile, githubUsage(), jobRuns()], ready, guard: () => secretsStarted.then(() => secretGuard.stop()), hooks: hooksStarted ? () => agentHooks.stop() : undefined, actions, closeConnections, engine, store, inbox: inbox.store, unlock: async () => store.releaseLock() });
   })();
   return stop;
 }

@@ -315,10 +315,11 @@ const oneLine = (e: unknown) => {
 
 /** Source health's line for an endpoint that couldn't serve: plain words and the reason (never the key or any data). */
 export function endpointError(e: unknown): string {
-  const name = (e as { name?: string })?.name;
-  const reason = name === "TimeoutError" || name === "AbortError" ? "it didn't answer in time" : oneLine(e).replace(/\.$/, "");
-  return `Couldn't read through the MCP endpoint, so sources are read the usual way: ${reason}.`;
+  return `Couldn't read through the MCP endpoint, so sources are read the usual way: ${timedOut(e) ? "it didn't answer in time" : endpointReason(e)}.`;
 }
+const timedOut = (e: unknown) => ["TimeoutError", "AbortError"].includes((e as { name?: string })?.name ?? "");
+/** Why alone, as a sentence without its full stop. */
+export const endpointReason = (e: unknown): string => timedOut(e) ? "The endpoint didn't answer in time" : oneLine(e).replace(/\.$/, "");
 
 /** The MCP endpoint's servers as the Sources card's health reads them: named by its listing, connected. */
 export function endpointUpstreams(tools: readonly ReadTool[]): Upstream[] {

@@ -63,6 +63,8 @@ import { prKeySchema, fullRefOf } from "../shared/forge";
 import { rerunBlock } from "../shared/rerun-checks";
 import type { RerunTarget } from "./pr-actions";
 import { buildInbox, type PrInboxView } from "../shared/pr-inbox";
+import { AGENTS_ASK, mayLabel } from "../shared/pr-workflow";
+import { blockedByDesign } from "../shared/merge-queue";
 import { sendWords } from "../shared/pr-menu";
 
 type DispatchToolInput = Partial<Omit<DispatchInput, "images">> & { images?: string[]; dry_run?: boolean; planId?: string; confirm?: boolean; host?: string };
@@ -227,7 +229,7 @@ export type AgentActionDeps = {
   store: { snapshot(): Promise<State>; mutate<T>(fn: (state: State) => T): Promise<T> };
   prActions: {
     prepare(workspaceId: string, key: string, kind: "merge" | "enable_mwr" | "disable_mwr"): Promise<ActionPlan>;
-    confirm(planId: string, scope: "target" | "downstack"): Promise<Result>;
+    confirm(planId: string, scope: "target" | "downstack", by?: "agent"): Promise<Result>;
     requestReviewers(workspaceId: string, key: string, logins?: string[]): Promise<Result>;
     /** Rerun failed checks (invariant 476): the target from the stored snapshot, and the one run. */
     rerunTarget?(workspaceId: string, key: string): Promise<RerunTarget>;
@@ -738,9 +740,11 @@ export class AgentActions {
     const { w, p } = this.findPr(await this.d.store.snapshot(), args.pr);
     const plan = await this.d.prActions.prepare(w.id, p.key, kind);
     const scope = args.scope ?? (plan.prs.length > 1 ? "downstack" : "target");
+    // A label queue's label is the merge (invariant 1234.3): an agent adds it only in a No review repository.
+    if (kind !== "disable_mwr" && blockedByDesign(p.snapshot?.queue) && plan.prs.some(x => !mayLabel(w.prs.find(y => y.key === x.key) ?? { repo: x.repo }))) plan.blockers.push(`Can't: ${AGENTS_ASK}`);
     const blocked = plan.blockers.length > 0 || (kind === "merge" ? (scope === "target" ? plan.prs.slice(-1) : plan.prs) : plan.prs.slice(-1)).some(p => p.blockers.length > 0);
     const planId = blocked ? null : this.plan(caller, tool, async () => {
-      const result = await this.d.prActions.confirm(plan.id, scope);
+      const result = await this.d.prActions.confirm(plan.id, scope, "agent");
       await this.note(caller, w.mainAgentId, tool);
       return { pr: plan.target, scope, ...result };
     }, Math.max(1_000, Date.parse(plan.expiresAt) - this.now()));

@@ -270,6 +270,8 @@ export interface Directory {
   tail(id: string, limit: number): Promise<unknown[]>;
   /** A tail read off a turn: re-checks the agent is loaded with a fresh fetch first (never wakes one). */
   liveTail?(id: string, limit: number): Promise<unknown[]>;
+  /** The same with each entry's time, oldest first: the last page, or back to `since` (a few pages at most). Null when the agent isn't loaded. */
+  liveEntries?(id: string, since: string | null): Promise<{ item: unknown; timestamp?: string }[] | null>;
   /** The ended turn's items, oldest first, read once per turn end and shared with the engine (inbox-directory.ts). */
   turnItems?(id: string, turnId: string | null): Promise<unknown[]>;
   /** A turn start's read: what's new since the agent's last read, normally the prompt (a-turn-s-timeline-is-read-once). */
@@ -606,7 +608,7 @@ export class Inbox {
     const sender = prompt.from ?? await classify(prompt.message, agent.id, at, this.o.sources);
     // The messages of the turn before (a stopped one is read only now) come first: one may be that turn's own prompt.
     await this.countJoined(agent.id, at);
-    this.o.load?.record(agent.id, sender, at, true);
+    this.o.load?.record(agent.id, sender, at, true, prompt.by);
     // Only the developer's own message answers the open brief. Another agent's message, Follow-up's prompts, a
     // continuation after compaction or a schedule start a turn but leave the card open: its questions still are.
     // A developer's /compact asks for a compaction, not an answer: the ask stays open (a-compaction-is-not-a-finish).
@@ -640,12 +642,12 @@ export class Inbox {
   private async countJoined(agentId: string, now: number): Promise<void> {
     if (!this.o.load) return;
     for (const { item, at, started } of this.o.directory.joined?.(agentId) ?? []) {
-      const { message, from } = turnPrompt([item]);
-      if (started && this.o.load.startedBy(agentId, from ?? await classify(message, agentId, at ?? now, this.o.sources))) continue;
+      const { message, from, by } = turnPrompt([item]);
+      if (started && this.o.load.startedBy(agentId, from ?? await classify(message, agentId, at ?? now, this.o.sources), by)) continue;
       const text = message ? messageSender(message.text) : null;
       if (text?.kind === "system" && text.source === "harness" || text?.kind === "follow-up" && text.what === "hook") continue;
       const when = Math.min(at ?? now, now);
-      this.o.load.record(agentId, from ?? await classify(message, agentId, when, this.o.sources), when);
+      this.o.load.record(agentId, from ?? await classify(message, agentId, when, this.o.sources), when, false, by);
     }
   }
 

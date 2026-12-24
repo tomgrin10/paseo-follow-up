@@ -10,7 +10,7 @@ import { OBSERVATION_FRESH_MS } from "./poll";
 import { followUpObligations, deployState, recoveryBatch } from "./follow-up";
 import { communicationSchema, replyRecorded } from "./communication";
 import { taskTriggerSchema } from "./task-trigger";
-import { queueEntrySchema, queueEventSchema, repoQueueSchema } from "./merge-queue";
+import { queueCheckSchema, queueEntrySchema, queueEventSchema, repoQueueSchema } from "./merge-queue";
 import { blockedOnDeveloper, deferredNow, isOpen as questionOpen, questionLinkSchema, questionSchema, waitsOnDeveloper, type Question } from "./questions";
 /** The most conditions an Auto-send baseline keeps (invariant 203); past it, the rest count as new. */
 export const AUTO_BASELINE_MAX = 2000;
@@ -123,6 +123,14 @@ export const snapshotSchema = lazySchema(() => z.object({
   queueEntry: queueEntrySchema.nullable().optional(),
   labels: z.array(z.string().max(100)).max(100).optional(),
   queueEvents: z.array(queueEventSchema).max(10).optional(),
+  /** A label queue (invariant 1234): what its own check says on this PR (never one of the PR's checks). */
+  queueCheck: queueCheckSchema.optional(),
+  /** In a label queue through the label on a PR above it in the stack: that PR's number. */
+  queueAbove: z.number().int().positive().optional(),
+  /** What the queue says to do about this PR, read only while it has the queue's needs-a-person label (invariant 1235). */
+  queueNext: z.string().max(300).optional(),
+  /** When a read saw the head or base of a PR in a queue move: the queue is landing it, so nothing starts (`landing`). */
+  queueMovedAt: z.string().optional(),
   /**
    * An open PR's changed files (paths, the first 100), asked on GitHub's full read only when none are stored or a
    * probe saw the head move (server/github.ts needsFiles; a push is what changes them). Coordination's lanes and hot
@@ -228,6 +236,8 @@ export const obligationSchema = lazySchema(() => z.object({
    * earliest a PR-made due fact nudges it again. ISO time.
    */
   recheckAt: z.string().optional(),
+  /** The re-check date an agent chose itself, while it is still `recheckAt`: only that one holds a wake (waitsNow). */
+  recheckChosen: z.string().optional(),
   /**
    * While blocked on the developer: when it became blocked with its current ask (ISO). Its card takes this as its asked
    * time, so a card made later (a-task-ask-is-always-answerable: at load, for a resting workspace) keeps the ask's age.
@@ -281,6 +291,11 @@ export const obligationSchema = lazySchema(() => z.object({
    * (`actorBy` form). It counts as a change, so the task is quiet again only after another period.
    */
   kept: z.object({ at: z.string(), by: z.string().max(200) }).optional(),
+  /**
+   * the-task-is-the-report (shared/task-updates.ts): the last update by anyone but the main agent, until the main agent
+   * hears it: when, by whom (null: Follow-up closed it), and since when an unheard update leaves something to do.
+   */
+  unheard: z.object({ at: z.string(), by: idSchema.nullable(), wakeAt: z.string().optional() }).optional(),
   /** every-developer-turn-has-a-disposition: the developer turns (4 hex characters) this task records, oldest first, at most 10. */
   turns: z.array(z.string().max(8)).max(10).optional(),
 }));

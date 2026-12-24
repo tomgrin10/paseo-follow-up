@@ -225,3 +225,47 @@ test("backoff: doubles from the minimum to the cap", () => {
   assert.deepEqual([1, 2, 3, 4, 10].map(f => backoffMs(f, { min: 1000, max: 8000, random: () => 1 })), [1000, 2000, 4000, 8000, 8000]);
   assert.equal(backoffMs(3, { min: 1000, max: 8000, random: () => 0 }), 1000, "never under the minimum");
 });
+
+test("telegram api: the time limit covers the answer's body, a long poll keeps its longer one, and a caller's stop ends a stalled one", async t => {
+  const fake = await fakeTelegram(); t.after(() => fake.close());
+  const api = telegramApi({ token: fake.token, base: fake.base, timeoutMs: 200 });
+  const failed = (p: Promise<unknown>) => p.then(() => null, (e: unknown) => e as TelegramError);
+  fake.stall("sendMessage");
+  const error = await failed(api.sendMessage(7001, "the retry change is out"));
+  assert.ok(error instanceof TelegramError && error.status === 0, "a stalled answer is no answer, so it is worth another try");
+  assert.match(error.message, /No answer from Telegram/);
+  // Telegram holds an empty poll open for its whole wait: the limit for a call must not cut it, only a stall past both.
+  assert.deepEqual(await api.getUpdates({ timeout: 1 }), []);
+  fake.stall("getUpdates");
+  const began = Date.now();
+  const poll = await failed(api.getUpdates({ timeout: 1 }));
+  assert.match(String(poll?.message), /No answer from Telegram/);
+  assert.ok(Date.now() - began >= 1_100, "a stalled poll ends after its own wait plus the limit, not sooner");
+  fake.stall("sendMessage");
+  const stop = new AbortController();
+  const waiting = failed(telegramApi({ token: fake.token, base: fake.base, timeoutMs: 60_000 }).sendMessage(7001, "and the notes", {}, stop.signal));
+  await until(() => fake.calls.filter(c => c.method === "sendMessage").length === 2, "the second call at Telegram");
+  stop.abort();
+  assert.match(String((await waiting)?.message), /Stopped/);
+});
+
+test("telegram poller: a poll whose answer stalls is asked again, and stopping never waits for one", async t => {
+  const fake = await fakeTelegram(); t.after(() => fake.close());
+  const dir = await tempDir(t, "tg-stall-");
+  const { p, got, logs } = poller(fake, dir, { api: tk => telegramApi({ token: tk, base: fake.base, timeoutMs: 200 }) });
+  fake.stall("getUpdates");
+  p.start(); t.after(() => p.stop());
+  await until(() => fake.open() === 1, "the next poll, after the stalled one's limit");
+  assert.ok(logs.some(l => /No answer from Telegram/.test(l)));
+  fake.push(text("still here"));
+  await until(() => got.length === 1, "the message sent after the stall");
+  assert.equal(got[0].message?.text, "still here");
+  const other = poller(fake, await tempDir(t, "tg-stall-stop-"), { api: tk => telegramApi({ token: tk, base: fake.base, timeoutMs: 60_000 }) });
+  const before = fake.calls.length;
+  fake.stall("getUpdates");
+  await p.stop();
+  other.p.start();
+  await until(() => fake.calls.length > before, "the stalled poll at Telegram");
+  await other.p.stop();
+  assert.equal(other.p.status().state, "off");
+});

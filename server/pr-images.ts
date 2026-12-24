@@ -70,6 +70,9 @@ export function publicAddress(address: string): boolean {
   return !PRIVATE.check(address, family === 4 ? "ipv4" : "ipv6");
 }
 
+/** How long one image may take, its bytes included. */
+export const IMAGE_LIMIT_MS = 15_000;
+
 type Lookup = (host: string, cb: (err: NodeJS.ErrnoException | null, addresses: LookupAddress[]) => void) => void;
 const systemLookup: Lookup = (host, cb) => dnsLookup(host, { all: true }, cb);
 /**
@@ -79,7 +82,7 @@ const systemLookup: Lookup = (host, cb) => dnsLookup(host, { all: true }, cb);
  */
 export function fetchPublicImage(url: string, o: { lookup?: Lookup; timeoutMs?: number } = {}): Promise<Uint8Array> {
   const look = o.lookup ?? systemLookup;
-  const deadline = Date.now() + (o.timeoutMs ?? 15_000);
+  const deadline = Date.now() + (o.timeoutMs ?? IMAGE_LIMIT_MS);
   const once = (u: URL, hops: number): Promise<Uint8Array> => new Promise((resolve, reject) => {
     if (u.protocol !== "https:") { reject(new Error("Only https images load here.")); return; }
     const req = request(u, {

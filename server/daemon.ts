@@ -8,6 +8,7 @@ import { daemonAccess, daemonFailure, daemonPasswords, daemonUrl, socketBesideCl
 import { imageSupport, imagesLeftOff } from "./image-support";
 import { taskAgentStates, waitedAgent } from "../shared/task-status";
 import { moverAgentIds } from "../shared/task-movers";
+import type { AgentRow } from "../shared/quiet-agents";
 import { wakeLadderIds } from "../shared/task-wakes";
 import type { EndedJobs } from "./task-movers";
 import { settleWithin, type Deadline } from "./teardown";
@@ -649,6 +650,24 @@ export class PaseoGateway implements Gateway {
     const rows = await this.directory.read();
     const index = agentIndex(rows.agents);
     return ws.filter(w => paseoShowsLive(w.id, rows.workspaces.find(row => row.id === w.id), index.byId.get(w.mainAgentId))).map(w => w.id);
+  }
+  /**
+   * Every agent, for the ones that go quiet (shared/quiet-agents.ts): from the directory's rows only, no request. Null
+   * before their first read. `waiting` are the agents something else will bring back (a check watch, an open question).
+   */
+  async agentRows(waiting: ReadonlySet<string>): Promise<AgentRow[] | null> {
+    const rows = this.directory.snapshot();
+    if (!rows) return null;
+    const pauses = await this.guard.read();
+    return rows.agents.map(r => r.agent).filter(a => !isRecovery(a.labels)).map(a => {
+      const beats = Number((a.backgroundWork as { heartbeatCount?: unknown } | null | undefined)?.heartbeatCount ?? 0) || 0;
+      return {
+        id: a.id, title: a.title ?? null, parentAgentId: a.parentAgentId ?? a.labels?.["paseo.parent-agent-id"] ?? null, workspaceId: a.workspaceId ?? null, archived: !!a.archivedAt,
+        live: ["running", "initializing"].includes(a.status), waits: waitingCount(a) > 0 || beats > 0 || a.pendingPermissions.length > 0 || waiting.has(a.id),
+        // A heartbeat is counted with the jobs, and comes back after a restart.
+        jobs: Math.max(0, backgroundCount(a) - beats), held: !!this.guard.waiting(pauses, { agentIds: [a.id] }), failed: a.status === "error",
+      };
+    });
   }
   async observe(w: Workspace, fresh = false): Promise<Runtime> {
     const [rows, compacting, pauses] = await Promise.all([this.directory.read(fresh ? { fresh: "agents" } : {}), this.compacting(w.mainAgentId), this.guard.read()]);

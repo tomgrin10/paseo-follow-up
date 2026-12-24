@@ -143,6 +143,8 @@ export class SlackInbound {
   private failures = 0;
   private flushing: Promise<unknown> = Promise.resolve();
   private stopped = false;
+  /** Ends every clip in progress when the line stops; each stays saved as transcribing. */
+  private readonly stopping = new AbortController();
   private readonly notes: LineNotes<Note>;
   private readonly pictures: LineImages | null;
   private readonly fetches = new Set<string>();
@@ -188,6 +190,7 @@ export class SlackInbound {
 
   stop(): void {
     this.stopped = true;
+    this.stopping.abort();
     if (this.timer) clearTimeout(this.timer);
     if (this.retryTimer) clearTimeout(this.retryTimer);
     this.timer = this.retryTimer = null;
@@ -373,21 +376,23 @@ export class SlackInbound {
    */
   private async transcribeItem(key: string): Promise<void> {
     const item = (await this.read()).items.find(i => i.key === key);
-    if (!item?.transcribing || !this.o.transcribe) return;
+    if (!item?.transcribing || !this.o.transcribe || this.stopped) return;
     let result: VoiceResult | null = null, why: string | null = null;
     const abort = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let end!: (error: Error) => void;
+    const over = new Promise<never>((_, reject) => { end = error => { abort.abort(); reject(error); }; });
     const minutes = Math.max(1, Math.round(this.transcribeMs / 60_000));
-    const deadline = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => { abort.abort(); reject(new UnreadableVoice(`it took longer than ${minutes} min`)); }, this.transcribeMs);
-      (timer as { unref?: () => void }).unref?.();
-    });
-    try { result = await Promise.race([this.o.transcribe(item.transcribing, abort.signal), deadline]); } catch (error) {
+    const timer = setTimeout(() => end(new UnreadableVoice(`it took longer than ${minutes} min`)), this.transcribeMs);
+    (timer as { unref?: () => void }).unref?.();
+    const stop = () => end(new Error("The line stopped."));
+    this.stopping.signal.addEventListener("abort", stop, { once: true });
+    try { result = await Promise.race([this.o.transcribe(item.transcribing, abort.signal), over]); } catch (error) {
+      if (this.stopped) return; // saved as transcribing: the next start runs it again
       const message = String((error as Error)?.message ?? error);
       why = error instanceof NeedsFfmpeg ? slackText.clipNeedsFfmpeg : error instanceof MissingFilesScope ? slackText.clipNeedsScope
         : error instanceof UnreadableVoice ? slackText.clipUnreadable(/\((.*)\)\.$/.exec(message)?.[1] ?? message) : slackText.clipFailed(message);
       this.o.log?.(`slack: a clip couldn't be transcribed: ${message.slice(0, 200)}`);
-    } finally { clearTimeout(timer); } // the signal aborts only at the deadline: a finished clip's recording stays
+    } finally { clearTimeout(timer); this.stopping.signal.removeEventListener("abort", stop); } // the signal aborts only at the deadline or a stop: a finished clip's recording stays
     for (let attempt = 1; !this.stopped; attempt++) {
       try {
         await this.locked(async () => {

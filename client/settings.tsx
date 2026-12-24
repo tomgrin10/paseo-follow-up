@@ -100,6 +100,7 @@ export function QuestionSettings({ theme }: Pick<PluginSurfaceProps, "theme">) {
     <FeatureSwitch id="task-movers" />
     <FeatureSwitch id="task-wakes" />
     <FeatureSwitch id="task-nudges" />
+    <FeatureSwitch id="task-updates" />
     <FeatureSwitch id="landed-closes" />
     <FeatureSwitch id="turn-dispositions" />
     <FeatureSwitch id="parked-wakes" />
