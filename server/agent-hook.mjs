@@ -10,8 +10,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { ownWorkspaceNudge, mentionsNewWorkspace, makesWorkspace, assistantSubagentNudge, startsSubagent, featuresOff, named, detachedNotice, quietInstruction, stopReason, nudgeReasonFor, syncBookkeeping, syncCall, checksLineFor, pollNudge, pollNudgeGitlab, workspaceText, demotedNotice, needsYouInstruction, actionInstruction, overseerInstruction, waitInstruction, backgroundWorkInstruction, runLineChange, stillOpenLine, openAskLine, unlinkedBriefLine, dispositionLine, taskUpdatesText, onlyForwarded, ownWords } from "../shared/agent-text.mjs";
 import { namedUpdates, unlinkedHandoff, isAskInput, isAgentReport, ownerBlock, readOnlyCall, pickNudges, nothingMovingBlock, closedBlock, turnEndDecision, reportCall, answerPrompt, developerPrompt, hasPartTool, sessionToolsFor, restartNoticeFor, dueBlock, bookkeepingTurn, treeFingerprint, runStat, TREE_GIT_TIMEOUT_MS, developerText, developerAsk, turnId, disposingCall, clearedTurn, pickDisposition, openWork, promisesLater, promptDone, freshUpdates, updatesReceipt } from "../shared/turn-checks.mjs";
 import { ProgressLog, progressLines, reduceProgressRun } from "../shared/progress-run.mjs";
-import { TOOLS_MISSING_LINE } from "../shared/agent-text.mjs";
-import { toolsUnproven } from "../shared/turn-checks.mjs";
+import { toolsUnproven, unprovenLine } from "../shared/turn-checks.mjs";
 
 /** Set by the worker's prelude (shared/legacy.ts withRuntimePrelude); absent when a test imports this file. */
 const runtime = globalThis.followUpRuntime ?? {};
@@ -584,8 +583,8 @@ async function main() {
   if (typeof event.last_assistant_message === "string" && event.last_assistant_message.trim()) await save(join(directory, "hook-state", `bookkeeping-${agentId}.json`), { at: Date.now(), reply: event.last_assistant_message.slice(0, 4000) }).catch(() => undefined);
   const reasons = [detached ? detachedNotice : null, decision.due.length ? dueBlock(decision.due, native) : null, decision.sync ? `${stopReason} ${syncBookkeeping} ${say(syncCall)}` : null, decision.nudge ? say(nudgeReasonFor(decision.nudgeTasks !== false)) : null, decision.stillOpen.length ? say(stillOpenLine(decision.stillOpen)) : null, decision.owner && (decision.owner.lines.length || decision.owner.due.length) ? ownerBlock(decision.owner, native, scopes?.updates === true) : null, decision.rollup, await sayUpdates(decision.updates ?? [], "turn-end"), decision.moving?.lines.length ? nothingMovingBlock(decision.moving.lines, native) : null, decision.closed?.lines.length ? closedBlock(decision.closed.lines) : null, decision.disposition ? say(dispositionLine(new Date(decision.disposition.at).toISOString().slice(11, 16) + " UTC", decision.disposition.turn)) : null].filter(Boolean);
   // Invariant 1378: detached already names the bridge.
-  const asks = decision.sync || decision.nudge || decision.due.length || decision.stillOpen.length;
-  if (native && asks && /^[\w-]+$/.test(agentId) && toolsUnproven(await json(join(directory, "hook-state", `tools-${agentId}.json`)).catch(() => null))) reasons.push(TOOLS_MISSING_LINE);
+  const where = native ? unprovenLine(decision, env("PROVIDER")) : null;
+  if (where && /^[\w-]+$/.test(agentId) && toolsUnproven(await json(join(directory, "hook-state", `tools-${agentId}.json`)).catch(() => null))) reasons.push(where);
   // Invariant 203: this continuation is a model call Follow-up causes in the agent's turn (the developer's own turns too),
   // so it is one row of the usage record. Its tokens are inside the agent's turn; the row counts it and sizes the ask.
   const usageRow = { v: 1, at: new Date().toISOString(), kind: "agent-turn", name: "stop-hook", trigger: "background", provider: "claude", model: "", workspaceId: workspace?.id ?? null, ok: true, reason: null, inputTokens: null, cachedInputTokens: null, outputTokens: null, costUsd: null, durationMs: 0, promptChars: reasons.join("\n\n").length };

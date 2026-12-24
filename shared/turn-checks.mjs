@@ -9,7 +9,7 @@
  */
 import { UPDATES_SHOWN, closedHeader, doneRollupLine, dueHeader, named, nothingMovingAsk, nothingMovingHeader, restartToolsLine, ownerDueHeader, ownerDueUpdateHeader, nudgeReasonFor, stillOpenLine, stopReason, syncBookkeeping, syncCall, turnEndPrefix } from "./agent-text.mjs";
 
-import { TOOLS_MISSING_LINE } from "./agent-text.mjs";
+import { toolsMissingLine } from "./agent-text.mjs";
 const tcRecord = v => typeof v === "object" && v !== null && !Array.isArray(v);
 const tcAsks = v => tcRecord(v) && typeof v.question === "string" && v.question.trim().length > 0 && Array.isArray(v.options) && v.options.length > 0;
 /**
@@ -424,9 +424,14 @@ export function restartNoticeFor(record, role, { inbox = true, native = true } =
 }
 /**
  * Invariant 1378, a-check-works-without-the-tools: no Follow-up tool was called in this session yet, so it may not have
- * them, whatever its open attached; a check then names the bridge too (TOOLS_MISSING_LINE).
+ * them, or the agent hasn't found them, whatever its open attached; a check then adds unprovenLine.
  */
 export const toolsUnproven = record => !!record && typeof record === "object" && record.proven === false;
+/** Where the tools this decision asks for are, and the bridge (toolsMissingLine); null when it asks for none. */
+export function unprovenLine(d, provider) {
+  const asked = Object.keys(PART_TOOLS).filter(part => Array.isArray(d[part]) ? d[part].length : d[part]);
+  return asked.length ? toolsMissingLine(asked.map(part => PART_TOOLS[part]), provider) : null;
+}
 export function sessionToolsFor(record, role) {
   const byRole = record && typeof record === "object" ? record.byRole : null;
   const list = byRole && typeof byRole === "object" ? byRole[role ?? "untracked"] : null;
@@ -440,14 +445,15 @@ export const ownerBlock = (owner, native, updatesHeard = false) => [owner.lines.
 export const dueBlock = (lines, native) => named(dueHeader, native) + "\n" + lines.map(l => `- ${l}`).join("\n");
 
 /** The turn-end message a provider without the hook gets (server/turn-end.ts): one message, its first line the prefix. */
-export function turnEndMessage(d, native = true, unproven = false) {
+export function turnEndMessage(d, native = true, unproven = false, provider = null) {
   const parts = [
     d.due.length ? dueBlock(d.due, native) : null,
     d.sync ? `${stopReason} ${syncBookkeeping} ${named(syncCall, native)}` : null,
     d.nudge ? named(nudgeReasonFor(d.nudgeTasks !== false), native) : null,
     d.stillOpen?.length ? named(stillOpenLine(d.stillOpen), native) : null,
   ].filter(Boolean);
-  if (parts.length && unproven) parts.push(TOOLS_MISSING_LINE);
+  const where = unproven ? unprovenLine(d, provider) : null;
+  if (where) parts.push(where);
   return `${turnEndPrefix} your turn ended with this still open. Handle it, then stop without repeating your reply.\n\n${parts.join("\n\n")}`;
 }
 

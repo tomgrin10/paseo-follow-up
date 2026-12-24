@@ -248,10 +248,13 @@ records what each role can call in that session, after Paseo's tool policy, in `
 reminder needs `sync_workspace`, the nudge `needs_you`, due tasks `update_obligation`, a still-open question
 `record_answer`). A session opened before the record existed has none, and its role decides as before.
 
-**A session may not have the tools it was given** (invariant 1378, `a-check-works-without-the-tools`). Codex waits 30 s
-for a session's tool server and then leaves it out for the whole session; Paseo only logs that ("Codex MCP server startup
-failed"), so no plugin hears it. The record says `proven: false` until a Follow-up tool is called in that session, and a
-turn-end check that asks for a tool before then adds the bridge's command (`TOOLS_MISSING_LINE`, `$FOLLOW_UP_CLI`).
+**An agent may not find the tools its session was given** (invariant 1378, `a-check-works-without-the-tools`). It looks in
+the wrong place (`mcp_search` lists MCP Proxy's catalog, never a session's own tools), or its tool server is still
+starting, or the provider left that server out (Codex, after 30 s, for the whole session; Paseo only logs "Codex MCP
+server startup failed", so no plugin hears it). The record says `proven: false` until a Follow-up tool is called in that
+session. A turn-end check that asks for a tool before then adds `toolsMissingLine`: the tool's full name among the
+session's own tools (`mcp__paseo__follow_...` on Claude Code and Codex, the plain name elsewhere), then the bridge's
+command (`$FOLLOW_UP_CLI`) for a session that really lacks it.
 
 A root agent that isn't main when its session opens (a contributor) gets `needs_you` attached while the inbox is on,
 so being made main mid-session needs no new session; until then its role refuses the call, and only the main agent's

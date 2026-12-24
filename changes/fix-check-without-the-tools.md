@@ -1,1 +1,1 @@
-- The turn-end check now also works for an agent that started without Follow-up's tools, which happens when Codex starts on a busy computer: it says how to do the same another way.
+- An agent asked at the end of its turn to update Follow-up no longer gives up when it can't find Follow-up's tools: the check says where they are, and another way when they really are missing.

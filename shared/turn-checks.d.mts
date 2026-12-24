@@ -105,10 +105,11 @@ export type SessionToolsRecord = { byRole: Partial<Record<RecordRole, string[]>>
   /** False from the open of a session with native tools and the bridge until one of the tools is called (invariant 1378). */
   proven?: false };
 export function toolsUnproven(record: unknown): boolean;
+export function unprovenLine(d: Pick<TurnEndDecision, TurnPart>, provider: string | null | undefined): string | null;
 export function restartNoticeFor(record: unknown, role: "main" | "contributor" | "recovery" | null, options?: { inbox?: boolean; native?: boolean }): { text: string; told: string[] } | null;
 export function sessionToolsFor(record: unknown, role: "main" | "contributor" | "recovery" | null): string[] | null;
 export function dueBlock(lines: readonly string[], native: boolean): string;
-export function turnEndMessage(d: TurnEndDecision, native?: boolean, unproven?: boolean): string;
+export function turnEndMessage(d: TurnEndDecision, native?: boolean, unproven?: boolean, provider?: string | null): string;
 export function statusPaths(text: string | null | undefined): string[];
 export type TurnPrint = { run: { size: number; mtimeMs: number } | null; tree: string | null };
 export type TreeIo = { exists(path: string): Promise<boolean>; git(top: string): Promise<string | null>; stat(path: string): Promise<{ size: number; mtimeMs: number } | null>; hash(text: string): string; dirname(path: string): string; join(...parts: string[]): string };
