@@ -1126,6 +1126,9 @@ export default function contribute(host: PluginServerContext) {
       queue.enqueue({ id: turnEndItemId(agentId, turnId, messageId), kind: "message", key: workspaceId, ref: { agentId, ...(turnId ? { turnId } : {}) }, messageId, text, priority: "now", state: "queued" });
     },
     print: async agentId => {
+      // The turn's start is recorded before anything is awaited, but the store is read only once this worker holds its lock.
+      await ready;
+      if (stopped || loadError) return null;
       const w = agentTrackedWorkspace(await store.snapshot(), agentId);
       // Also before a run starts (the file's would-be path), so the turn that starts it is told apart.
       const file = w ? outsideRuns.file(w.id) : null;

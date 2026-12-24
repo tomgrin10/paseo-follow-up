@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { chmod, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import type { HowTo as HowToType } from "../server/how-to";
 import type { StoppedPrompts as StoppedPromptsType } from "../server/stopped-prompts";
 import { fakeServer, hangingHost, HUNG_TOOLS, type Registered } from "./support/hanging-host";
@@ -35,11 +37,19 @@ async function worker(t: test.TestContext) {
     sendMessage: async (to: string, text: string) => { sent.push({ to, text }); },
   };
   class DaemonClient { constructor() { return new Proxy(paseo, { get: (of, key) => key === "then" || typeof key === "symbol" ? undefined : key in of ? of[key] : () => Promise.reject(new Error(`no ${key} here`)) }) as never; } }
-  const g = globalThis as { require?: NodeJS.Require }; const load = g.require!;
-  g.require = Object.assign((id: string) => id === "@getpaseo/client/internal/daemon-client" ? { DaemonClient } : load(id), load);
-  t.after(() => { g.require = load; });
+  const g = globalThis as { require?: NodeJS.Require }; const requires = g.require!;
+  g.require = Object.assign((id: string) => id === "@getpaseo/client/internal/daemon-client" ? { DaemonClient } : requires(id), requires);
+  t.after(() => { g.require = requires; });
   // Only now: the server reads its data folder's place at import.
-  const { default: contribute } = await import("../index.server");
+  const { default: contribute } = await import("../index.server"); const { Store } = await import("../server/store");
+  const store = Store.prototype as unknown as { load(): Promise<unknown>; lock(o?: object): Promise<unknown> };
+  // The previous worker still holds the lock (invariant 37), until `unlock`.
+  const holder = spawn(process.execPath, [join(import.meta.dirname, "fixtures/plugin-process.mjs"), join(host.directory, "worker.lock"), "120000"], { stdio: ["ignore", "pipe", "inherit"] });
+  t.after(() => { if (holder.exitCode === null) holder.kill("SIGKILL"); });
+  await once(holder.stdout!, "data");
+  let owned = false, readEarly = 0; const load = store.load, lock = store.lock;
+  t.mock.method(store, "load", function (this: unknown) { if (!owned) readEarly++; return load.call(this); });
+  t.mock.method(store, "lock", async function (this: unknown, o?: object) { const release = await lock.call(this, o); owned = true; return release; });
   const { HowTo } = await import("../server/how-to"); const { StoppedPrompts } = await import("../server/stopped-prompts");
   const { server, handlers } = fakeServer(); const on = new Map<string, Handler[]>();
   (server as { on: unknown }).on = (name: string, handler: Handler) => { on.set(name, [...on.get(name) ?? [], handler]); return () => undefined; };
@@ -57,6 +67,9 @@ async function worker(t: test.TestContext) {
   t.mock.method(StoppedPrompts.prototype, "turnEnded", function (this: StoppedPromptsType, ...args: Parameters<typeof settle>) { if (args[0] === held) noted(); return settle.apply(this, args); });
   const directory = host.directory; await mkdir(join(directory, "hook-state"), { recursive: true });
   return {
+    waiting: () => until(async () => /Waiting/.test((await Promise.race([call("follow.list", {}), new Promise<null>(r => setTimeout(() => r(null), 100))]) as { error?: string } | null)?.error ?? ""), "the worker waits for the lock", 60_000),
+    readEarly: () => readEarly,
+    unlock: async () => { const gone = once(holder, "exit"); holder.kill("SIGKILL"); await gone; await until(() => owned, "the worker has the lock", 20_000); },
     said: (id: string) => sent.filter(s => s.to === id).map(s => s.text),
     checks: (id: string) => sent.filter(s => s.to === id && s.text.startsWith("Follow-up turn-end check:")).length,
     async follow(id: string) { ids.push(id); await until(async () => { try { await call("follow.activate", { workspaceId: `ws-${id}` }); return true; } catch { return false; } }, `${id} is followed`, 20_000); },
@@ -78,6 +91,13 @@ async function worker(t: test.TestContext) {
 
 test("a turn whose end overtakes a slow start handler is checked like any other", { timeout: 120_000 }, async t => {
   const w = await worker(t);
+  await w.waiting();
+  await t.test("a turn that starts and ends while the previous worker holds the lock: the state isn't read yet", async () => {
+    const turn = await w.shortTurn("early"); void turn.start();
+    await Promise.race([turn.end, new Promise(r => setTimeout(r, 300))]);
+    assert.equal(w.readEarly(), 0);
+    await w.unlock(); await turn.end;
+  });
   for (const id of ["before", "after", "synced", "later"]) await w.follow(id);
 
   await t.test("its start handled just after its end: the check goes out", async () => {
