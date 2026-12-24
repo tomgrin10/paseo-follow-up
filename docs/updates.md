@@ -52,7 +52,7 @@ Updates part of Settings → General (`UpdatesSections` in `client/updates.tsx`)
   swap it in at any time, even mid-probation), it ends with `failed` ("… so the installer left it alone") and
   touches nothing. The 2.0 move does the same for the old id before disabling it and for the new id before its
   rollback removes it (`move-failed`), and never enables the old id next to the developer's install.
-- A reply the connection dropped is not an answer (invariant 1344, `a-dropped-reply-is-not-an-answer`): the installer
+- A reply the connection dropped is not an answer (invariant 1347, `a-dropped-reply-is-not-an-answer`): the installer
   reads Paseo's plugin list every 3 s for up to two minutes and goes by the version that runs. The new one is watched as
   usual; the old one still there means `failed` with the reason; no answer at all goes to the watch, which goes back.
 

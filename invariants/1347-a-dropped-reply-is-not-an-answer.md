@@ -1,4 +1,4 @@
-1344. **A dropped reply is not an answer.** (`a-dropped-reply-is-not-an-answer`) Applying an update reloads plugins, which can
+1347. **A dropped reply is not an answer.** (`a-dropped-reply-is-not-an-answer`) Applying an update reloads plugins, which can
    drop the installer's connection after Paseo did what it was asked. The installer (`server/update-watchdog.mjs`) then
    reads Paseo's plugin list and goes by the version that runs: the new one is watched for its full time and rolled back
    like any other, the old one still there after `LOAD_TIMEOUT_MS` is a failed update with the reason, and a Paseo that
