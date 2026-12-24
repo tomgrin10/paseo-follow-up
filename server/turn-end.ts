@@ -200,7 +200,7 @@ export function hookStandIn(provider: string, env: Record<string, string | undef
 /** The worker's side: when turns start, which turn a check's own message started, and the send. */
 export class TurnEnd {
   private started = new Map<string, number>();
-  /** Agents whose next turn was started by a turn-end message: that turn is never checked. */
+  /** Agents sent a turn-end message: their next turn is its reply and never checked, unless its prompt says otherwise. */
   private answering = new Set<string>();
   /** Instructions each session still has to get from a turn-end message (TurnEndInput.instructions), by agent. */
   private instructions = new Map<string, string>();
@@ -248,8 +248,11 @@ export class TurnEnd {
     const before = this.prints.get(agent.id); this.prints.delete(agent.id);
     const hooksRun = this.d.hooksRun?.(agent.provider) ?? null;
     if (!this.byEvent(agent.provider) || agent.parentAgentId) return null;
-    // The reply to our own message: never checked, so a check can't start a loop.
-    if (this.answering.delete(agent.id)) return null;
+    // The reply to our own message: never checked, so a check can't start a loop. The mark alone doesn't make it one: a
+    // message dropped because the agent started a newer turn leaves it set, and that turn's end is the one to check.
+    // Its prompt says which it is, whether the drop was seen yet or not; without one, the mark decides.
+    const prompt = turnPrompt(items);
+    if (this.answering.delete(agent.id) && (prompt === null || prompt === "turn-end")) return null;
     if (outcome.kind !== "completed") return null;
     // A turn that only compacted isn't the agent finishing: nothing to check (a-compaction-is-not-a-finish).
     // One that failed to is still full: a check would only be refused.
