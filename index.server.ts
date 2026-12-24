@@ -217,6 +217,7 @@ import { RpcTiming } from "./server/rpc-timing";
 import { hostAtLeast, hostFeature, ROW_BADGES_SINCE, type ServerInfo } from "./server/host-features";
 import { WorkspaceStatePublisher } from "./server/workspace-state";
 import { workspaceStates as statesOf, WORKSPACE_STATE_KEY } from "./shared/workspace-state";
+import { PromptOffers, watchLaunches } from "./server/prompt-offers";
 import { CHANGED_INSTRUCTIONS_HEADER, CODEX_PROMPT_MIN, atLeast, changedInstructions, codexVersion, promptRecordPath, withSystemPrompt, type BridgeTexts, type PromptDeps, type PromptRecord } from "./server/session-prompt";
 import { configuredAutoAccept, launchConfig, picksOwnMode, type HelperLaunch } from "./shared/launch-mode";
 import { baseProvider, blockedTools, isAcp, openCapabilities, providerKinds, providerNotes, setProviderKinds } from "./shared/provider-support";
@@ -4786,6 +4787,11 @@ export default function contribute(host: PluginServerContext) {
   // and the hook leaves it out (server/session-prompt.ts). Codex takes it from 0.121.
   const hostPrompt = hostFeature("checkoutWorktreeList", () => withDaemon(async client => (client as ServerInfoClient).getLastServerInfoMessage?.()));
   let codexPrompt: Promise<boolean> | null = null;
+  const promptOffers = new PromptOffers({
+    read: async id => /^[\w-]+$/.test(id) ? JSON.parse(await readFile(join(directory, promptRecordPath(id)), "utf8")) as PromptRecord : null,
+    write: async (id, record) => { if (/^[\w-]+$/.test(id)) await writeFileAtomic(join(directory, promptRecordPath(id)), JSON.stringify(record), { mode: 0o600 }); },
+    watch: launched => watchLaunches(launched),
+  });
   const promptDeps: PromptDeps = {
     // A Codex session: Follow-up's hooks in the home it uses, and whether Codex runs them, asked before the session
     // opens (at most CODEX_OPEN_WAIT_MS; unknown keeps the hook, as before).
@@ -4804,9 +4810,7 @@ export default function contribute(host: PluginServerContext) {
       if (!entry || entry.role === "recovery") return null;
       return agentText.workspaceText({ contributor: entry.role === "contributor", workflow: entry.workflow, native, clientEntry: clientEntry(), bridge, off: agentText.featuresOff(await inboxSettings()) });
     },
-    record: async (agentId, hash) => {
-      if (/^[\w-]+$/.test(agentId)) await writeFile(join(directory, promptRecordPath(agentId)), JSON.stringify({ hash, at: Date.now() } satisfies PromptRecord), { mode: 0o600 });
-    },
+    record: (agentId, hash, reason) => promptOffers.opened(agentId, hash, reason),
   };
   // A workspace text that changed since the session's system prompt leads the agent's next Follow-up tool result, once.
   const restartNotice = async (agentId: string, native: boolean): Promise<string | null> => {
@@ -4820,8 +4824,7 @@ export default function contribute(host: PluginServerContext) {
   };
   changedLead = async agentId => {
     const text = await changedInstructions(agentId, {
-      recorded: async id => /^[\w-]+$/.test(id) ? JSON.parse(await readFile(join(directory, promptRecordPath(id)), "utf8")) as PromptRecord : null,
-      workspace: promptDeps.workspace!, record: promptDeps.record!,
+      workspace: promptDeps.workspace!, tell: (id, hash) => promptOffers.tell(id, hash),
     });
     const run = await runLineFor(agentId, true).catch(() => null);
     // Invariant 921: a role that lists tools this session wasn't opened with is said plainly, once per role, whichever
@@ -4907,6 +4910,9 @@ export default function contribute(host: PluginServerContext) {
     server.on("agent.permission_resolved", async event => gateway.directory.permissionResolved(event.agent.id, event.requestId)),
     server.on("agent.archived", async event => gateway.directory.agentArchived(event.agent.id, event.archivedAt)),
     server.on("agent.closed", async event => gateway.directory.agentClosed(event.agent.id)),
+    () => promptOffers.stop(),
+    server.on("agent.closed", async event => promptOffers.forget(event.agent.id)),
+    server.on("agent.archived", async event => promptOffers.forget(event.agent.id)),
     // 0.16: the background flag first shows up here (it isn't in session_open yet), so the hook learns it now.
     server.on("agent.created", async (event, { paseo }) => { await ready; const background = await isBackground(event.agent.id, paseo); await gateway.directory.agentCreated(event.agent); if (!background) taskLinks.created({ id: event.agent.id, parentAgentId: event.agent.parentAgentId, workspaceId: event.agent.workspaceId, title: event.agent.title }); }),
     // a-hand-off-carries-its-task: a new agent's first turn reads its first prompt once and links the task it names.
