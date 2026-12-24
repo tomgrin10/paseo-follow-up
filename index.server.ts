@@ -9,7 +9,7 @@ import { readSharedJson } from "./server/shared-file";
 import { machineCostOf, ownWindow, usageStats, type MeterWindow, type UsagePeriod, type UsageStats } from "./shared/usage-stats";
 import { FOLDED_CONTEXT_NOTE, foldedLinksNote } from "./shared/one-ask";
 import { picturesAsCards, type AskLink } from "./server/ask-pictures";
-import { needsCheck, NO_QUEUE, requeue, resolveQueue, type RepoQueue } from "./shared/merge-queue";
+import { labelQueue, needsCheck, NO_QUEUE, prQueueState, requeue, resolveQueue, statusOnly, type RepoQueue } from "./shared/merge-queue";
 import { mergeUsageStats, seenParts, type UsageHostInput, type UsageSeen } from "./shared/usage-fleet";
 import { githubUsage, ingestCommands, withGithub } from "./server/github-usage";
 import { jobRuns } from "./server/job-runs";
@@ -190,6 +190,7 @@ import { maintainTasks, type NudgeReceipt } from "./shared/task-due";
 import { PrWorkflowStore } from "./server/pr-workflow";
 import { LabelQueues } from "./server/label-queues";
 import { QueueNext } from "./server/queue-next";
+import { QueueReads } from "./server/queue-reads";
 import { anyNoReview, commandName, handsMergeBack, mayLabel, reviewRules } from "./shared/pr-workflow";
 import { applyChange, configReviewRules, emptyPrWorkflowConfig, mergeMethodFor, noReviewRepos } from "./shared/workflows";
 import { gitProjectRepo } from "./server/daemon";
@@ -509,6 +510,18 @@ export default function contribute(host: PluginServerContext) {
   const queueNext = new QueueNext(githubApi());
   queueNext.onChanged = () => prInboxKept?.queueChanged();
   github.queueNext = queueNext;
+  // What moves while a PR waits in a label queue (invariant 1239): one read for the engine and the page.
+  const queueReads = new QueueReads(githubApi(), {
+    tracked: async () => (await store.snapshot()).workspaces.filter(w => w.enable_tracking && !w.archived).flatMap(w => w.prs).flatMap(p => p.snapshot && (labelQueue(p.snapshot.queue) || statusOnly(p.snapshot.queue)) ? [{ repo: p.repo, number: p.number, head: p.snapshot.head, base: p.snapshot.base, labels: p.snapshot.labels ?? null, queue: p.snapshot.queue, state: prQueueState(p), check: p.snapshot.state === "OPEN" ? p.snapshot.queueCheck ?? null : null }] : []),
+    waited: () => checkWatches.watched(), resting: owner => github.resting(owner), spent: (owner, rate) => github.noteBudget(owner, rate),
+  });
+  queueReads.onMoved = (keys, search) => {
+    github.readNext(keys);
+    if (search) prInboxKept?.queueChanged();
+    // The engine's own read runs right before its pass; the page's asks for one.
+    if (queueReads.looking()) void engine.nudge().catch(() => undefined);
+  };
+  github.queueReads = queueReads;
   workspaceRepos = gateway.workspaceRepos;
   prWorkflow.paths = async () => {
     const paths = new Map<string, string[]>();
@@ -1400,6 +1413,7 @@ export default function contribute(host: PluginServerContext) {
     await ready;
     if (stopped || loadError) return;
     if (engine.paused()) jobRuns().hold("pr-check", "memory", Date.now() + TICK_MS);
+    if (!engine.paused()) await queueReads.tick().catch(() => undefined);
     await jobRuns().track("pr-check", () => engine.tick({ background: true }), () => Date.now() + TICK_MS).catch(() => undefined);
     feeds.workspaces();
     // Due PR-stats syncs ride this loop (no timer of their own) and are never awaited here.
@@ -2730,7 +2744,7 @@ export default function contribute(host: PluginServerContext) {
       known: repo => { const setting = prWorkflow.queueSetting(repo); return setting ? resolveQueue({ setting, graphite: false, found: labelQueues.known(repo) }) : labelQueues.known(repo); },
       want: repo => { const setting = prWorkflow.queueSetting(repo); if (!setting || needsCheck(setting)) labelQueues.want(repo); },
     },
-    queueNext, queueFixingOf: async (workspaceId, key) => { const w = (await store.snapshot()).workspaces.find(x => x.id === workspaceId); return !!w && queueFixing(w, key); },
+    queueNext, queueReads, queueFixingOf: async (workspaceId, key) => { const w = (await store.snapshot()).workspaces.find(x => x.id === workspaceId); return !!w && queueFixing(w, key); },
     // Invariant 1234.3: only in a No review repository, and never a PR handed back.
     agentMayMerge: async key => { const p = (await store.snapshot()).workspaces.filter(w => !w.archived).flatMap(w => w.prs).find(x => samePrKey(x.key, key)); return mayLabel(p ?? { repo: repoOfKey(key) }); },
     queueFor: async (repo, found) => {

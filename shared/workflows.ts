@@ -344,7 +344,7 @@ export const setPrWorkflowInputSchema = lazySchema(() => z.strictObject({
   default: prWorkflowSettingSchema.optional(),
   /** The repository's deploy check; null removes it. */
   deploy: deployConfigSchema.nullable().optional(),
-  /** The repository's merge queue (invariant 829): none, github, graphite with its label, or a label (with the queue's own check); null: detect again. */
+  /** The repository's merge queue (invariant 829): none, github, graphite with its label, a label (with the queue's own check), or other (its check alone); null: detect again. */
   mergeQueue: mergeQueueSettingSchema.nullable().optional(),
 }));
 export type SetPrWorkflowInput = z.infer<typeof setPrWorkflowInputSchema>;

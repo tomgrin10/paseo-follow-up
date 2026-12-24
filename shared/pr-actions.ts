@@ -3,7 +3,7 @@ import { z } from "zod";
 import { idSchema, textSchema } from "./model";
 import type { ListPr as Pr, ListSnapshot as Snapshot, ListWorkspace as Workspace } from "./list";
 import { findPr, forgeOf, githubRepoSchema, prRef, refOf, sameRepo } from "./forge";
-import { blockedByDesign, inQueue, labelQueue, prQueue, prQueueState, repoQueueSchema } from "./merge-queue";
+import { blockedByDesign, inQueue, labelQueue, prQueue, prQueueState, statusOnly, repoQueueSchema } from "./merge-queue";
 export { prQueue, prQueueState } from "./merge-queue";
 import { lazySchema } from "./lazy-schema";
 import { english } from "./i18n";
@@ -229,7 +229,7 @@ export const stackLanding = (prs: readonly { key: string; parent: string | null;
  * developer's choice, 2026-12-22: a PR may be queued before it is approved). Main an unknown app merges takes no merge.
  */
 function joinBlockers(pr: Pr, s: Snapshot): string[] {
-  if (!labelQueue(prQueue(s))) return [english("prs.queue.otherBlocker")];
+  if (!labelQueue(prQueue(s))) return [english(statusOnly(prQueue(s)) ? "prs.queue.statusOnlyBlocker" : "prs.queue.otherBlocker")];
   const blockers: string[] = [];
   if (s.baseMerged) blockers.push(baseMergedLine(s.baseMerged, pr.repo));
   if (s.draft) blockers.push("Draft status");
