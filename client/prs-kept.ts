@@ -53,6 +53,8 @@ export function keptPrs(hosts: string | null): PrInboxView | null {
   // This session's own last read first (the page's cache dropped it), else the one kept from the last session.
   const k = latest ?? recall();
   if (!k || k.hosts !== hosts) return null;
+  // Several hosts, kept before each row named its own (invariant 938): its workspaces would open on the wrong one.
+  if (hosts !== null && k.view.prs.some(p => !p.host)) return null;
   shown.add(k.view);
   return k.view;
 }
