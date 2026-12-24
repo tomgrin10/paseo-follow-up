@@ -284,7 +284,8 @@ Your-questions request (`via: "assistant"`), and its message follows one contrac
   never sent in one envelope with the developer's own message.
 - **Once, across restarts.** `answers.json` keeps the ids of the requests seen while they were asking. One first seen
   settled is old and isn't told. The first run after an update takes over what a line still owed (`relays.json`).
-- **No Assistant to tell:** the answer waits and is tried again, a minute later, then less often.
+- **No Assistant to tell:** the answer waits and is tried again, a minute later, then less often. Asked on a line, it goes
+  there itself after ten minutes ([below](#straight)).
 - **Off is zero work.** Without a request through the Assistant nothing loads: no module, no read, no file, no timer.
   Each answer costs one Assistant turn and no other model run.
 
@@ -311,9 +312,9 @@ itself, without AI (`a-line-message-is-kept-until-answered`, `server/line-owed.t
   (`<key>:again:<n>`), which the message queue takes once, so a restart in between never sends it twice.
 - **Stopped twice.** After a second stop of the same message someone stops it on purpose: it isn't sent again, and one
   plain line says so and to write again. A stop by Session Guard, or by Follow-up's own next message, doesn't count.
-- **First after a start.** Nothing else has to happen in Paseo first: the hand-over uses the worker's own connection until
 - **Is it in a turn?** Only its turn events say so (`server/turns-seen.ts`), in any order: turns that fail at once can have
   their ends told before their starts, and an Assistant that looked busy for good would leave every message waiting.
+- **First after a start.** Nothing else has to happen in Paseo first: the hand-over uses the worker's own connection until
   an event brings Paseo's API.
 - **Said once.** One plain line per outage on each line, in the message's thread: why (out of usage, stopped, an error,
   off, on another host, a permission in Paseo, Paseo not reachable), until when if that is known (in the developer's time
@@ -326,14 +327,75 @@ itself, without AI (`a-line-message-is-kept-until-answered`, `server/line-owed.t
   or sent. While the line isn't connected everything waits.
 - With nothing owed there is no timer, and with no line `server/line-owed.ts` is never loaded.
 
+### Straight
+
+Ten minutes into an outage, an agent's answer or an open decision that waits goes to the line itself
+(`still-out-after-ten-minutes-it-goes-straight`, `server/line-owed.ts`, `shared/straight.ts`), the same on Slack and
+Telegram:
+
+- **What.** An answer to something they asked on the line, with their question, and each decision still open, with its
+  buttons, in the thread it belongs to. The first line says "Straight from Acme export, because the Assistant can't
+  answer now." An answer past 3,000 characters is cut and says the rest is in Paseo. It passes the line's filter.
+  The developer's own messages and news of handed-over work keep waiting for the Assistant.
+- **When.** Ten minutes after Follow-up saw that the Assistant is out. One that comes later in the same outage goes as
+  soon as the Assistant hasn't started on it for two minutes. Busy with another turn isn't out. The plain line above
+  says "you get it in about ten minutes at the latest".
+- **Never twice.** What still waits in the queue is taken out first; one leaving at that moment stays the Assistant's.
+  An answer the Assistant already wrote about, and a decision it already put, don't go. Settled meanwhile: nothing goes.
+- **The Assistant is told.** Its notice stays, but instead of asking it to tell the developer it says what already went
+  out and not to send it again. That is the one turn it costs. `slack_send` and `telegram_send` turn down a decision that
+  is on the line already. A notice never starts an Assistant that isn't there.
+- **Across a restart.** `owed.json` says that it goes before anything is taken out or sent, and the line's keys send it
+  once. The content is read from the notice, so what an earlier version saved goes the same way.
+- **The filter dropped it:** the Assistant gets it as before, to say in other words.
+
 ### Decisions
 
-A decision asked while the developer is on Telegram is answered there (`a-decision-asked-on-telegram-is-answered-there`,
-`server/telegram-decisions.ts`):
+Agents don't post their decisions on a line. The Assistant gets them and puts them to the developer in its own words
+(`decisions-go-through-the-assistant`, `server/decision-bundle.ts`), on Slack and Telegram alike:
 
-- **Which go.** A question an agent opens (`ask_question`, a `needs_you` decision) while it handles a request asked on
-  Telegram goes to that request's chat. With the `questions` setting on (off by default), any open question goes to
-  the chat that wrote last, while the developer wrote there in the last 30 minutes.
+- **Which.** A question an agent opens (`ask_question`, a `needs_you` decision) while it handles a request asked on a
+  line, or in work the Assistant handed over from there. With Telegram's `questions` setting on (off by default), also
+  any other open one while the developer wrote there in the last 30 minutes. Every other question stays in Paseo.
+- **Together.** A line's decisions are collected for two minutes from the first. What was answered, withdrawn or put
+  off meanwhile drops out; the rest is one notice, so one Assistant turn and no other model run.
+- **What it gets.** Per question: its id, workspace and agent, Slack's thread, the whole question with its options and
+  the agent's pick, the PRs and pages it names, its cards, whether it has a text to send, and its link in Paseo
+  (`server/decision-links.ts`, `shared/decision-report.ts`). All of the agent's words are on `[thread] ` lines (invariant 1282). `send_to_agent`
+  takes a thread the notice names, so a question back to an agent keeps its place.
+- **Kept.** `decision-bundle.json` holds what waits, and is gone when nothing does. The notice's key is on disk before
+  it is handed over, so a restart never tells it twice. From there it is kept like an answer ([above](#assistant-out)).
+- **Told once.** A decision in handed-over work that goes this way gets no second word that points at its card.
+- **Still out after ten minutes:** the open ones go to the line themselves ([above](#straight)).
+- **No Assistant here** (off, on another host, never started), or the Assistant's own question: it goes to the line
+  itself, as below.
+- **Off is zero work.** Without a decision for a line the module is never loaded.
+
+The Assistant's message with its buttons (`buttons-under-the-assistants-message`, `ChannelDecisions.put` in
+`server/telegram-decisions.ts`), the same on Slack and Telegram:
+
+- **Sent.** `slack_send` and `telegram_send` take `decisions: [{ workspaceId, questionId }]` (up to 5, by workspace too,
+  as two workspaces can both have a Q1). The words are the Assistant's; a button per option goes under them. Only the
+  Assistant passes them: another agent is told to use `ask_question`. One that isn't open any more, or that went
+  [straight](#straight) and is still open there, sends nothing, and the error names it.
+- **Several in one message** are listed under the words by number and title, and their buttons carry the number
+  ("2B. Tonight"), each decision's in rows of their own.
+- **A press** records the developer's answer as the card does and starts no Assistant turn. The message then says "You
+  chose B. JSON." under the words; with several, on that decision's line, and the others keep their buttons. The same
+  decision put in two messages is settled in both.
+- **Answered or withdrawn first.** The message says so in one line and loses that decision's buttons; a press after it
+  isn't recorded. When the message couldn't be rewritten then, the press does it. An answer the Assistant recorded from
+  the developer's words reads "Answered: ...", one given in Paseo "Answered in Paseo: ...".
+- **A letter** counts only when it can mean one thing: a reply that is just an option's letter, to a message with one
+  decision. In a Slack thread, where a reply names no message, that message is also the last one sent there and its
+  decision the only one open there. Everything else, a bare letter in the chat included, goes to the Assistant.
+- **With it.** A question's text to copy goes just before as its own message, and its card's pictures too (Telegram);
+  what can't go is named under the words ("In Paseo: Two layouts"). So `images` and `decisions` don't go together.
+- **Once per key**, across a crash right after the send: the buttons' handles come from the key.
+- **Sent before this.** An entry of `decisions.json` without the message's key (`put`) works as below.
+
+One that goes to the line itself (`a-decision-asked-on-telegram-is-answered-there`, `server/telegram-decisions.ts`):
+
 - **One message, a button per option.** The title, the question and the lettered options, the agent's pick marked
   "(Recommended)" as on the card, through `TelegramInbound.reply` (the filter, once per key
   `decision:<workspace>:<question>`, quoting the developer's message when it answers a request); every button label
@@ -582,7 +644,8 @@ or at start when `slack/inbound.json` is there; with the switch off it never loa
   with the switch.
 - **Answers come back to the Assistant** ([above](#answers-come-back)), which answers in the thread the question was
   asked in. Where that is stays in `slack/relays.json` for the decisions.
-- **Decisions** asked while handling such a question go there as a message with one Block Kit button per option
+- **Decisions** asked while handling such a question reach the Assistant ([above](#decisions)). One that goes to the
+  line itself is a message in the request's thread with one Block Kit button per option
   (value `qa:<token>:<letter>`, the same `ChannelDecisions` as Telegram's, its state in `slack/decisions.json`), in
   rows of 25 so every option is pressable. A press or a typed letter in the request's thread answers it as the card
   does (a reply there carries the thread's root, `threadOf`); other words in that thread go to the agent as a message.
