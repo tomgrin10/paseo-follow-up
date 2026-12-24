@@ -1,0 +1,1 @@
+- An agent started by another agent is now linked to the task its brief names, and can register that task's PRs itself. The main agent no longer has to do it for them.

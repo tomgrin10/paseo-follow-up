@@ -389,7 +389,12 @@ export type SourceRead = { at: string; ok: boolean; error: string | null };
 export function upstreamHealth(u: Upstream | undefined): { health: SourceHealthState; detail: string | null; command?: string } {
   if (!u) return { health: "failed", detail: "Your MCP servers no longer list it." };
   if (u.host === "codex") return u.action === "login" ? { health: "sign-in", detail: "Needs a sign-in in Codex.", command: `codex mcp login ${u.name}` } : { health: "ok", detail: null };
-  if (u.host === "pi") return { health: "off", detail: u.summary ?? "Reads need Claude Code or mcpproxy." };
+  if (u.host === "pi") {
+    if (u.action === "login") return { health: "sign-in", detail: "Needs a sign-in in Pi.", command: `pi mcp login ${u.name}` };
+    // Only an older Pi's servers come unchecked: it can't read them, and its note says to update it.
+    if (u.action === "pending") return { health: "off", detail: u.summary };
+    return u.connected ? { health: "ok", detail: null } : { health: "failed", detail: "Pi couldn't connect to it." };
+  }
   // The MCP endpoint lists only what it can reach: a listed server is connected.
   if (u.host === "http") return { health: "ok", detail: null };
   if (u.host === "claude") {
@@ -464,7 +469,7 @@ export function briefSources(input: {
       // On the agent reader a server with no match may not be listed yet: its host's note says which. A found server
       // that isn't listed can be turned on (that lists it); its health is the CLI's own.
       const agent = u?.host === "claude" || u?.host === "codex" || u?.host === "pi";
-      const found = (u?.host === "claude" || u?.host === "codex") && u.listed === false;
+      const found = agent && u.listed === false;
       const on = found && (input.on[id] ?? false);
       rows.push({
         id, kind: "skipped", recipe: null, label: server, server, via, adds: agent && u?.summary ? u.summary : "Only has tools that change things, so the brief stays away.",
@@ -562,4 +567,4 @@ export function applySourcesChange(on: Readonly<Record<string, boolean>>, rows: 
 /** `host`: what served the last discovery: mcpproxy, the agent reader (`agent`), or nothing yet. */
 export type SourcesView = { sources: BriefSource[]; host?: "http" | "mcpproxy" | "agent" | null;
   /** Which host served, each host's read count (no data), and the MCP endpoint setting (a key file path, never the key) with its last error. */
-  hosts?: { served: "http" | "mcpproxy" | "agent" | null; reads: Record<"http" | "mcpproxy" | "agent", number>; endpoint: McpEndpoint | null; endpointError: string | null }; checkedAt: string | null; error: string | null; line: ReturnType<typeof sourcesLine>; checking: boolean; retrying: string[]; previewing: string[] };
+  hosts?: { served: "http" | "mcpproxy" | "agent" | null; reads: Record<"http" | "mcpproxy" | "agent", number>; endpoint: McpEndpoint | null; /** The key was pasted into Settings, so its file is Follow-up's own. */ ownKey?: boolean; endpointError: string | null }; checkedAt: string | null; error: string | null; line: ReturnType<typeof sourcesLine>; checking: boolean; retrying: string[]; previewing: string[] };

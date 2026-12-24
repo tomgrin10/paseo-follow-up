@@ -21,7 +21,7 @@ const pairs = (n: number, floor: number, peak: number) => Array.from({ length: n
 test("replay: neither probe of one worker's code confirms, alone or together; a real step still does", () => {
   const [first, second] = [b.probeVerdict(real("51199086927")), b.probeVerdict(real("51218052546"))];
   assert.equal(first.state, "lower", b.probeNumbers(first));
-  assert.equal(second.state, "cleared", b.probeNumbers(second));
+  assert.equal(second.state, "inconclusive", `four pairs can't rule +5 out here (floor up to ${second.floor!.highMb}): ${b.probeNumbers(second)}`);
   assert.ok(second.idleStepMb! > b.DRIFT_LIMIT_MB, "its idle median is the step that stopped v2.10.1");
   assert.deepEqual(second.idleLate, { base: 1, head: 3 }, "three pairs set a late head reading against an early base one");
   assert.equal(b.probeVerdict([...real("51199086927"), ...real("51218052546")]).state, "lower");
@@ -32,7 +32,11 @@ test("replay: neither probe of one worker's code confirms, alone or together; a 
 test("the known noise of a pair decides: +5 MB on either side of it, on either leg", () => {
   // The same +5 MB: over the noise with enough pairs, inside it with four.
   assert.equal(b.probeVerdict(pairs(4, 5, 0)).state, "inconclusive");
-  assert.equal(b.probeVerdict(pairs(8, 5, 0)).state, "confirmed");
+  assert.equal(b.probeVerdict(pairs(8, 5, 0)).state, "inconclusive");
+  assert.equal(b.probeVerdict(pairs(8, 6, 0)).state, "confirmed");
+  assert.equal(b.probeVerdict(pairs(12, 5, 0)).state, "confirmed");
+  assert.equal(b.probeVerdict(pairs(4, 0, 0)).state, "inconclusive", "no change over four pairs still allows +5");
+  assert.equal(b.probeVerdict(pairs(8, 0, 0)).state, "cleared");
   assert.equal(b.probeVerdict(pairs(4, 0, 5)).state, "confirmed", "the peak's noise is half the floor's");
   // Four pairs that agree exactly say nothing about their own noise: the verdict never reads their spread.
   assert.equal(b.probeVerdict(pairs(4, 3.7, 0)).state, "inconclusive");
@@ -45,9 +49,17 @@ test("the known noise of a pair decides: +5 MB on either side of it, on either l
 
 test("on one tree's real readings the rule blocks far less for nothing and catches +5 MB more often than the medians did", async () => {
   const tree = (await readFile("tests/fixtures/ci-one-tree-readings.txt", "utf8")).split("\n").filter(l => l && !l.startsWith("#")).map(l => { const [floor, peak, idle, waitS] = l.split(" ").map(Number); return { floor: floor!, peak: peak!, idle: idle!, waitS: waitS! }; });
-  const sd = (xs: number[]) => { const m = xs.reduce((a, x) => a + x, 0) / xs.length; return Math.sqrt(xs.reduce((a, x) => a + (x - m) ** 2, 0) / (xs.length - 1)); };
-  assert.ok(Math.abs(sd(tree.map(r => r.floor)) * Math.SQRT2 - b.PROBE_FLOOR_SD_MB) < 0.1);
-  assert.ok(Math.abs(sd(tree.map(r => r.peak)) * Math.SQRT2 - b.PROBE_PEAK_SD_MB) < 0.1);
+  // The noise constants are a pair's on ONE tree: the spread within each tree, pooled, times sqrt(2).
+  const pairSd = (groups: number[][]) => {
+    const off = groups.map(xs => { const m = xs.reduce((a, x) => a + x, 0) / xs.length; return xs.reduce((a, x) => a + (x - m) ** 2, 0); });
+    return Math.sqrt(2 * off.reduce((a, x) => a + x, 0) / groups.reduce((a, xs) => a + xs.length - 1, 0));
+  };
+  const after = new Map<string, { floor: number; peak: number }[]>();
+  for (const l of (await readFile("tests/fixtures/ci-floor-readings.txt", "utf8")).split("\n").filter(l => l && !l.startsWith("#"))) { const [, sha, floor, peak] = l.split(" "); after.set(sha!, [...(after.get(sha!) ?? []), { floor: Number(floor), peak: Number(peak) }]); }
+  const floorSd = pairSd([...after.values()].map(rs => rs.map(r => r.floor)));
+  assert.ok(floorSd <= b.PROBE_FLOOR_SD_MB && b.PROBE_FLOOR_SD_MB - floorSd < 0.25, `floor: ${floorSd}`);
+  assert.ok(Math.abs(pairSd([tree.map(r => r.peak)]) - b.PROBE_PEAK_SD_MB) < 0.1);
+  assert.ok(pairSd([...after.values()].map(rs => rs.map(r => r.peak))) < b.PROBE_PEAK_SD_MB, "the newer peaks are not noisier");
   let s = 7; const rnd = () => (s = (s * 48271) % 2147483647) / 2147483647;
   const pick = () => tree[Math.floor(rnd() * tree.length)]!;
   const medians = (ps: b.ProbePair[]) => b.median(ps.map(p => p.head.peakMb! - p.base.peakMb!)) > 4 || b.median(ps.map(p => p.head.idleMb - p.base.idleMb)) > 3.8;
@@ -135,7 +147,7 @@ async function fakeGh(runs: Run[], o: { dispatchFails?: boolean; jobsFail?: bool
   await writeFile(path, `#!/usr/bin/env node
 const fs = require("fs"); const a = process.argv.slice(2); const out = x => process.stdout.write(typeof x === "string" ? x : JSON.stringify(x));
 const S = JSON.parse(fs.readFileSync(${JSON.stringify(state)}, "utf8")); const log = l => fs.appendFileSync(${JSON.stringify(writes)}, l + "\\n");
-const view = r => ({ id: r.id, status: r.status ?? "completed", conclusion: r.conclusion === undefined ? "success" : r.conclusion, created_at: new Date(Date.UTC(2026, 0, 5) + r.id * 6e4).toISOString(), html_url: "https://github.com/acme/app/actions/runs/" + r.id, display_title: "scale probe " + (r.base ?? ${JSON.stringify(b.SCALE_PROBE_BASE)}) + " vs " + r.head + (r.by ? " [" + r.by + "]" : "") });
+const view = r => ({ id: r.id, path: ".github/workflows/scale-probe.yml", status: r.status ?? "completed", conclusion: r.conclusion === undefined ? "success" : r.conclusion, created_at: new Date(Date.UTC(2026, 0, 5) + r.id * 6e4).toISOString(), html_url: "https://github.com/acme/app/actions/runs/" + r.id, display_title: "scale probe " + (r.base ?? ${JSON.stringify(b.SCALE_PROBE_BASE)}) + " vs " + r.head + (r.by ? " [" + r.by + "]" : "") });
 if (a[0] === "workflow" && S.dispatchFails) { process.stderr.write("dispatch refused"); process.exit(1); }
 if (a[0] === "workflow") { const f = {}; a.forEach((x, i) => { if (x === "-f") { const [k, v] = a[i + 1].split("="); f[k] = v; } }); const id = Math.max(...S.runs.map(r => r.id)) + 1; S.runs.push({ id, ...f, status: "queued", conclusion: null, logs: [] }); fs.writeFileSync(${JSON.stringify(state)}, JSON.stringify(S)); log("dispatch " + f.head + " " + f.by); process.exit(0); }
 if (a.includes("-X")) { log(a.slice(1).join(" ")); out("{}"); process.exit(0); }

@@ -24,7 +24,7 @@ const DEPLOYMENT_DETAIL = { evidence: true, commits: true } as const;
 // files: only the panel (follow.get) and agent tools read them (coordination's hot files).
 const SNAPSHOT_DETAIL = { missingChecks: true, base: true, trunk: true, headBranch: true, baseIsPr: true, files: true } as const;
 const PR_DETAIL = { discoveredFromSubmission: true } as const;
-const OBLIGATION_DETAIL = { evidence: true, previousTitles: true, createdBy: true } as const;
+const OBLIGATION_DETAIL = { evidence: true, previousTitles: true, createdBy: true, unheard: true } as const;
 const BATCH_DETAIL = { contextPath: true, recoveryHandoffs: true, acknowledgmentError: true } as const;
 const QUESTION_DETAIL = { background: true, links: true, text: true } as const;
 const WORKSPACE_DETAIL = { inventory: true, excludedStacks: true, nextMessage: true } as const;
@@ -34,7 +34,7 @@ const WORKSPACE_DETAIL = { inventory: true, excludedStacks: true, nextMessage: t
  * and its deploy state (stack bars, "N more merged", deploy waits, search), never its checks, threads or reviewers.
  * Optional in the list type, so a list view that reads one must handle a merged PR without it.
  */
-const OPEN_ONLY = { head: true, draft: true, graphiteMergeStatus: true, conflict: true, reviewDecision: true, changesRequested: true, mine: true, reviewers: true, mergeWhenReady: true, threads: true, failedChecks: true, otherFailedChecks: true, checksPending: true, checksRunning: true, mergeStateStatus: true, inMergeQueue: true, queueEntry: true, labels: true, queueEvents: true, baseMerged: true } as const;
+const OPEN_ONLY = { head: true, draft: true, graphiteMergeStatus: true, conflict: true, reviewDecision: true, changesRequested: true, mine: true, reviewers: true, mergeWhenReady: true, threads: true, failedChecks: true, otherFailedChecks: true, checksPending: true, checksRunning: true, mergeStateStatus: true, inMergeQueue: true, queueEntry: true, labels: true, queueEvents: true, queueCheck: true, queueAbove: true, queueNext: true, queueMovedAt: true, baseMerged: true } as const;
 export const listSnapshotSchema = lazySchema(() => snapshotSchema.omit(SNAPSHOT_DETAIL).partial(OPEN_ONLY).extend({
   // Read stamps travel apart from the entry (splitReadStamps, read-stamps-never-count): optional on the wire, filled
   // back in by the client store before any reader sees the entry.

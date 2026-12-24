@@ -267,11 +267,13 @@ test("whoever reads the developer's words goes through one function", async () =
   // Files that ask whether a message is the developer's, and why each is safe with a forward in it.
   const READERS: Record<string, string> = {
     "shared/message-sender.ts": "the classifier: developerWords and wordsIn read ownWords",
+    "shared/full-conversation.ts": "sends a refused message again whole, marks included; nothing acts on what it says",
     "server/turn-events.ts": "userTexts reads wordsIn",
     "server/about.ts": "Summary's input for a model: the lines keep their marks",
     "server/archive-review-digest.ts": "the archive reviewer's digest, for a model: the lines keep their marks, and its guide says what they mean",
     "shared/linked-extract.ts": "vouches for the links in wordsIn only",
     "shared/home.ts": "draws the message, marks included",
+    "shared/turn-rows.ts": "a message that never ran goes out again whole, marks included; never read for what it says",
     "server/turn-end.ts": "who started the turn, never what it says",
     "server/start-workspace.ts": "developerTurns keeps ownWords only, and startAsk reads them again",
     "server/overseer.ts": "hands the text to startApproval, asksForWork and developerNote, which read ownWords",

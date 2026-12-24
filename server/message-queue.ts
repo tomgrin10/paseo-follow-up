@@ -8,6 +8,7 @@ import { WriteBehind, type WriteHealth } from "./write-behind";
 import type { Workspace } from "../shared/model";
 import type { ImageRef } from "../shared/images";
 import { forwardMarker } from "../shared/message-sender";
+import { STOPPED_REASON } from "../shared/stopped-prompt";
 
 /** The image files a queue item references (server/image-store.ts ImageStore). */
 export interface QueueImages {
@@ -147,7 +148,7 @@ export class MessageQueue {
     catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") console.warn(`[follow-up] queue.json unreadable, starting empty: ${error instanceof Error ? error.message : String(error)}`); }
     for (const item of file.items) {
       if (item.state === "sending") Object.assign(item, { state: "uncertain", reason: "Follow-up reloaded mid-send", nextAt: this.iso() });
-      else if (item.state === "failed" && !item.gone) Object.assign(item, item.envelope ? { state: "uncertain", reason: UNKNOWN_REASON, nextAt: this.iso() } : { state: "queued", reason: null, nextAt: this.iso() });
+      else if (item.state === "failed" && !item.gone && !item.stopped) Object.assign(item, item.envelope ? { state: "uncertain", reason: UNKNOWN_REASON, nextAt: this.iso() } : { state: "queued", reason: null, nextAt: this.iso() });
       this.items.set(item.id, item);
     }
     this.recent = file.recent; this.handed = file.handed; this.migrations = file.migrations; this.loaded = true;
@@ -192,6 +193,18 @@ export class MessageQueue {
     this.arm(item.key);
     return item;
   }
+  /**
+   * A message that got to its agent and was stopped before it ran (server/stopped-prompts.ts): kept as Failed, so its
+   * row offers Resend, and the x hides it. Nothing sends it by itself. The same one again changes nothing.
+   */
+  async park(input: NewQueueItem): Promise<QueueItem> {
+    const known = this.get(input.id);
+    if (known) return known;
+    const item = queueItemSchema.parse({ ...input, state: "failed", stopped: true, reason: STOPPED_REASON, nextAt: null, createdAt: input.createdAt ?? this.iso() });
+    this.items.set(item.id, item);
+    await this.project(item); this.save();
+    return item;
+  }
   /** Every image id a live item references: the worker's start sweeps the rest (ImageStore.sweep). */
   imageIds(): string[] { return [...this.items.values()].flatMap(i => i.images.map(r => r.id)); }
   /**
@@ -215,6 +228,8 @@ export class MessageQueue {
     if (item) await this.flush();
     return item ?? null;
   }
+  /** The hand-off keys that start with this, oldest first: they outlive their items. */
+  handedOff(prefix: string): string[] { return this.handed.filter(k => k.startsWith(prefix)); }
   get(id: string): QueueItem | null { return this.items.get(id) ?? this.recent.find(i => i.id === id) ?? null; }
   list(filter: { key?: string; agentId?: string } = {}): { items: QueueItem[]; recent: QueueItem[] } {
     const pick = (i: QueueItem) => (!filter.key || i.key === filter.key) && (!filter.agentId || i.to === filter.agentId || i.envelope?.to === filter.agentId || i.ref.agentId === filter.agentId);
@@ -229,11 +244,19 @@ export class MessageQueue {
     const item = this.items.get(id);
     if (!item) throw new Error("That message is no longer queued: it was sent or cancelled.");
     if (item.state === "sending") return item;
-    if (item.state === "failed") Object.assign(item, { state: "queued", envelope: null, unknowns: 0, attempts: 0, reason: null });
+    // A stopped message goes under an id of its own: the chat already has the one that never ran.
+    if (item.state === "failed") Object.assign(item, { state: "queued", envelope: null, unknowns: 0, attempts: 0, reason: null, stopped: undefined });
     item.nextAt = this.iso();
     await this.project(item); this.save();
     this.drainSoon(item.key);
     return item;
+  }
+  /** What a deferred message waited for is over: it is due now, and its waits don't count as tries. */
+  release(id: string): void {
+    const item = this.items.get(id);
+    if (item?.state !== "queued") return;
+    Object.assign(item, { attempts: 0, nextAt: this.iso() });
+    this.save(); this.drainSoon(item.key);
   }
   async cancel(id: string, reason: string): Promise<QueueItem> {
     const item = this.items.get(id);
@@ -305,13 +328,14 @@ export class MessageQueue {
       // A part sent as another agent (the Assistant's forward) is its own envelope: Paseo names one sender per message.
       // An answer another agent gave is too: one message has one ledger sender, and beside the developer's part it would
       // count as theirs (a-card-answer-is-the-developers).
-      const id = `${target.recipients.join(",")}|${item.from ?? ""}|${item.by?.startsWith("agent:") ? item.by : ""}`;
+      // A slash command and a message sent again go out by themselves: parts beside "/compact" would be read as its words.
+      const id = `${target.recipients.join(",")}|${item.from ?? ""}|${item.by?.startsWith("agent:") ? item.by : ""}${item.ref.alone ? `|${item.id}` : ""}`;
       const group = groups.get(id) ?? { items: [], target };
       group.items.push(item); groups.set(id, group);
     }
     for (const group of groups.values()) {
       if (this.stopped) return;
-      if (group.items.some(i => i.priority === "now") && !group.items.some(i => i.from)) for (const [kind, channel] of this.channels) {
+      if (group.items.some(i => i.priority === "now") && !group.items.some(i => i.from || i.ref.alone)) for (const [kind, channel] of this.channels) {
         if (!channel.companions) continue;
         for (const extra of await channel.companions(key, group.target).catch(() => [])) {
           if (group.items.some(i => i.id === extra.id)) continue;
@@ -488,5 +512,5 @@ export function undeliveredEntry(item: QueueItem, now: number, agentTitle: strin
   const waiting = item.state === "queued" || item.state === "uncertain" || item.state === "sending";
   const stuck = item.state === "failed" || waiting && Date.parse(item.createdAt) + MESSAGE_STUCK_MS * scale <= now;
   if (!stuck || !item.ref.agentId) return null;
-  return { id: item.id, agentId: item.ref.agentId, agentTitle, state: item.state === "failed" ? "failed" : "queued", reason: item.reason, since: since ?? new Date(now).toISOString() };
+  return { id: item.id, agentId: item.ref.agentId, agentTitle, state: item.state === "failed" ? "failed" : "queued", reason: item.reason, since: since ?? new Date(now).toISOString(), ...(item.stopped ? { text: item.text.slice(0, 1_000) } : {}) };
 }

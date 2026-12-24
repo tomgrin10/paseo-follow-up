@@ -28,8 +28,9 @@ started by hand (`--start`, no tag) is always a new run: it is never cancelled b
 run that can't be told apart is left, and two run. On a timeout the release exits 3 naming the probe and
 "Rerun the release when it's done" (a beta goes on instead, a-probe-says-when-it-cant-tell); a rerun reads its verdict without cancelling anything.
 
-Nothing else changes: the probe slots stay two (invariant 963, ten jobs at most), and neither probe workflow gets
-`actions: write`; the judge's `next-round` job has it, only to start a round.
+Nothing else changes: the probe slots stay two (invariant 963, ten jobs at most), and no job that runs a tree gets
+`actions: write`. Two others have it: the judge's `next-round`, only to start a round, and `scale-probe.yml`'s last job,
+only to start the judge (it checks out nothing).
 
 2026-12-21: a release's probe sat 40 min behind two others, never finished inside the release's 45-min wait, and the
 beta shipped on `SKIP_DRIFT_OK`. The orchestrator: "A release's probe goes first and gets both existing slots", stay at

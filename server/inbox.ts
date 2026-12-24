@@ -1,3 +1,4 @@
+import { endsOnStoppedPrompt } from "../shared/stopped-prompt";
 import type { TurnLoad } from "./turn-load";
 import { realPrError } from "../shared/pr-error";
 import { withLiveStatus } from "../shared/agent-load";
@@ -29,9 +30,11 @@ import { changingTurn } from "./turn-end";
 import { isCompactCommand } from "../shared/status";
 import { STALE_BRIEF } from "../shared/errors";
 import type { Question } from "../shared/questions";
-import { OFFLINE_FINISH, askExpired, cardHoldsRow, briefAnswer, briefReply, briefAsks, briefAnswers, briefOrigin, briefQuestionsEvent, briefStep, sealedStep, pickBrief, shouldReopen, validPick, wholeBrief, type Brief, type BriefEvent, type BriefKind, type BriefSources, type NeedsYouRecord, type PrState } from "../shared/brief";
+import { reportsStoppedPrompt, OFFLINE_FINISH, askExpired, cardHoldsRow, briefAnswer, briefReply, briefAsks, briefAnswers, briefOrigin, briefQuestionsEvent, briefStep, sealedStep, pickBrief, shouldReopen, validPick, wholeBrief, type Brief, type BriefEvent, type BriefKind, type BriefSources, type NeedsYouRecord, type PrState } from "../shared/brief";
 import { OTHER_LABEL, isOther } from "../shared/questions";
 import { foldPointerBrief } from "../shared/needs-block";
+import { compactionFailed, RETRY_TEXT } from "../shared/full-conversation";
+import { conversationFull, sameError } from "../shared/full-words";
 import { quotaResetsAt, quotaStop, type QuotaHint } from "../shared/quota-stop";
 import type { Family, Usage } from "../shared/usage";
 import { cacheAge } from "../shared/cache-age";
@@ -267,6 +270,8 @@ export interface Directory {
   tail(id: string, limit: number): Promise<unknown[]>;
   /** A tail read off a turn: re-checks the agent is loaded with a fresh fetch first (never wakes one). */
   liveTail?(id: string, limit: number): Promise<unknown[]>;
+  /** The same with each entry's time, oldest first: the last page, or back to `since` (a few pages at most). Null when the agent isn't loaded. */
+  liveEntries?(id: string, since: string | null): Promise<{ item: unknown; timestamp?: string }[] | null>;
   /** The ended turn's items, oldest first, read once per turn end and shared with the engine (inbox-directory.ts). */
   turnItems?(id: string, turnId: string | null): Promise<unknown[]>;
   /** A turn start's read: what's new since the agent's last read, normally the prompt (a-turn-s-timeline-is-read-once). */
@@ -347,6 +352,8 @@ export type InboxOptions = {
   usage?: () => Promise<Usage>;
   /** Whether Session Guard protects this agent (Smart Session's `smart-session.guard.agent`): the quota row's hint line. */
   quotaHint?: (agentId: string) => Promise<QuotaHint>;
+  /** A full conversation (server/full-conversations.ts): whether Smart Session compacts this agent by itself, whether its provider can compact at all, and a look at the ones under way. */
+  full?: { smart(provider: string): Promise<boolean>; canCompact(agentId: string, provider: string): Promise<boolean>; look(): Promise<void> };
 };
 /** Decides the brief step for one event from the entry before and after it. */
 export type BriefDecider = (prev: Entry, next: Entry, at: string) => BriefEvent | null;
@@ -601,7 +608,7 @@ export class Inbox {
     const sender = prompt.from ?? await classify(prompt.message, agent.id, at, this.o.sources);
     // The messages of the turn before (a stopped one is read only now) come first: one may be that turn's own prompt.
     await this.countJoined(agent.id, at);
-    this.o.load?.record(agent.id, sender, at, true);
+    this.o.load?.record(agent.id, sender, at, true, prompt.by);
     // Only the developer's own message answers the open brief. Another agent's message, Follow-up's prompts, a
     // continuation after compaction or a schedule start a turn but leave the card open: its questions still are.
     // A developer's /compact asks for a compaction, not an answer: the ask stays open (a-compaction-is-not-a-finish).
@@ -635,12 +642,12 @@ export class Inbox {
   private async countJoined(agentId: string, now: number): Promise<void> {
     if (!this.o.load) return;
     for (const { item, at, started } of this.o.directory.joined?.(agentId) ?? []) {
-      const { message, from } = turnPrompt([item]);
-      if (started && this.o.load.startedBy(agentId, from ?? await classify(message, agentId, at ?? now, this.o.sources))) continue;
+      const { message, from, by } = turnPrompt([item]);
+      if (started && this.o.load.startedBy(agentId, from ?? await classify(message, agentId, at ?? now, this.o.sources), by)) continue;
       const text = message ? messageSender(message.text) : null;
       if (text?.kind === "system" && text.source === "harness" || text?.kind === "follow-up" && text.what === "hook") continue;
       const when = Math.min(at ?? now, now);
-      this.o.load.record(agentId, from ?? await classify(message, agentId, when, this.o.sources), when);
+      this.o.load.record(agentId, from ?? await classify(message, agentId, when, this.o.sources), when, false, by);
     }
   }
 
@@ -655,6 +662,14 @@ export class Inbox {
     // A turn whose start this worker missed (a reload) still reopens the row, once Paseo shows the agent unarchived:
     // a turn the archive itself ended leaves it archived.
     if (!root.subagent) await this.apply(await this.reopening(root.rootId, false));
+    // a-stopped-prompt-is-not-a-failed-turn: the error is about an earlier message, and this agent's turn goes on. No
+    // flag, no card and no "Earlier ask" line; a message that never ran has its own row (server/stopped-prompts.ts).
+    if (endsOnStoppedPrompt(outcome)) {
+      if (root.subagent) return;
+      this.turns.delete(agent.id);
+      await this.apply([{ agentId: root.rootId, event: { type: "turn_end", outcome: "canceled", guard: null, detail: "" } }]);
+      return;
+    }
     if (root.subagent) {
       // Subagent finishes are covered by the parent's own turn end; failures surface on the parent's brief.
       if (outcome.kind === "failed") {
@@ -677,6 +692,8 @@ export class Inbox {
       // A turn that only compacted (/compact, Smart Session's request, a provider's auto-compaction) is not the agent
       // finishing: no flag, no brief, and the ask from before stays open and current (a-compaction-is-not-a-finish).
       if (compactionOnly(items)) return;
+      // One that failed to, while a full conversation is compacted: whoever runs it says what came of it, on the card.
+      if (compactionFailed(items) && (await this.store.snapshot()).entries[root.rootId]?.compacting) return;
       // Never Follow-up's own bookkeeping continuation's reply (finishedReply).
       const saved = /^[\w-]+$/.test(agent.id) ? await readFile(join(this.hookState, `bookkeeping-${agent.id}.json`), "utf8").then(t => JSON.parse(t), () => null) : null;
       const reply = { text: finishedReply(items, saved, turnAt) };
@@ -694,9 +711,14 @@ export class Inbox {
       const provider = quotaStop(outcome.error.message, (agent as { provider?: string }).provider)!;
       const resetsAt = await this.quotaReset(provider);
       await this.apply([{ agentId: root.rootId, event: { type: "turn_end", outcome: "canceled", guard: "waiting", detail: one(outcome.error.message), quota: { provider, resetsAt } } }]);
+    } else if (outcome.kind === "failed" && this.o.full && (conversationFull(outcome.error.message, (outcome.error as { code?: unknown }).code) || (await this.store.snapshot()).entries[root.rootId]?.compacting?.by === "follow-up")) {
+      await this.conversationFull(root.rootId, (agent as { provider?: string }).provider ?? "", outcome.error.message || "Turn failed", turnId, stated);
     } else if (outcome.kind === "failed") {
       const message = outcome.error.message || "Turn failed";
-      await this.apply([{ agentId: root.rootId, event: { type: "turn_end", outcome: "failed", detail: one(message) }, brief: await this.creator(root.rootId, turnId, "", "error", { ...stated, error: { message } }) }]);
+      // Any error that comes back the same right after the card's Retry: that Retry isn't the first button again.
+      const entry = (await this.store.snapshot()).entries[root.rootId], last = entry?.brief;
+      const again = last?.source === "error" && last.state === "answered" && !!last.outcomeAt && last.outcomeAt >= (entry!.lastEventAt ?? "") && sameError(last.mono, message);
+      await this.apply([{ agentId: root.rootId, event: { type: "turn_end", outcome: "failed", detail: one(message) }, brief: await this.creator(root.rootId, turnId, "", "error", { ...stated, error: { message, ...(again ? { again } : {}) } }) }]);
     } else {
       const pauses = await this.o.guard().catch(() => null);
       const pause = turnId ? pauses?.find(p => p.agentId === agent.id && p.turnId === turnId && !p.dismissed) : undefined;
@@ -896,7 +918,7 @@ export class Inbox {
     let text: string; let event: BriefEvent;
     if (input.move === "retry") {
       if (b.kind !== "error") throw new Error("Only a failed turn can be retried from its brief.");
-      text = "Retry the turn that failed. Pick up from the last step that finished."; event = { type: "retry" };
+      text = RETRY_TEXT; event = b.full ? { type: "retry", outcome: "Compacting, then continuing" } : { type: "retry" };
     } else if (input.reply !== undefined) {
       // Invariant 280: the card's Reply settles it as "You replied" and sends the words tied to it. A card that asks a
       // stored question takes its words as that question's answer (Something else), so the two never disagree.
@@ -936,15 +958,18 @@ export class Inbox {
     await this.noteDelivery(agentId, messageId, ledgerBy(actor));
     const appends: { agentId: string; brief: Brief }[] = [];
     const at = this.iso();
+    // Compact and continue: nothing is sent as the answer; server/full-conversations.ts sends /compact and what was refused.
+    const compacts = input.move === "retry" && b.full?.canCompact && this.o.full ? b.mono ?? "" : null;
     const result = await this.store.mutate(s => {
       const current = s.entries[agentId]?.brief;
       // Another answer won the race between the check above and this write: refuse rather than send both.
       if (current?.id !== b.id || current.state !== "open") throw new Error(STALE_BRIEF.answered);
       this.step(s, agentId, event, at, appends);
+      if (compacts !== null) { const e = s.entries[agentId]!; e.compacting = { card: b.id, by: "follow-up", turnId: b.turnId, at, message: compacts, held: null }; e.needs = withoutRunState(e.needs); if (!e.needs) e.snooze = null; e.seq++; }
       const brief = s.entries[agentId]?.brief;
       if (brief?.id === b.id) {
         brief.answerId = answerId;
-        brief.delivery = { state: "sending", error: null };
+        if (compacts === null) brief.delivery = { state: "sending", error: null };
         if (brief.state !== "open") {
           brief.answeredBy = ledgerBy(actor);
           if (actor.kind === "agent") brief.answeredByTitle = actor.title;
@@ -954,6 +979,7 @@ export class Inbox {
       }
       return s.entries[agentId]?.brief ?? b;
     });
+    if (compacts !== null) { this.after(() => this.flush(appends)); this.after(() => this.o.full!.look()); return result; }
     // Recorded: the message goes through the queue (server/message-queue.ts), saved before it is sent. The timeline row
     // runs after the reply.
     const by = ledgerBy(actor);
@@ -1228,6 +1254,12 @@ export class Inbox {
         state.revision = REVISION;
       } else {
         if (state.revision < REVISION) migrateFirstRun(state, new Map(agents.map(a => [a.id, a])), now);
+        // A failed-turn card an older version made of a stopped prompt never reported a failure: it and its flag go.
+        for (const [id, e] of Object.entries(state.entries)) {
+          if (!e.brief || !reportsStoppedPrompt(e.brief)) continue;
+          const needs = e.brief.state === "open" ? withoutRunState(e.needs) : e.needs;
+          state.entries[id] = { ...e, brief: null, needs, snooze: needs ? e.snooze : null, seq: e.seq + 1 };
+        }
         // A failure or pause from before a restart is history for an agent that is running now (RUN_STATE_REASONS);
         // a 0.16 host resumes the turns a restart cut off, 0.15 leaves them stopped, so those flags stay.
         for (const { agent } of roots) {
@@ -1422,6 +1454,48 @@ export class Inbox {
     return (await this.alerted()).has(agentId) ? besideAlert({ needs: null, brief }).brief : brief;
   }
 
+  /**
+   * a-full-conversation-is-compacted-never-retried: Smart Session compacts it by itself (a quiet wait, no card), or the
+   * card offers to. While the card's own compaction runs, no turn's failure makes another card.
+   */
+  private async conversationFull(agentId: string, provider: string, message: string, turnId: string | null, stated: TurnSources): Promise<void> {
+    const now = (await this.store.snapshot()).entries[agentId]?.compacting;
+    if (now?.by === "follow-up") {
+      // Its own /compact's failure, or a message's that came before it ran: server/full-conversations.ts tells which.
+      await this.apply([{ agentId, event: { type: "turn_end", outcome: "canceled", guard: "waiting", detail: one(message) } }]);
+      return;
+    }
+    if ((now || await this.o.full!.smart(provider).catch(() => false))) {
+      await this.apply([{ agentId, event: { type: "turn_end", outcome: "canceled", guard: "waiting", detail: one(message), compacting: { turnId, message } } }]);
+      this.after(() => this.o.full!.look());
+      return;
+    }
+    const canCompact = await this.o.full!.canCompact(agentId, provider).catch(() => true);
+    await this.apply([{ agentId, event: { type: "turn_end", outcome: "failed", detail: "The conversation is full" }, brief: await this.creator(agentId, turnId, "", "error", { ...stated, error: { message, full: { canCompact } } }) }]);
+  }
+  /** Whether a full conversation of this agent gets a card of its own: a subagent's shows on its parent's. */
+  async showsCard(agentId: string): Promise<boolean> {
+    if (!this.o.full || !await this.on()) return false;
+    const agent = await this.o.directory.agent(agentId);
+    if (!agent || agent.archivedAt || await this.backgroundAgents.check(agentId, id => this.o.directory.agent(id))) return false;
+    return !(await this.root(agent)).subagent;
+  }
+  /** The agents whose conversation is being compacted now, from the saved entries. */
+  async compactingAgents(): Promise<[string, NonNullable<Entry["compacting"]>][]> {
+    return Object.entries((await this.store.snapshot()).entries).flatMap(([id, e]) => e.compacting && !e.goneAt ? [[id, e.compacting] as [string, NonNullable<Entry["compacting"]>]] : []);
+  }
+  async compactionHeld(agentId: string, turnId: string | null, held: string[]): Promise<void> {
+    await this.store.mutate(s => { const c = s.entries[agentId]?.compacting; if (c && c.turnId === turnId) c.held = held; });
+  }
+  /** The compaction is over. `failed`: the card (back) with why; a null reason is Smart Session never starting one. */
+  async compactionOver(agentId: string, turnId: string | null, provider: string, failed?: { reason: string | null }): Promise<void> {
+    const c = (await this.store.snapshot()).entries[agentId]?.compacting;
+    if (!c || c.turnId !== turnId) return;
+    if (!failed) { await this.store.mutate(s => { const e = s.entries[agentId]; if (e?.compacting?.turnId === turnId) { e.compacting = null; e.seq++; } }); return; }
+    const canCompact = await this.o.full!.canCompact(agentId, provider).catch(() => true);
+    const full = { canCompact, ...(failed.reason === null ? {} : { tried: true }) };
+    await this.apply([{ agentId, event: { type: "turn_end", outcome: "failed", detail: "The conversation is full" }, brief: await this.creator(agentId, turnId, failed.reason === null ? "" : `:compact:${this.now()}`, "error", { error: { message: failed.reason ?? c.message, full } }) }]);
+  }
   /** A quota stop's reset (invariant 494): from Smart Session's usage read, null when it can't say. */
   private async quotaReset(provider: Family): Promise<string | null> {
     try { const u = await this.o.usage?.(); return u?.available ? quotaResetsAt(u.accounts, provider, this.now()) : null; } catch { return null; }
@@ -1514,6 +1588,7 @@ export class Inbox {
       turnStartedAt,
       ...(agent.backgroundWork ? { backgroundWork: agent.backgroundWork } : {}),
       ...(quotas.has(agent.id) ? { quota: quotas.get(agent.id)! } : {}),
+      ...(e?.compacting ? { compacting: true } : {}),
       // The developer's load phrase (coordination section 3): only at or above the threshold, counted on the client's clock.
       ...(loadAt !== null && this.o.load!.counts(agent.id, now).agents >= loadAt ? { load: { threshold: loadAt, ...this.o.load!.times(agent.id, now)! } } : {}),
       };
@@ -1527,7 +1602,7 @@ export class Inbox {
       if (e?.goneAt) continue;
       if (agent.status === "closed" && !e?.needs) continue; // §2.5
       const running = ["running", "initializing"].includes(agent.status) || this.waiting.has(agent.id);
-      if (e?.needs || quotas.has(agent.id) || e?.signedOffAt && now - Date.parse(e.signedOffAt) < DAY || running || e && !e.enable_finish_flags) rows.push(row(agent, delegatedFrom, e));
+      if (e?.needs || quotas.has(agent.id) || e?.compacting || e?.signedOffAt && now - Date.parse(e.signedOffAt) < DAY || running || e && !e.enable_finish_flags) rows.push(row(agent, delegatedFrom, e));
     }
     const unsorted = state.unsorted?.flatMap(id => { const r = roots.get(id); return r && id !== overseerId && r.agent.status !== "closed" && !state.entries[id]?.needs ? [row(r.agent, r.delegatedFrom, state.entries[id])] : []; }) ?? null;
     const batch = state.batchUndo && Date.parse(state.batchUndo.expires) > now ? { at: state.batchUndo.at, count: state.batchUndo.entries.length || (state.batchUndo.unsorted?.length ?? 0) } : null;

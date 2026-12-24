@@ -53,6 +53,8 @@ export type TurnEndFacts = {
   /** pr-events-go-to-the-pr-owner: the main agent's roll-up (scopes.json) and the key it last heard. */
   rollup?: { line: string; prs: Record<string, string>; done?: Record<string, string> } | null;
   /** Each PR's state the agent last heard, by the roll-up or by its own watch. */
+  /** the-task-is-the-report: the task updates the main agent hasn't heard (freshUpdates). */
+  updates?: readonly { key: string; line: string }[];
   rollupSaid?: Record<string, string> | null;
   /** 876.2: the finished-task keys the agent already heard counted (the receipt's `done`). */
   rollupDoneSaid?: Record<string, unknown> | null;
@@ -85,7 +87,7 @@ export type ClosedReceipt = { said?: Record<string, string> };
 export const CLOSED_KEEP_MS: number;
 export function pickClosed(entries: readonly ClosedEntry[] | null | undefined, receipt: ClosedReceipt | null | undefined, now: number): { lines: string[]; receipt: { said: Record<string, string> } | null };
 export function closedBlock(lines: readonly string[]): string;
-export type TurnEndDecision = { sync: boolean; nudge: boolean; /** Invariant 921: the nudge names update_obligation only when the session has it. */ nudgeTasks?: boolean; due: string[]; receipt: NudgeReceipt | null; stillOpen: readonly string[]; owner?: OwnerDecision; rollup?: string | null; moving?: { lines: string[]; receipt: { at: string; said: Record<string, string> } | null }; closed?: { lines: string[]; receipt: { said: Record<string, string> } | null }; disposition?: { turn: string; at: number } | null; shadow?: { turn: string; at: number } | null; any: boolean };
+export type TurnEndDecision = { sync: boolean; nudge: boolean; /** Invariant 921: the nudge names update_obligation only when the session has it. */ nudgeTasks?: boolean; due: string[]; receipt: NudgeReceipt | null; stillOpen: readonly string[]; owner?: OwnerDecision; rollup?: string | null; updates?: readonly { key: string; line: string }[]; moving?: { lines: string[]; receipt: { at: string; said: Record<string, string> } | null }; closed?: { lines: string[]; receipt: { said: Record<string, string> } | null }; disposition?: { turn: string; at: number } | null; shadow?: { turn: string; at: number } | null; any: boolean };
 export function isAgentReport(tool: unknown, input: unknown): boolean;
 export function pickOwnerLines(tasks: readonly OwnedLine[], receipt: OwnerLineReceipt, startedAt: number, now: number): { lines: string[]; receipt: OwnerLineReceipt };
 export function ownerBlock(owner: OwnerDecision, native: boolean): string;
@@ -129,6 +131,9 @@ export function pickDisposition(file: { pending?: unknown } | null | undefined, 
 export function openWork(tool: unknown, input: unknown): "handoff" | "background" | "pr" | "scheduled" | "asked" | null;
 export function promisesLater(text: unknown): boolean;
 /** 876.2: the finished-task keys in the roll-up the agent hasn't heard counted. */
+export function freshUpdates<U extends { key: string; line: string }>(list: readonly U[] | null | undefined, said: { said?: Record<string, unknown> } | null | undefined, sent: { keys?: Record<string, unknown> } | null | undefined): U[];
+export function namedUpdates<U extends { key: string; line: string }>(fresh: readonly U[]): U[];
+export function updatesReceipt(list: readonly { key: string }[] | null | undefined, said: { said?: Record<string, string> } | null | undefined, fresh: readonly { key: string }[], now: number): { said: Record<string, string>; at: string };
 export function freshDone(rollup: { done?: Record<string, string> } | null | undefined, heard: Record<string, unknown> | null | undefined): number;
 /** a-count-never-costs-a-turn (876.2): the count for the next prompt's hook text, and the receipt to save with it. */
 export function promptDone(role: string | null | undefined, rollup: { done?: Record<string, string> } | null | undefined, heard: { prs?: Record<string, string>; done?: Record<string, unknown> } | null | undefined): { line: string | null; receipt: { prs: Record<string, string>; done: Record<string, string>; at: number } | null };

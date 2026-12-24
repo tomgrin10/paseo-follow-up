@@ -1,0 +1,1 @@
+- The Slack and Telegram lines no longer get stuck when an answer from Slack or Telegram stops halfway, and turning Slack off stops a voice clip that was still being transcribed.

@@ -1,0 +1,1 @@
+- Repositories that merge by a label: add a stack to the merge queue from the Pull requests page, see where it stands, and take it out again. Follow-up finds the label from what landed before, or you set it in Settings.

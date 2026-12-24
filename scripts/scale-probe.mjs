@@ -8,7 +8,7 @@
 //     running for an earlier commit of main), or start one; exit 0 with a "suspect, probe <url>" warning. Exit 1 only
 //     when no probe could be had.
 //   node scripts/scale-probe.mjs --judge --run <id>
-//     what scale-drift-judge.yml runs when a probe finishes: driftJudgement on every pair that counts for its head (this
+//     what scale-drift-judge.yml runs, started by each probe's last job (every-finished-probe-is-judged): driftJudgement on every pair that counts for its head (this
 //     commit's, and other probes' of the same server, pool-only-the-same-server). Red on a confirmed step or a probe that
 //     gave no verdict; green otherwise, with a warning that says "can't tell" when it can't. Opens or updates the drift
 //     alert issue on a confirmed step either way and on PROBE_MAX_PAIRS undecided pairs, and closes it when a later commit of main
@@ -28,7 +28,7 @@
 //   node scripts/scale-probe.mjs --verdict --run <id>                     judge a finished one (exit 0 cleared, 1 confirmed, 2 otherwise)
 //
 // Starting a probe needs a token that may start workflows (actions: write: the releaser's, or scale-drift-probe's
-// job token); the judge's needs issues: write; the probe itself runs on a read-only token.
+// job token); the judge's needs issues: write; the probe's pairs run on a read-only token (its last job may only start the judge).
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { appendFileSync } from "node:fs";
@@ -50,6 +50,8 @@ const WAIT_MS = WAIT_MIN * Number(process.env.SCALE_PROBE_MINUTE_MS || 60_000);
  */
 const GO_FIRST_MIN_WAIT = 5;
 const WORKFLOW = "scale-probe.yml";
+/** How long the judge waits for the probe that started it to complete: seconds, normally. */
+const JUDGE_WAIT_MS = 2 * Number(process.env.SCALE_PROBE_MINUTE_MS || 60_000);
 
 const gh = async (...args) => (await exec(GH, args, { maxBuffer: 256 * 1024 * 1024 })).stdout;
 const api = async path => JSON.parse(await gh("api", path));
@@ -360,11 +362,11 @@ async function movedOn(head) {
   return !files || files.length >= 300 || files.some(f => SHIPPED.test(f.filename) || SHIPPED.test(f.previous_filename ?? ""));
 }
 
-async function waitFor(run) {
-  const deadline = Date.now() + WAIT_MS;
+async function waitFor(run, waitMs = WAIT_MS, pollMs = POLL_MS) {
+  const deadline = Date.now() + waitMs;
   while (run.status !== "completed") {
     if (Date.now() >= deadline) return { run, timedOut: true };
-    await sleep(POLL_MS);
+    await sleep(pollMs);
     run = await api(`repos/${repo}/actions/runs/${run.id}`);
   }
   return { run, timedOut: false };
@@ -471,7 +473,13 @@ if (has("start")) {
   if (run) console.log(`::warning title=scale-drift suspect::main's test:scale level moved past the drift limit. Suspect until the same-runner paired probe decides (scale-drift-judge.yml judges it when it finishes): probe ${run.html_url}`);
   else { console.log(`::error::scale-drift saw a step and couldn't get a paired probe for ${head}: ${why}`); process.exitCode = 1; }
 } else if (has("judge")) {
-  const run = await api(`repos/${repo}/actions/runs/${arg("run")}`);
+  // every-finished-probe-is-judged: the probe's own last job starts the judge, so the run may still be finishing here;
+  // read before it completes, it would count as a round still running.
+  const id = arg("run", "") ?? "";
+  if (!/^\d+$/.test(id)) { console.error("--judge needs --run <the probe run's id>"); process.exit(2); }
+  const { run, timedOut } = await waitFor(await api(`repos/${repo}/actions/runs/${id}`), JUDGE_WAIT_MS, Math.min(POLL_MS, 5_000));
+  if ((run.path ?? "").split("@")[0] !== `.github/workflows/${WORKFLOW}`) { console.error(`run ${id} is not a scale probe (${run.path})`); process.exit(2); }
+  if (timedOut) { console.log(`::error::${run.html_url} is still running, so it wasn't judged; once it is done: gh workflow run scale-drift-judge.yml --repo ${repo} -f run=${id}`); process.exit(1); }
   const [base, named] = headOf(run);
   // In full, whatever the title says (a run started by hand may name a short sha): --next-round and the alert take it from here.
   const head = named && await shaOf(named);

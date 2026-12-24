@@ -3,8 +3,9 @@
 // Actions logs with the gh CLI. Plain node and gh, no npm install, so CI's scale-drift job runs it on a bare checkout.
 //
 //   node scripts/scale-readings.mjs --drift
-//     main's latest DRIFT_WINDOW readings, pooled and per known runner image (idleDriftVerdicts), each printed with its
-//     image; exits 1 when main drifted. With --suspect (main's CI scale-drift job): a step is only suspect
+//     main's latest DRIFT_WINDOW forced floors, each against its own kind's level, early or late (floorDriftVerdict), and
+//     its judged peaks; exits 1 when either drifted. The idle medians, pooled and per known runner image
+//     (idleDriftVerdicts), are printed with each reading's image and not judged. With --suspect (main's CI scale-drift job): a step is only suspect
 //     (drift-is-judged-by-its-probe), so it warns instead, writes step=true to $GITHUB_OUTPUT and exits 0; the
 //     scale-drift-probe job then gets a same-runner paired probe, and scale-drift-judge.yml judges it.
 //   node scripts/scale-readings.mjs --since 2026-11-30T05:38:00Z [--branch main|all] [--limit 200] [--write]
@@ -18,7 +19,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { appendFile, readFile, writeFile } from "node:fs/promises";
-import { CI_YOUNG_CAP_MB, underCap, CI_IDLE_P50_MB, CI_IDLE_UPPER_SD_MB, CI_IDLE_MIX_WINDOW_SD_MB, CI_IDLE_IMAGES, robustSdMb, upperSpreadMb, DRIFT_WINDOW, DRIFT_HOURS, DRIFT_MIN_READINGS, MIN_READINGS, idleDriftVerdicts, lateShare, medianSpreadMb, peakDriftVerdict, median, runAttempts, runCountsForReadings, scaleDiagReadings } from "./scale-budget.mjs";
+import { CI_YOUNG_CAP_MB, underCap, CI_IDLE_P50_MB, CI_IDLE_UPPER_SD_MB, CI_IDLE_MIX_WINDOW_SD_MB, CI_IDLE_IMAGES, robustSdMb, upperSpreadMb, DRIFT_WINDOW, DRIFT_HOURS, DRIFT_MIN_READINGS, MIN_READINGS, idleDriftVerdicts, CI_FLOOR_MB, floorDriftVerdict, floorKind, lateShare, medianSpreadMb, peakDriftVerdict, median, runAttempts, runCountsForReadings, scaleDiagReadings } from "./scale-budget.mjs";
 
 const exec = promisify(execFile);
 const arg = (name, fallback) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : fallback; };
@@ -88,19 +89,27 @@ function sayLate(readings, what) {
 if (DRIFT) {
   const verdicts = idleDriftVerdicts(all);
   sayLate(all.slice(-DRIFT_WINDOW), "in the drift window");
-  // Every reading a verdict judged, oldest first, each with its runner image, so a red verdict names what it read.
+  // Every reading an idle verdict read, oldest first, each with its runner image.
   const judged = new Set(); const byImage = new Map();
   all.slice(-DRIFT_WINDOW).forEach(r => judged.add(r));
   for (const image of Object.keys(CI_IDLE_IMAGES)) all.filter(r => r.image === image).slice(-DRIFT_WINDOW).forEach(r => judged.add(r));
   for (const r of all.filter(r => judged.has(r))) console.log(`${r.at} ${r.sha} idle ${r.idleMb} MB [${r.image ?? "image unknown"}]${r.cpu ? ` (${r.cpu})` : ""}`);
   for (const r of all.slice(-DRIFT_WINDOW)) if (r.image && !CI_IDLE_IMAGES[r.image]) byImage.set(r.image, (byImage.get(r.image) ?? 0) + 1);
-  for (const [image, n] of byImage) console.log(`runner image ${image}: ${n} of the last ${DRIFT_WINDOW}; fewer than MIN_READINGS (${MIN_READINGS}) in the budget's fixture, so it is judged only in the pooled window`);
+  for (const [image, n] of byImage) console.log(`runner image ${image}: ${n} of the last ${DRIFT_WINDOW}; fewer than MIN_READINGS (${MIN_READINGS}) in the budget's fixture, so it is read only in the pooled window`);
   for (const v of verdicts) {
     const what = v.image ? `on runner image ${v.image}` : "pooled (every runner image)";
     console.log(`main's last ${v.readings} test:scale idle medians ${what}: median ${v.medianMb} MB, budget median ${v.p50Mb} (${v.shiftMb >= 0 ? "+" : ""}${v.shiftMb}, limit ±${v.limitMb})`);
-    if (!v.over) continue;
-    const way = v.shiftMb > 0 ? "up" : "down";
-    await stepped(`main's test:scale idle level ${what} moved ${way} ${Math.abs(v.shiftMb)} MB from the budget's median (idle-budget-follows-main, idle-is-judged-per-runner-image). The step is in the readings above. Find what ${v.shiftMb > 0 ? "grew and fix it" : "shrank"}, or, when it is an intended cost or the runners moved, re-derive: node scripts/scale-readings.mjs --since <after the step> --branch all --write, then CI_IDLE_P50_MB/CI_IDLE_UPPER_SD_MB/CI_IDLE_IMAGE_GAP_MB/CI_IDLE_MIX_WINDOW_SD_MB and CI_IDLE_IMAGES in scripts/scale-budget.mjs.`);
+  }
+  console.log("the idle medians above are printed, not judged (drift-reads-the-forced-floor)");
+  // drift-reads-the-forced-floor: main's level, each forced floor against its own kind's. Every reading counts, in phase
+  // or not: the collection puts them all in one state.
+  const f = floorDriftVerdict(read);
+  for (const r of f.judged) console.log(`${r.at} ${r.sha} forced floor ${r.forcedFloorMb} MB, ${floorKind(r)} (level ${CI_FLOOR_MB[floorKind(r)].p50Mb}) [${r.image ?? "image unknown"}]`);
+  if (f.missing) console.log(`${f.missing} of main's last ${f.readings + f.missing} readings have no forced floor or don't say early or late: left out`);
+  console.log(`main's last ${f.readings} forced floors, each against its own kind's level (early ${CI_FLOOR_MB.early.p50Mb}, late ${CI_FLOOR_MB.late.p50Mb}; ${f.late} of ${f.readings} late): ${f.shiftMb === null ? "none" : `median ${f.shiftMb >= 0 ? "+" : ""}${f.shiftMb} MB`}, limit ±${f.limitMb}${f.enough ? "" : `; fewer than ${DRIFT_WINDOW}: no verdict`}`);
+  if (f.over) {
+    const up = f.shiftMb > 0;
+    await stepped(`main's forced floor moved ${up ? "up" : "down"} ${Math.abs(f.shiftMb)} MB from its early and late levels (drift-reads-the-forced-floor). The step is in the readings above. Find what ${up ? "grew and fix it" : "shrank"}, or, when it is an intended cost or the runners moved, re-derive CI_FLOOR_MB in scripts/scale-budget.mjs from main's own readings after the step (node scripts/scale-readings.mjs --since <after the step>).`);
   }
   // peak-follows-main: the judged peak's level, the same way (main stepped 328 → 333 on 2026-12-06 unnoticed).
   // drift-window-clears-after-a-fix: the last DRIFT_HOURS of readings, at least DRIFT_MIN_READINGS, at most DRIFT_WINDOW.

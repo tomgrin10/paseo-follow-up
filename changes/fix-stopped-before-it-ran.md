@@ -1,0 +1,2 @@
+- A turn that goes on is no longer shown as failed. When a message was stopped before it ran, Needs you shows it with Resend.
+- Replies you send from Follow-up no longer stop the agent's running turn.
