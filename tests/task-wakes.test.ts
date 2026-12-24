@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { emptyWakeBook, mergeWakeSettings, planWakes, wakeLadder, wakeSettings, wakesView, WAKE_DEFAULTS, type WakeBook, type WakeSettings } from "../shared/task-wakes";
 import type { Obligation, Workspace } from "../shared/model";
-import { workspace } from "./fixtures";
+import { updateObligation } from "../server/obligations";
+import { pr, workspace } from "./fixtures";
 
 /**
  * a-stopped-task-wakes-its-owner, a-wake-never-reaches-an-archived-or-held-agent, wakes-are-capped-per-agent
@@ -37,14 +38,16 @@ function run(ws: Workspace[] | ((at: number) => Workspace[]), minutes: number, s
   return { book, wakes, holds };
 }
 
+const owner = (wakes: ReturnType<typeof planWakes>["wakes"]) => wakes.filter(w => w.kind === "owner");
+
 test("a-stopped-task-wakes-its-owner: dead backing for 15 min wakes the coordinator once, with the task", () => {
   const { wakes } = run([shape()], 25);
   // Before F3 nothing was sent at all; now exactly one wake, to the agent that started the idle builder.
-  const owner = wakes.filter(w => w.kind === "owner");
-  assert.equal(owner.length, 1, JSON.stringify(wakes.map(w => [w.kind, w.to])));
-  assert.equal(owner[0]!.to, "coord-1");
-  assert.equal(owner[0]!.at, new Date(t0 + 15 * MIN).toISOString(), "at the 15-minute mark, not before");
-  assert.match(owner[0]!.text, /task-aa1 "Tidy the task-aa11bb22 pages": nothing has moved it for 15 min; Builder Fen is idle\./);
+  const sent = owner(wakes);
+  assert.equal(sent.length, 1, JSON.stringify(wakes.map(w => [w.kind, w.to])));
+  assert.equal(sent[0]!.to, "coord-1");
+  assert.equal(sent[0]!.at, new Date(t0 + 15 * MIN).toISOString(), "at the 15-minute mark, not before");
+  assert.match(sent[0]!.text, /task-aa1 "Tidy the task-aa11bb22 pages": nothing has moved it for 15 min; Builder Fen is idle\./);
 });
 
 test("a-stopped-task-wakes-its-owner: no answer in 30 min goes one level up, then no more", () => {
@@ -52,7 +55,7 @@ test("a-stopped-task-wakes-its-owner: no answer in 30 min goes one level up, the
   const owner = wakes.filter(w => w.kind === "owner").map(w => [w.to, (Date.parse(w.at) - t0) / MIN]);
   assert.deepEqual(owner, [["coord-1", 15]], "the main agent's step folds into its nothing-moves list");
   const main = wakes.filter(w => w.kind === "nothing-moves").map(w => [w.to, (Date.parse(w.at) - t0) / MIN]);
-  assert.deepEqual(main, [["main-1", 15], ["main-1", 135]], "nothing-moves: once per 2 h while it holds");
+  assert.deepEqual(main, [["main-1", 15]], "nothing-moves: each task once per stop, never the same list again");
   assert.ok(holds.some(h => h.why === "top"), "the ladder ends at the main agent");
 });
 
@@ -136,6 +139,82 @@ test("wakes-are-capped-per-agent: 3 an hour; the rest fold into the next wake's 
   const named = new Set(toCoord.flatMap(w => w.tasks.map(t => t.taskId)));
   for (const id of tasks) assert.ok(named.has(id), `${id} was dropped`);
   assert.ok(toCoord.some(w => w.tasks.length > 1 && /tasks you're the nearest owner of/.test(w.text)), "folded into one list");
+});
+
+test("a-waiting-task-is-not-stopped: an open PR that needs nothing from its author holds the wake; one that does doesn't", () => {
+  const at = new Date(t0 - 60 * MIN).toISOString();
+  const thread = { id: "t1", path: "a.ts", line: 1, url: "https://github.com/example/app/pull/1#r1", body: "Rename it", at, by: "dana", own: false, answered: false };
+  const seen = (snapshot: object, patch: Partial<Obligation> = {}, recorded = {}) => {
+    const p = pr(); Object.assign(p.snapshot!, { state: "OPEN", complete: true, draft: false, failedChecks: [], checksPending: false, conflict: false, threads: [], reviewDecision: "REVIEW_REQUIRED" }, snapshot); Object.assign(p, recorded);
+    const w = shape({}, [{ ...shape().obligations[0]!, afterPrs: [p.key], ...patch }]); w.prs = [p];
+    return run([w], 60);
+  };
+  const quiet = seen({});
+  assert.deepEqual(quiet.wakes, [], "open and green: somebody else merges it");
+  assert.deepEqual(quiet.holds.map(h => h.why), ["pr"], "logged once, so the next reading can judge it");
+  assert.deepEqual(seen({ complete: false }).wakes, [], "not read yet: still the wait");
+  assert.deepEqual(seen({ draft: true }, { status: "waiting" }).wakes, []);
+  for (const [name, s, patch] of [["failing checks", { failedChecks: ["test"] }, {}], ["a conflict", { conflict: true }, {}], ["an open review thread", { threads: [thread] }, {}], ["a draft it says it is working on", { draft: true }, {}], ["closed unmerged", { state: "CLOSED" }, {}], ["merged", { state: "MERGED" }, {}]] as [string, object, Partial<Obligation>][]) {
+    const { wakes } = seen(s, patch);
+    assert.equal(owner(wakes)[0]?.to, "coord-1", name);
+  }
+  const failing = owner(seen({ failedChecks: ["test"] }).wakes)[0]!.tasks[0]!;
+  assert.deepEqual([failing.status, failing.prs.map(p => [p.checks, p.draft, p.conflict, p.asks])], ["working", [["failed", false, false, false]]], "the log keeps what the PR looked like");
+});
+
+test("a-waiting-task-is-not-stopped: a PR its agent merges itself needs that agent once it can merge", () => {
+  const seen = (snapshot: object, record: object = { agentMerges: true }, parent?: object) => {
+    const p = pr(record); Object.assign(p.snapshot!, { state: "OPEN", complete: true, reviewDecision: "APPROVED" }, snapshot);
+    const under = parent ? pr({ key: "example/app#2", number: 2, agentMerges: true }) : null;
+    if (under) { p.parent = under.key; Object.assign(under.snapshot!, { state: "OPEN", complete: true, reviewDecision: "APPROVED" }, parent); }
+    const w = shape({}, [{ ...shape().obligations[0]!, afterPrs: [p.key] }]); w.prs = under ? [p, under] : [p];
+    return owner(run([w], 20).wakes)[0]?.to ?? null;
+  };
+  assert.equal(seen({}), "coord-1", "nobody else will merge it");
+  assert.equal(seen({ reviewDecision: "" }), "coord-1", "a repository that asks for no review");
+  assert.equal(seen({}, {}, { }), null, "the developer merges");
+  assert.equal(seen({ maintainersMerge: true }), null, "the repository's maintainers merge");
+  assert.equal(seen({ checksPending: true }), null, "its checks still run");
+  assert.equal(seen({ reviewDecision: "REVIEW_REQUIRED" }), null, "a reviewer first");
+  assert.equal(seen({ mergeWhenReady: "on" }), null, "it merges by itself");
+  assert.equal(seen({}, undefined, { checksPending: true }), null, "the PR under it can't merge yet");
+  assert.equal(seen({}, undefined, {}), "coord-1", "the whole stack can");
+});
+
+test("a-stopped-task-wakes-its-owner: one agent woken for two workspaces in one pass gets two messages", () => {
+  const { wakes } = run([shape(), shape({}, undefined, "ws-moss")], 20);
+  const same = owner(wakes);
+  assert.deepEqual(same.map(x => x.to), ["coord-1", "coord-1"]);
+  assert.equal(new Set(same.map(x => x.messageId)).size, 2);
+});
+
+test("a-waiting-task-is-not-stopped: a date its agent chose holds the wake; the one every task gets doesn't", () => {
+  const w = shape({}, []); w.taskAgents = shape().taskAgents;
+  const write = (input: object) => { w.obligations = []; const o = updateObligation(w, { title: "Read the kiln log", status: "waiting", workingAgentId: "coord-1", caller: "coord-1", now: t0, ...input } as never); return o; };
+  write({}); assert.equal(owner(run([w], 20).wakes)[0]?.to, "coord-1", "three days out by default says nothing");
+  const o = write({ recheck: new Date(t0 + 120 * MIN).toISOString() });
+  const r = owner(run([w], 200).wakes);
+  assert.deepEqual([r[0]!.to, (Date.parse(r[0]!.at) - t0) / MIN], ["coord-1", 135], "the date came and nothing moved it: its agent hears it");
+  updateObligation(w, { id: o.id, status: "waiting", evidence: "Still cooling", caller: "coord-1", now: t0 + MIN } as never);
+  assert.equal(o.recheckChosen, o.recheckAt, "a later update that names no date keeps the chosen one");
+  updateObligation(w, { id: o.id, status: "waiting", evidence: "Still cooling", caller: "coord-1", now: t0 + 121 * MIN } as never);
+  assert.equal(o.recheckChosen, undefined, "past it, the default date takes over and isn't chosen");
+});
+
+test("a-waiting-task-is-not-stopped: a PR that starts to need its author gets a full stop time, then its own agent first", () => {
+  const p = pr(); Object.assign(p.snapshot!, { state: "OPEN", complete: true, draft: false, failedChecks: [], checksPending: false, conflict: false, threads: [] });
+  const w = shape({}, [{ ...shape().obligations[0]!, afterPrs: [p.key] }]); w.prs = [p];
+  const { wakes } = run(at => { p.snapshot!.failedChecks = at < t0 + 16 * MIN || at >= t0 + 60 * MIN ? ["test"] : []; return [w]; }, 100);
+  assert.deepEqual(wakes.filter(x => x.kind === "owner").map(x => [x.to, (Date.parse(x.at) - t0) / MIN]), [["coord-1", 15], ["coord-1", 75]]);
+});
+
+test("a-stopped-task-wakes-its-owner: the main agent's list names each task once, and only what is new", () => {
+  const late = task("task-cc33dd44", { workingAgentId: "coord-2" });
+  // coord-1's task is quiet from the start; coord-2's works until minute 200. The main agent looks for 5 minutes at 30.
+  const ws = (at: number) => [shape({ "main-1": { title: "Main", state: at >= t0 + 30 * MIN && at < t0 + 35 * MIN ? "working" : "idle" }, "coord-2": { title: "Coordinator Sol", state: at < t0 + 200 * MIN && at >= t0 + 20 * MIN ? "working" : "idle", parentAgentId: "main-1" } }, [...shape().obligations, late])];
+  const lists = run(ws, 600).wakes.filter(x => x.kind === "nothing-moves");
+  assert.deepEqual(lists.map(l => [(Date.parse(l.at) - t0) / MIN, l.tasks.map(x => x.taskId)]), [[15, ["task-aa11bb22", "task-cc33dd44"]], [215, ["task-cc33dd44"]]]);
+  assert.match(lists[1]!.text, /any of this workspace's 2 open tasks/); assert.match(lists[1]!.text, /You heard about the other 1 before\./);
 });
 
 test("the wake text never reads as stop, in any form", () => {

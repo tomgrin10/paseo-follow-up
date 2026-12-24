@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { chatCardsOn } from "./display-store";
-import { Platform, View } from "react-native";
+import { Platform, View, type ViewStyle } from "react-native";
 import { Pressable, Text } from "./text";
 import { TextRole } from "./type-scale";
 import type { PluginClientContext, PluginTimelineItemProps } from "@getpaseo/plugin/client";
@@ -20,7 +20,7 @@ import { unconfirmedNote, unconfirmedRefs } from "../shared/status";
 import { Reveal } from "./motion";
 import { tint, withAlpha, type Colors } from "./theme";
 import { RichText } from "./rich-text";
-import { CopyButton } from "./copy-text";
+import { CopyBlock } from "./copy-text";
 import { STABLE_GUTTER } from "./scroll-gutter";
 
 const mono = () => (Platform.OS === "ios" ? "Menlo" : "monospace");
@@ -31,17 +31,13 @@ const CONNECTED_KIND = "connected-line";
 const connectedSchema = lazySchema(() => z.object({ text: z.string() }));
 const TOOL_ICON = FOLLOW_TOOL_ICON;
 
-/** Copy under a text shown in monospace: all of it, however far it is scrolled. */
-const CopyRow = ({ text, c }: { text: string; c: Colors }) => <View style={{ flexDirection: "row", justifyContent: "flex-end" }}><CopyButton text={text} colors={c} /></View>;
-
-/** Expandable full text below a row, scrolling on its own so long output never moves the chat. */
-function Expanded({ text, c, color, border }: { text: string; c: Colors; color: string; border: string }) {
-  return <View style={{ borderWidth: 1, borderTopWidth: 0, borderColor: border, borderBottomLeftRadius: 8, borderBottomRightRadius: 8, overflow: "hidden" }}>
-    <ScrollView style={[STABLE_GUTTER, [{ maxHeight: 300 }, Platform.OS === "web" ? ({ overscrollBehavior: "contain" } as object) : null]]} contentContainerStyle={{ paddingHorizontal: 12, paddingVertical: 8 }}>
+/** A row's or card's full text once opened, scrolling on its own so long output never moves the chat. Copy takes all of it. */
+function Expanded({ text, c, color, style }: { text: string; c: Colors; color: string; style: ViewStyle }) {
+  return <CopyBlock text={text} colors={c} style={{ borderColor: c.border, ...style }}>
+    {right => <ScrollView style={[STABLE_GUTTER, [{ maxHeight: 300 }, Platform.OS === "web" ? ({ overscrollBehavior: "contain" } as object) : null]]} contentContainerStyle={{ paddingRight: right }}>
       <TextRole role="code"><Text selectable style={{ color, fontFamily: mono(), fontSize: 12, lineHeight: 18 }}>{text}</Text></TextRole>
-    </ScrollView>
-    <CopyRow text={text} c={c} />
-  </View>;
+    </ScrollView>}
+  </CopyBlock>;
 }
 
 /** Follow-up's own tool calls as one quiet line, sized like Paseo's tool rows; press to read the result. */
@@ -65,7 +61,7 @@ function ToolRowView({ item, theme }: PluginTimelineItemProps<ToolRow>) {
       </View>
       <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: 14, color: row.tone === "muted" ? (active || row.state === "running" ? c.foreground : c.foregroundMuted) : color, opacity: row.state === "running" ? 0.72 : 1 }}>{row.line}</Text>
     </Pressable>
-    {open && <Expanded c={c} text={row.more!} color={row.state === "failed" ? c.statusDanger : c.foreground} border={c.border} />}
+    {open && <Expanded c={c} text={row.more!} color={row.state === "failed" ? c.statusDanger : c.foreground} style={{ borderWidth: 1, borderTopWidth: 0, borderBottomLeftRadius: 8, borderBottomRightRadius: 8, overflow: "hidden" }} />}
   </View>;
 }
 
@@ -110,12 +106,7 @@ function BatchCardView({ item, theme }: PluginTimelineItemProps<BatchCard>) {
           <Text selectable style={{ flex: 1, color: c.foreground, fontSize: 13, lineHeight: 19 }}>{task}</Text>
         </View>)}
       </View>}
-      {expanded && <View style={{ borderTopWidth: 1, borderTopColor: c.border }}>
-        <ScrollView style={[STABLE_GUTTER, [{ maxHeight: 300 }, Platform.OS === "web" ? ({ overscrollBehavior: "contain" } as object) : null]]} contentContainerStyle={{ padding: 12 }}>
-          <Text selectable style={{ color: c.foregroundMuted, fontFamily: mono(), fontSize: 12, lineHeight: 18 }}>{card.text}</Text>
-        </ScrollView>
-        <CopyRow text={card.text} c={c} />
-      </View>}
+      {expanded && <Expanded text={card.text} c={c} color={c.foregroundMuted} style={{ borderTopWidth: 1 }} />}
     </View>
   </View>;
 }
@@ -147,12 +138,7 @@ function AnswerCardView({ item, theme }: PluginTimelineItemProps<AnswerCard>) {
         <Text selectable style={{ color: c.foreground, fontSize: 13, lineHeight: 19 }}><Text style={{ fontWeight: "600", fontVariant: ["tabular-nums"] }}>{card.choice}</Text>{card.label ? ` · ${card.label}` : ""}</Text>
         {!!card.words && <RichText selectable linkColor={c.foreground} style={{ color: c.foregroundMuted, fontSize: 13, lineHeight: 19 }}>{card.words}</RichText>}
       </View>}
-      {expanded && <View style={{ borderTopWidth: 1, borderTopColor: c.border }}>
-        <ScrollView style={[STABLE_GUTTER, [{ maxHeight: 300 }, Platform.OS === "web" ? ({ overscrollBehavior: "contain" } as object) : null]]} contentContainerStyle={{ padding: 12 }}>
-          <Text selectable style={{ color: c.foregroundMuted, fontFamily: mono(), fontSize: 12, lineHeight: 18 }}>{card.text}</Text>
-        </ScrollView>
-        <CopyRow text={card.text} c={c} />
-      </View>}
+      {expanded && <Expanded text={card.text} c={c} color={c.foregroundMuted} style={{ borderTopWidth: 1 }} />}
     </View>
   </View>;
 }

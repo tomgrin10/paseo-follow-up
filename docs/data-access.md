@@ -26,7 +26,7 @@ Images in a PR's words (its description, sent reviews and review threads) are re
 or a workspace's PR sheet shows that PR, and handed to the app as image data, so the app never fetches them and never
 holds a token: GitHub's signed attachment links and its camo image proxy (the addresses GitHub's own page draws, from
 the PR read the pane already makes), a GitLab project's uploads through glab, and an image on another https host only
-when a PR it read names it, only from a public internet address, with no cookies or tokens. Image bytes only, at most
+when a PR it read names it, only from a public internet address, with no cookies or tokens. An image from GitHub has 15 s to arrive. Image bytes only, at most
 5 MB each and 40 a PR, kept in the worker's memory (at most 16 MB in all) and never stored.
 
 GitLab merge requests go through the GitLab CLI, `glab`, signed in on the daemon host (`glab auth login`, or
@@ -56,8 +56,8 @@ request.
 The Telegram line ([channels.md](channels.md)) is off until you connect a bot. Then the worker long-polls
 Telegram's Bot API over HTTPS (no inbound port and no webhook) and keeps a 0600 copy of the bot token in
 `plugin-data/follow-up/telegram/token`, which is never returned, logged or synced. Only paired accounts are heard.
-Their messages and voice notes reach the Assistant, or the agent they pick; a voice note is transcribed on this host
-by the dictation engine. Telegram bot chats are cloud chats, not end-to-end encrypted: what the Assistant sends you
+Their messages, voice notes and images reach the Assistant, or the agent they pick; a voice note is transcribed on this host
+by the dictation engine, and an image is kept as a file only until the agent has it. Telegram bot chats are cloud chats, not end-to-end encrypted: what the Assistant sends you
 there sits on Telegram's servers. It goes as written, from every workspace, with no per-host or per-workspace
 exclusions. The bot token is always cut out of outgoing text, and Follow-up reads no secret except that token.
 Redaction rules (`telegram_act` action `redaction`; there's no Settings screen for Telegram yet) rewrite outgoing text
@@ -80,7 +80,7 @@ The ranker behind AI priority (beta) runs inside Follow-up's worker as bounded o
 
 Before a Codex job, Follow-up checks which tools Codex would offer it (`server/codex-tools.ts`, [ai-roles.md](ai-roles.md)): it runs `codex features list`, `codex debug models` and `codex exec` with a fixed line of text against a server of its own on 127.0.0.1, at most once an hour per Codex version, model and effort. No model is called, the job's text is in none of it, and your Codex login isn't sent to that server.
 
-When the developer sets an **MCP endpoint** (Settings → Sources → Connections, [morning-brief.md](morning-brief.md#the-mcp-endpoint)), outside reads go to it first, from the worker over MCP's Streamable HTTP transport (`server/http-mcp.ts`): it lists the endpoint's tools and calls only read-only ones, the same reads as through mcpproxy. The setting holds the URL, the header name and the path of a key file, never the key; the file must be a regular file only its owner can read, and the key is read from it when a session opens and kept only in the worker's memory. An `http://` endpoint must be on the same machine. Source health keeps only which host served and a count of reads per host, no data. A tool the developer connects through **MCP Proxy** on the connect card is read the same way, at MCP Proxy's own endpoint on this machine (`sources.linked`: its URL and key file path); the sign-in and its tokens stay in MCP Proxy, and Follow-up sees only the sign-in page's address, which it opens and doesn't keep.
+When the developer sets an **MCP endpoint** (Settings → Sources → Connections, [morning-brief.md](morning-brief.md#the-mcp-endpoint)), outside reads go to it first, from the worker over MCP's Streamable HTTP transport (`server/http-mcp.ts`): it lists the endpoint's tools and calls only read-only ones, the same reads as through mcpproxy. The setting holds the URL, the header name and the path of a key file, never the key; a key pasted in Settings is checked at that address and kept in Follow-up's own owner-only file, deleted when the endpoint is stopped. The file must be a regular file only its owner can read, and the key is read from it when a session opens and kept only in the worker's memory. An `http://` endpoint must be on the same machine. Source health keeps only which host served and a count of reads per host, no data. A tool the developer connects through **MCP Proxy** on the connect card is read the same way, at MCP Proxy's own endpoint on this machine (`sources.linked`: its URL and key file path); the sign-in and its tokens stay in MCP Proxy, and Follow-up sees only the sign-in page's address, which it opens and doesn't keep.
 
 A one-shot AI job runs its CLI with your setup left out, except for where your models live (`server/job-models.ts`): Claude Code's `settings.json` is read for its endpoint variables and credential helpers, Codex is asked for the model provider `config.toml` names, and a Pi model that comes from an extension loads that one extension, with every tool off. That extension runs its own code and can read what the job reads; your other extensions never load. Keys go to that CLI's own process only (its environment), never into Follow-up's files or logs.
 

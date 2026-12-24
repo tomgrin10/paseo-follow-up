@@ -19,7 +19,7 @@ export const FEATURES = [
     id: "dispatch", label: "Dispatch", category: "new", store: "display", field: "enable_dispatch", default: true,
     does: "Start work from an issue, a PR, a link or your words: the dialog, + Dispatch on Home, the sidebar row, ⌘K and its key.",
     off: "Off: no dialog, button, sidebar row, ⌘K item or key, no Start… on suggestions, and a queued dispatch waits. Actions, rules and bases are kept.",
-    tools: ["dispatch", "dispatch_sources", "pr_send_to_agent"],
+    tools: ["dispatch", "dispatch_sources", "pr_send_to_agent", "start_workspace"],
     gates: [
       { id: "dispatch:run", kind: "background", where: "server/dispatch.ts", guards: ["this.kick(r.id, null, null)"], what: "starting, previewing and retrying dispatches" },
       { id: "dispatch:home", kind: "data", where: "index.server.ts", guards: ["(await dispatcher.records().catch("], what: "Home's dispatch rows on the home feed" },
@@ -126,11 +126,12 @@ export const FEATURES = [
   },
   {
     id: "coordination", label: "Coordination tips", category: "agents", store: "agents", field: "enable_coordination_tips", default: true,
-    does: "When a workspace's open tasks grow, the main agent gets one short tip on splitting the work: a few agents, or coordinators that run their own.",
+    does: "A main agent that runs a second agent gets one short how-to on splitting and checking the work. When most of its messages come from other agents, it hears who writes most.",
     off: "Off: no tips. Task owners, quiet hand-offs and the main agent's load are still followed.",
     tools: [],
     gates: [
-      { id: "coordination:note", kind: "data", where: "index.server.ts", what: "the tip in update_obligation's reply" },
+      { id: "coordination:note", kind: "data", where: "index.server.ts", what: "the file several pieces of work change, in update_obligation's reply" },
+      { id: "coordination:how-to", kind: "data", where: "index.server.ts", what: "the how-to when a main agent runs a second agent" },
       { id: "coordination:load", kind: "data", where: "index.server.ts", what: "the load advice in sync_workspace's reply" },
     ],
   },
@@ -156,11 +157,11 @@ export const FEATURES = [
   },
   {
     id: "task-wakes", label: "Wake a task's owner when nothing moves it", category: "agents", store: "agents", field: "enable_task_wakes", default: true,
-    does: "When nothing has moved a task for a while, the agent nearest above it hears it once, with the task, then one level up if nothing moves; at most a few such messages an agent an hour.",
+    does: "When nothing has moved a task for a while, the agent nearest above it hears it once, with the task, then one level up if nothing moves. The same for an agent on no task that went idle without a word, and an agent whose background job was lost hears that. At most a few such messages an agent an hour.",
     off: "Off: no such messages and nothing planned. Tasks still say what moves them.",
     tools: [],
     gates: [
-      { id: "task-wakes:send", kind: "background", where: "index.server.ts", what: "planning the wakes after each pass, and sending them once dry run is off" },
+      { id: "task-wakes:send", kind: "background", where: "index.server.ts", what: "planning the wakes after each pass (stopped tasks, quiet agents, lost jobs), and sending them once dry run is off" },
       { id: "task-wakes:ladder", kind: "data", where: "index.server.ts", what: "the agents above a task's owner, read with the agent list" },
     ],
   },
@@ -171,6 +172,15 @@ export const FEATURES = [
     tools: [],
     gates: [
       { id: "task-nudges:list", kind: "data", where: "index.server.ts", what: "the main agent's list in its Stop hook and workspace_status" },
+    ],
+  },
+  {
+    id: "task-updates", label: "Tell the main agent about task updates together", category: "agents", store: "agents", field: "enable_task_updates", default: true,
+    does: "When another agent updates a task, the main agent hears it in its next turn, one line per task. If it is idle, finished or stuck work reaches it in one message after 10 minutes. Starts in a dry run that only logs what it would say.",
+    off: "Off: agents report by message as before, and the main agent hears only how many tasks were finished.",
+    tools: [],
+    gates: [
+      { id: "task-updates:say", kind: "background", where: "index.server.ts", what: "the main agent's task updates in its hooks and tool replies, and the message while it is idle, once dry run is off" },
     ],
   },
   {

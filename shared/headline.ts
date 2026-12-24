@@ -266,7 +266,7 @@ export function workspaceHeadline(items: NeedItem[]): Headline | null {
     case "capped": return { key: "blocked", label: "Repair unchanged", line: top.title, source: "workspace" };
     case "person": return { key: "blocked", label: top.review ? "Waits on reviewer" : "Waits on a person", word: top.review ? "Reviewer" : "Person", line: personLine(top), source: "workspace" };
     case "check": return { key: "blocked", label: "Check PR", line: top.title, source: "workspace" };
-    case "message": return { key: "blocked", label: "Message not sent", line: top.title, source: "workspace" };
+    case "message": return { key: "blocked", label: top.stopped ? "Message not run" : "Message not sent", line: top.title, source: "workspace" };
     // Another plugin's item reads as the plugin wrote it: its title is the word, its detail (or why the button failed) the line.
     // Another plugin's item: critical reads "Urgent" (danger), a warning "Action"; the line is the plugin's own title.
     case "alert": return top.severity === "critical"

@@ -10,7 +10,7 @@ import { Writable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { SlackChannel, clipOf, MemberChanged, MissingFilesScope, type SlackMessage } from "../server/slack";
 import { SlackInbound } from "../server/slack-inbound";
-import { slackApi } from "../server/slack-api";
+import { slackApi, SlackError } from "../server/slack-api";
 import { slackText } from "../server/slack-text";
 import { abortableEngine, ffmpegRunner, NeedsFfmpeg, transcribeClip, writeCapped, type Ffmpeg } from "../server/slack-voice";
 import { DecoderPool, engineTranscriber, UnreadableVoice } from "../server/telegram-voice";
@@ -420,4 +420,103 @@ test("slack voice: a clip download follows redirects only to HTTPS on Slack's fi
   hops = Object.fromEntries(Array.from({ length: 6 }, (_, i) => [`${start}?hop=${i}`, `${start}?hop=${i + 1}`]));
   await assert.rejects(drain(line.download(clip(`${start}?hop=0`), 100_000)), /too many redirects/);
   assert.ok(asked.length <= 4, "a few hops at most");
+});
+
+// Issue #1134: each of these only delayed or wasted work, and the line waited on it.
+test("slack voice: stopping the line ends a clip in progress at once, frees the decoder pool, and keeps the clip for the next start", async t => {
+  const fake = await fakeSlack(); t.after(() => fake.close());
+  const dir = await tempDir(t as never, "slack-in-");
+  const api = slackApi({ token: fake.botToken, base: fake.base });
+  const pool = new DecoderPool(); t.after(() => pool.close());
+  const missing: Ffmpeg = { available: async () => false, decode: () => { throw new Error("never"); } };
+  const silent = fakeEngine();
+  let asked = false, signalled: AbortSignal | null = null;
+  const stuck: typeof silent = { ...silent, chunk: () => { asked = true; return new Promise<void>(() => {}); } };
+  const inbound = new SlackInbound({
+    directory: join(dir, "slack"), app: async () => "appkey1", withApi: fn => fn(api), quietMs: 50, firstMs: 10,
+    deliver: async () => {},
+    transcribe: (_clip, signal) => { signalled = signal; return transcribeClip(bytesOf(webmOpus(2)), { pool, engine: abortableEngine(stuck, signal, 100), ffmpeg: missing, directory: dir, sleep: async () => {} }); },
+  });
+  t.after(() => inbound.stop());
+  await inbound.message(clipMsg("1700001100.000100"));
+  await until(() => asked, "the engine holding the clip");
+  inbound.stop();
+  assert.equal(signalled!.aborted, true, "the clip's signal aborts with the line");
+  const next = await transcribeClip(bytesOf(webmOpus(2)), { pool, engine: fakeEngine({ words: () => "the next clip" }), ffmpeg: missing, directory: dir, sleep: async () => {} });
+  assert.match(next.text, /the next clip/, "the pool is free");
+  const saved = JSON.parse(await readFile(join(dir, "slack", "inbound.json"), "utf8")) as { items: { transcribing?: { id: string } }[]; notes?: unknown[] };
+  assert.equal(saved.items.length, 1);
+  assert.ok(saved.items[0].transcribing, "saved as transcribing, so the next start runs it again");
+  assert.deepEqual(saved.notes ?? [], [], "no notice about a clip that only stopped with the line");
+  assert.equal(fake.posts().length, 0);
+});
+
+test("slack api: the time limit covers the answer's body, and a caller's stop ends a stalled one too", async t => {
+  const fake = await fakeSlack(); t.after(() => fake.close());
+  const post = { channel: "D0ACMEDM01", text: "the retry change is out" };
+  fake.stall("chat.postMessage");
+  const error = await slackApi({ token: fake.botToken, base: fake.base, timeoutMs: 200 }).postMessage(post).then(() => null, (e: unknown) => e);
+  assert.ok(error instanceof SlackError && error.status === 0, "a stalled answer is no answer, so it is worth another try");
+  assert.match(error.message, /No answer from Slack/);
+  fake.stall("chat.postMessage");
+  const stop = new AbortController();
+  const waiting = slackApi({ token: fake.botToken, base: fake.base, timeoutMs: 60_000 }).postMessage(post, stop.signal).then(() => null, (e: unknown) => e);
+  await until(() => fake.posts().length === 2, "the second call at Slack");
+  stop.abort();
+  assert.match(String((await waiting as Error).message), /Stopped/);
+});
+
+test("slack voice: a notice whose answer stalls never holds the batch, the next notice or an agent's answer", async t => {
+  const fake = await fakeSlack(); t.after(() => fake.close());
+  const dir = await tempDir(t as never, "slack-in-");
+  const api = slackApi({ token: fake.botToken, base: fake.base, timeoutMs: 200 });
+  const delivered: string[] = [];
+  const inbound = new SlackInbound({
+    directory: join(dir, "slack"), app: async () => "appkey1", withApi: fn => fn(api), quietMs: 50, firstMs: 10, retryMs: 10,
+    deliver: async (_t, text) => { delivered.push(text); },
+    transcribe: async () => { throw new UnreadableVoice("no audio in it"); },
+  });
+  t.after(() => inbound.stop());
+  fake.stall("chat.postMessage");
+  await inbound.message(clipMsg("1700001200.000100"));
+  await inbound.message(textMsg("1700001200.000200", "and the release notes"));
+  await until(() => delivered.length === 1, "the text sent meanwhile");
+  assert.match(delivered[0], /and the release notes/);
+  const line = slackText.clipUnreadable("no audio in it");
+  await until(() => fake.posts().filter(p => p.body.text === line).length === 2, "the notice, sent again after its limit");
+  fake.stall("chat.postMessage");
+  await assert.rejects(inbound.reply("The notes are ready.", "acme-1", { kind: "assistant" }), /No answer from Slack/);
+  assert.equal((await inbound.reply("The notes are ready.", "acme-1", { kind: "assistant" })).sent, true, "the line's lock is free again");
+});
+
+test("slack voice: a clip stopped while the token is read is never asked for", async t => {
+  const fake = await fakeSlack(); t.after(() => fake.close());
+  const { dir } = await connected(t, fake, []);
+  let asked = 0;
+  const line = new SlackChannel({ directory: join(dir, "slack"), secretsDirectory: join(dir, "secrets"), base: fake.base, fetch: (async () => { asked++; return new Response(new Uint8Array([1]), { headers: { "content-type": "audio/webm" } }); }) as never });
+  t.after(() => line.stop());
+  const drain = async (it: AsyncIterable<Uint8Array>) => { for await (const _ of it) { /* read */ } };
+  const clip = { id: "F1", url: "https://files.slack.com/files-pri/T0ACME001-F1/clip.webm", size: 10, mimetype: "audio/webm" };
+  const deadline = new AbortController(), read = line.botToken.bind(line);
+  line.botToken = async () => { const token = await read(); deadline.abort(); return token; };
+  await assert.rejects(drain(line.download(clip, 100_000, deadline.signal)), /stopped/);
+  assert.equal(asked, 0, "no request once its time is up");
+});
+
+test("slack voice: with Slack's own API host, a clip is served by the file host only", async t => {
+  const fake = await fakeSlack(); t.after(() => fake.close());
+  const { dir } = await connected(t, fake, []);
+  const asked: string[] = [];
+  const start = "https://files.slack.com/files-pri/T0ACME001-F1/clip.webm", away = "https://slack.com/files-pri/T0ACME001-F1/clip.webm";
+  const line = new SlackChannel({ directory: join(dir, "slack"), secretsDirectory: join(dir, "secrets"), base: "https://slack.com/api", fetch: (async (input: URL | string) => {
+    asked.push(String(input));
+    return String(input) === start ? new Response(null, { status: 302, headers: { location: away } }) : new Response(new Uint8Array([1]), { headers: { "content-type": "audio/webm" } });
+  }) as never });
+  t.after(() => line.stop());
+  const drain = async (it: AsyncIterable<Uint8Array>) => { for await (const _ of it) { /* read */ } };
+  await assert.rejects(drain(line.download({ id: "F1", url: start, size: 10, mimetype: "audio/webm" }, 100_000)), MissingFilesScope);
+  assert.deepEqual(asked, [start], "the hop to the API host is never asked");
+  asked.length = 0;
+  await assert.rejects(drain(line.download({ id: "F1", url: away, size: 10, mimetype: "audio/webm" }, 100_000)), /isn't Slack's/);
+  assert.deepEqual(asked, []);
 });

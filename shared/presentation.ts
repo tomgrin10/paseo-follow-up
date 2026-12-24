@@ -2,6 +2,7 @@ import { settled, statusKnown } from "./model";
 import { recordedSettled } from "./finished";
 import type { ListPr as Pr } from "./list";
 import { deployed, deployState } from "./follow-up";
+import { dateText } from "./kept-intl";
 
 export const graphitePrUrl = (pr: { repo: string; number: number }): string => `https://app.graphite.com/github/pr/${pr.repo}/${pr.number}`;
 
@@ -33,13 +34,20 @@ export function prLinksByNumber(prs: readonly LinkPr[]): ReadonlyMap<number, PrL
 /** A workspace's PRs as what an ask can name. */
 export const trackedChanges = (prs: readonly LinkPr[]): Change[] => prs.map(p => { const l = prLink(p); return { repo: repoOfKey(l.key), number: l.number, url: l.url, label: l.label }; });
 /** What an ask can name (an-ask-shows-its-links): the workspace's PRs and the PRs and issues the ask itself links. */
-export const askPrs = (prs: readonly LinkPr[], links: readonly { url?: string | null }[]): KnownPrs =>
-  Object.assign(new Map(prLinksByNumber(prs)), { changes: uniqueChanges([...trackedChanges(prs), ...links.flatMap(l => changeOfUrl(l.url) ?? [])]) });
+export const askPrs = (prs: readonly LinkPr[], links: readonly { url?: string | null }[]): KnownPrs => askPrsFor(prs)(links);
+/**
+ * `askPrs` for many asks of one workspace (what-an-ask-names-is-built-once): the PRs are read once, here, and each ask
+ * gets its own copy with its own links added, so one ask's links never reach another's.
+ */
+export function askPrsFor(prs: readonly LinkPr[]): (links: readonly { url?: string | null }[]) => KnownPrs {
+  const numbers = prLinksByNumber(prs), tracked = uniqueChanges(trackedChanges(prs)), keys = new Set(tracked.map(changeKey));
+  return links => Object.assign(new Map(numbers), { changes: [...tracked, ...uniqueChanges(links.flatMap(l => changeOfUrl(l.url) ?? [])).filter(c => !keys.has(changeKey(c)))] });
+}
 
 export { prPresentation, compactPrStatus } from "./pr-status";
 import { prPresentation } from "./pr-status";
 import { prUrl, refOf, changeNoun, repoOfKey } from "./forge";
-import { changeOfUrl, uniqueChanges, type Change } from "./change-refs";
+import { changeKey, changeOfUrl, uniqueChanges, type Change } from "./change-refs";
 import type { KnownPrs } from "./links";
 import { viaGraphite } from "./pr-actions";
 export function settledForDisplay(pr: Pr): boolean {
@@ -75,7 +83,7 @@ export function orderedStacks<P extends Pr>(prs: P[], done: (pr: Pr) => boolean 
 export function githubWaitLine(w: { githubWait?: { until: string } | null }, now: number): { title: string; detail: string; label: string } | null {
   const until = Date.parse(w.githubWait?.until ?? "");
   if (!Number.isFinite(until) || until <= now) return null;
-  const at = new Date(until).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const at = dateText(new Date(until), [], { hour: "numeric", minute: "2-digit" });
   // "updates", not "checks": this card also shows CI checks. "Limit", not "budget": GitHub's own word.
   const title = `GitHub limit low · updates again at ${at}`;
   const detail = "Follow-up paused to leave the rest to your agents. PR statuses here may be behind.";

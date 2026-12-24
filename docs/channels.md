@@ -25,6 +25,8 @@ transport files and nothing else, so another channel fits later without new conc
 - **Backoff.** A failed request waits 1 s, doubling up to 60 s with jitter. Telegram's 429 `retry_after` wins when
   it is longer. A 409 (another poller or a webhook holds the bot) is `conflict` and waits the maximum. A 401/404
   (the token is wrong or revoked) is `unauthorized`: polling stops until the token changes.
+- **Every call has a limit.** 15 s, plus the long-poll wait for `getUpdates` and time for an upload's size. It covers
+  the answer's body, so an answer that stalls after its headers ends too and counts as a network failure.
 - **The token never leaves the API module.** It is part of every request URL (`/bot<token>/...`), so every error,
   log line and status goes through `redact`. A network failure, a timeout or an API error never carries it
   (tests/telegram-poller.test.ts forces each one).
@@ -155,7 +157,8 @@ message and button press from the poller's journal.
   same key, from 5 s doubling to a minute, without another quiet wait.
 - **Forwards and other parts** (invariant 1282, `server/telegram-content.ts`). A forward (`forward_origin`) is marked line
   by line as someone else's words, a forwarded voice note's transcript too, and is never a command or a decision's
-  answer. A photo, file, sticker or any other part that can't be delivered is named in one line under the message (an
+  answer. A photo, or an image sent as a file, goes to the agent ([Images on a line](#images-on-a-line)); a video, file,
+  sticker or any other part that can't be delivered is named in one line under the message (an
   album once), saved in `notes` and sent until Telegram takes it; its caption still goes, and so does a voice note's.
 - **Nothing lost or twice.** Everything is saved to `telegram/inbound.json` before the update leaves the poller's
   journal, and an update counts as handled only once that save landed (a failed save leaves nothing in memory, so
@@ -327,7 +330,7 @@ The developer chose (Q315, 2026-12-16): the Assistant's words go to Telegram eve
 ### Tests
 
 `tests/support/fake-telegram.ts` is a local fake of the Bot API on 127.0.0.1. It serves `getMe`, a real long-polling
-`getUpdates` that answers early when a test pushes an update, and `sendMessage`. It can also fail calls on purpose and serve files (`addFile`) for `getFile` and the download. `tests/support/ogg.ts` builds real OGG/Opus notes of any length without an encoder (each packet a 20 ms frame of silence). `tests/support/fake-dictation.ts` is a fake engine that counts the parts it gets.
+`getUpdates` that answers early when a test pushes an update, and `sendMessage`. It can also fail calls on purpose, stall an answer after its headers (`stall`) and serve files (`addFile`) for `getFile` and the download. `tests/support/ogg.ts` builds real OGG/Opus notes of any length without an encoder (each packet a 20 ms frame of silence). `tests/support/fake-dictation.ts` is a fake engine that counts the parts it gets.
 Tests and CI never call the real API. Every name and number in them is invented.
 
 ## Slack
@@ -430,14 +433,15 @@ errors are the plugin kit's `slack-setup` module (`shared/slack-setup/`), the sa
 
 The manifest (`slackManifest`) can be pasted instead. It and the link are served in the status's `setup` while the line
 isn't connected, so agents read both from `slack_status` and neither ships in the client: Socket Mode and interactivity on, the App Home's Messages tab on
-and writable, the bot subscribed to `message.im`, and three bot scopes, `chat:write`, `im:history` and `files:read` (only to fetch the developer's voice clips). No
-channel, user or search scope: the app reads nothing but the DMs sent to it and their clips. The app id comes from Socket Mode's hello
+and writable, the bot subscribed to `message.im`, and three bot scopes, `chat:write`, `im:history` and `files:read` (only to fetch the voice clips and images the developer sends it). No
+channel, user or search scope: the app reads nothing but the DMs sent to it, their clips and their images. The app id comes from Socket Mode's hello
 and the workspace id from `auth.test`, so the "open this DM" link, `slack://app?team=<team>&id=<app>&tab=messages`
 (`slackDmLink`), is filled in once connected. Android has no built-in pin for a Slack conversation; a home-screen
 shortcut app takes this link.
 
-**Voice.** See [Slack voice](#slack-voice). The manifest asks for `files:read` for it; an app made before voice needs
-the scope added under OAuth & Permissions and a reinstall (until then a clip gets a line saying so).
+**Voice and images.** See [Slack voice](#slack-voice) and [Images on a line](#images-on-a-line). The manifest asks for
+`files:read` for both; an app made before voice needs the scope added under OAuth & Permissions and a reinstall (until
+then a clip or an image gets a line saying so).
 
 ### Settings
 
@@ -446,13 +450,18 @@ without a chat or a Save button:
 
 1. **Make the app:** the name and the **Create your Slack app** button; the manifest is under **Copy the manifest instead**.
    Someone who already has the app skips it: the first token that works ticks this step (`slackAppMade`, `shared/slack-steps.ts`).
+   Once there is an app to give it to (Create was pressed, the manifest copied, or a token is there; the first two are
+   remembered on the device), one optional line: Follow-up's icon, a link to its 1024 px file on GitHub (`SLACK_ICON_URL`)
+   and one to where Slack takes it, Basic Information → Display Information, since a manifest can't carry an icon. That
+   link is the list of the developer's apps until the App-level token names the app. It stays under the code
+   until that is used, then it is only under Details. Send to Paseo's setup has the same line.
 2. **Paste its two tokens:** the two boxes, each with where to find its token and a link to that page (the app's own
    page once the app token named the app). Each is checked as it is pasted, and both good connects.
 3. **Say hello:** the one-time code, and a button that copies it and opens the DM in Slack
    (`slack.com/app_redirect`, `slackDmUrl`). The member id by hand is folded under it.
 
 Then it is one line, who it is connected to and **Open the DM**, with the rest under **Details**: the member id, Answer
-someone else, the DM link for a phone's home screen, replacing a token, Disconnect. A refused token opens its box
+someone else, the DM link for a phone's home screen, the app's icon, replacing a token, Disconnect. A refused token opens its box
 again. The status is read on open and on focus, every 1.5 s while it connects or waits for the code, and every 5 s
 while the line reconnects.
 
@@ -499,13 +508,34 @@ or at start when `slack/inbound.json` is there; with the switch off it never loa
   A voice clip someone else recorded (`files[].user`) goes as a forwarded one, and words found only in the blocks beside a
   forward are marked too. Each forwarded line starts with `fwd> `, so nothing in it reads as the developer's
   words (below). At most 20,000 characters of forwarded text a message, the cut said in it and in the thread.
-- **Nothing disappears without a word** (invariant 1282). Text and voice clips are delivered ([Slack voice](#slack-voice)).
-  Anything else (an image, a file, an unknown kind) is named in one line in the thread, and to the agent after
+- **Nothing disappears without a word** (invariant 1282). Text, voice clips ([Slack voice](#slack-voice)) and images
+  ([Images on a line](#images-on-a-line)) are delivered. Anything else (a file, an image that can't be fetched, an unknown kind) is named in one line in the thread, and to the agent after
   `[undelivered] `. The line is saved with the message (`notes` in `slack/inbound.json`) and sent again until Slack takes
   it (`server/line-notes.ts`), across restarts too.
 - **Someone else's words.** The checks that ask what the developer asked, approved or answered read one function (`ownWords`,
   `shared/agent-text.mjs`: `startApproval`, `asksForWork`, `developerNote`, the open card, the hook's turn start, a pick in the chat); it skips the marked
   lines and Paseo's envelope, and a message with a forward never answers a decision.
+
+### Images on a line
+
+What the developer sends or forwards on Slack or Telegram reaches the agent as an image (`server/line-images.ts`), under
+the message's words: `[image] plan.png` names each in the order they go, and a forwarded one's line is inside its
+forward's `fwd> ` lines. The batch waits while they are fetched.
+
+- **The download** goes one at a time, streamed, at most 5 MB each (the agents' limit), and counts as an image only by
+  its first bytes (PNG, JPEG, GIF, WebP). Slack's follows a voice clip's rules (`SlackChannel.image`: HTTPS on Slack's
+  file host, each redirect checked); a picture linked from another site is named, never fetched. A failed try goes again,
+  three at most, two minutes a picture. An original over 5 MB or of another kind (HEIC) goes as the smaller copy Slack made,
+  its name saying so; Telegram's photo goes at its largest size that fits.
+- **Kept only until delivered.** The files go to the pasted images' store (invariant 97: 0600, `images/`), and
+  `inbound.json`, then `queue.json`, keep their refs. The queue removes them once the agent has them. A worker's start
+  removes what none of these files names; it never does when it can't read one of them.
+- **At most 6 images and 20 MB go in one message** to an agent, so more become several batches, each with a key of its own.
+- **When one can't go**, a line in the thread names it with why: no `files:read` scope and how to add it, a file Slack
+  doesn't open to the app (a forward from a chat it isn't in; `auth.test`'s scopes tell the two apart), too large, not an
+  image, too slow. The agent gets `[undelivered] ` with its name. An agent whose provider takes no images gets the words, and
+  the thread says so.
+- An image is never a decision's answer, its caption never a command, and its file name never the developer's words.
 
 ### Slack voice
 
@@ -520,7 +550,7 @@ waits while it transcribes). The clip goes to text through the same dictation en
   3 hops at most, each checked to be HTTPS on that host before it's asked; Slack's sign-in page means the app lacks
   `files:read`, and anywhere else is refused unread. It is capped at 20 MB, checked
   against the size Slack declares (a larger clip is never requested) and again while it streams. A clip that stops early
-  (no ffmpeg, not audio) closes its download at once.
+  (no ffmpeg, not audio) closes its download at once, and one whose time is up before the request is never asked for.
 - **The container is read from the first bytes**, never from Slack's mimetype. WebM/Opus (a browser's recorder) is
   demuxed in process (`server/webm-demux.ts`) and decoded by the `opus-decoder` Follow-up already ships. MP4/AAC
   (Slack's phone apps, and the copy Slack serves of a clip) goes through **ffmpeg from the host's PATH**: no AAC decoder
@@ -536,7 +566,9 @@ waits while it transcribes). The clip goes to text through the same dictation en
   the engine's no-timeouts rule). Its recordings are cancelled by the id given up front, a start that never answered
   too, each cancel bounded, and it fails like an unreadable clip. Settling it is saved
   with retries, and a clip saved as transcribing with nothing running (a restart, a failed save) starts again when the
-  state loads.
+  state loads. Stopping the line (Slack switched off, the worker stopping) ends a clip in progress the same way, with no
+  notice: it stays saved as transcribing. A notice never holds the batch, and every Web API call's 15 s limit covers its
+  answer's body (`slackApi`), so an answer that stalls after its headers ends too and is tried again.
 - **What the developer sees.** A clip that can't be transcribed gets one line in its thread: AAC with no ffmpeg ("AAC
   clips need ffmpeg on the host"), no `files:read` scope, a damaged or empty file, or too slow. The line goes only to
   the member the clip came from, in their DM, while they're still the line's member on that app. Every send from

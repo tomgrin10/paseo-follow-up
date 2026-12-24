@@ -30,7 +30,7 @@ export type MessageSender =
    * tool got connected while the Assistant sets up the sources (`setup`, shared/connected-note.ts). A hook message's
    * `text` is the hook's words, unwrapped.
    */
-  | { kind: "follow-up"; what: "batch" | "recovery" | "answer" | "hook" | "setup"; text: string }
+  | { kind: "follow-up"; what: "batch" | "recovery" | "answer" | "notice" | "hook" | "setup"; text: string }
   /** The developer's words routed by the Overseer. `text` has the "From … via Overseer:" prefix stripped. */
   | { kind: "overseer-forward"; text: string }
   /** Paseo's own injected prompts (schedule fires, unknown kinds) and the provider harness's wrappers. */
@@ -68,11 +68,13 @@ export function forwardMarker(line: string): string {
 }
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** Follow-up's own message prefixes, any version's spelling (shared/legacy.ts keeps 1.x's). */
-const FOLLOW_UP: { prefix: RegExp; what: "batch" | "recovery" | "answer" | "setup" }[] = [
+const FOLLOW_UP: { prefix: RegExp; what: "batch" | "recovery" | "answer" | "notice" | "setup" }[] = [
   { prefix: CONNECTED_NOTE, what: "setup" },
   { prefix: new RegExp(`^(?:${BATCH_PREFIXES.map(escapeRe).join("|")})\\b`), what: "batch" },
   { prefix: new RegExp(`^(?:${RECOVERY_TITLES.map(escapeRe).join("|")})\\b`), what: "recovery" },
   { prefix: /^Follow-up answer\b/, what: "answer" },
+  // A message that was refused, said to the agent that wrote it, or sent again for it (shared/full-conversation.ts).
+  { prefix: /^Follow-up notice: /, what: "notice" },
 ];
 /**
  * How every text Follow-up's provider hook (server/agent-hook.mjs) can feed back to an agent begins. A provider shows
@@ -262,7 +264,7 @@ export function senderLabel(s: MessageSender): string | null {
       const who = s.title ?? "another agent";
       return s.event === "message" ? `From ${who}` : `${s.title ?? "A child agent"} ${{ finished: "finished", errored: "errored", "permission-required": "needs permission", closed: "closed" }[s.event]}`;
     }
-    case "follow-up": return s.what === "batch" ? "Follow-up batch" : s.what === "recovery" ? "Follow-up recovery" : s.what === "answer" ? (onBehalfOf(s.text) ? `Answer from ${onBehalfOf(s.text)!.title}` : "Follow-up answer") : s.what === "setup" ? "Follow-up setup" : null;
+    case "follow-up": return s.what === "batch" ? "Follow-up batch" : s.what === "recovery" ? "Follow-up recovery" : s.what === "answer" ? (onBehalfOf(s.text) ? `Answer from ${onBehalfOf(s.text)!.title}` : "Follow-up answer") : s.what === "notice" ? "Follow-up" : s.what === "setup" ? "Follow-up setup" : null;
     case "overseer-forward": return "You, via the Assistant";
     case "system": return null;
   }

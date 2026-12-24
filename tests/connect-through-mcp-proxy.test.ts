@@ -250,7 +250,7 @@ test("a read of Paseo's list that never answers doesn't hold the card, which ask
 });
 
 // ---------- reading it beside the usual host ----------
-const tool = (server: string, name: string): ReadTool => ({ server, name, description: "", props: ["assignee"], required: [] });
+const tool = (server: string, name: string): ReadTool => ({ server, name, description: "", props: [name === "get_issue" ? "id" : "assignee"], required: [] });
 test("MCP Proxy's servers are read beside the agents' own, each through its own host", async () => {
   const asked: string[] = []; let down = false;
   const agent = { tools: async () => [tool("claude.ai Slack", "search_messages")], wantedNow: async () => new Set(["claude.ai Slack", `${LINKED_PREFIX}linear`]),

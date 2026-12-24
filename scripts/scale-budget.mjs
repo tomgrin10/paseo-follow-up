@@ -153,7 +153,9 @@ export const REALISTIC_IDLE_BUDGET_MB = Math.max(IDLE_BUDGET_RULING_MB, DERIVED_
 /**
  * idle-budget-follows-main: main's latest DRIFT_WINDOW test:scale readings, their median against the budget's. Over the
  * limit either way, the budget no longer describes main: a step up (find what grew, or re-derive when it is an intended
- * cost) or down (a loose budget hides the next regression). Judged per runner image (idleDriftVerdicts, below): each
+ * cost) or down (a loose budget hides the next regression).
+ * Since 2026-12-23 scale-drift judges the forced floor for this (drift-reads-the-forced-floor, floorDriftVerdict) and only
+ * prints these idle verdicts. Printed per runner image (idleDriftVerdicts, below): each
  * known image at 3 standard errors of its own 15-reading median, and the pooled window at DRIFT_LIMIT_MB.
  * CI's scale-drift job runs it on every push to main (scripts/scale-readings.mjs --drift).
  */
@@ -230,6 +232,48 @@ export function idleDriftVerdicts(readings, { images = CI_IDLE_IMAGES, p50Mb = C
   for (const [image, c] of Object.entries(images))
     out.push({ image, ...idleDriftVerdict(readings.filter(r => r.image === image).map(r => r.idleMb), { p50Mb: c.p50Mb, limitMb: imageLimitMb(c.robustSdMb, limitMb), window }) });
   return out;
+}
+/**
+ * drift-reads-the-forced-floor (2026-12-23): the level scale-drift judges is the memory a forced full collection leaves,
+ * each reading against the median of its OWN KIND: early (idleWaitS 0) or late (the idle window waited). On one tree a
+ * late idle median reads about 10 MB over an early one, and the share of late readings moves by itself, so with nothing
+ * changed the idle median against one number flagged 2 % of windows at 30 % late, 16 % at 45 %, 61 % at 64 % and 91 % at
+ * 80 % (redrawn from main's 13 readings). Late floors sit higher too, so one median for both kinds would still follow the share.
+ * CI_FLOOR_MB: main's own `tests` jobs after #1244 (e29d360d to a3f988b2; tests/fixtures/ci-floor-readings.txt), `readings`
+ * of each kind. Main's only, never a probe's: probe jobs read early floors about 6 MB lower on the same code (median 200.4
+ * against 206.7), and this judges main. Both counts are thin: re-derive at FLOOR_REDERIVE_READINGS of each kind.
+ * FLOOR_DRIFT_LIMIT_MB: tighter than DRIFT_LIMIT_MB, since the share no longer adds to the spread.
+ * What it can't see: growth that a full collection frees (more garbage, nothing retained) starts no probe. Only
+ * test:scale's own idle budget (REALISTIC_IDLE_BUDGET_MB) reads that.
+ */
+export const CI_FLOOR_MB = Object.freeze({
+  early: Object.freeze({ p50Mb: 206.7, readings: 7 }),
+  late: Object.freeze({ p50Mb: 210, readings: 6 }),
+});
+export const FLOOR_REDERIVE_READINGS = 15;
+export const FLOOR_DRIFT_LIMIT_MB = 3;
+/** "early" or "late" (lateShare's rule); null for a reading that doesn't say. */
+export const floorKind = r => (typeof r.waitS !== "number" ? null : r.waitS > 0 ? "late" : "early");
+/**
+ * Main's forced floors, oldest first: the median, over the last DRIFT_WINDOW readings that have one, of each floor minus
+ * its own kind's level. Flags both ways: up is growth, down means the levels are stale and would hide the next step.
+ * A reading without a floor (or that can't say its kind) is left out, and `missing` counts those newer than the window's
+ * first. Fewer than DRIFT_WINDOW floors: `over` is false and `enough` says why. The idle window's phase doesn't matter.
+ */
+export function floorDriftVerdict(readings, { levels = CI_FLOOR_MB, window = DRIFT_WINDOW, limitMb = FLOOR_DRIFT_LIMIT_MB } = {}) {
+  const usable = r => typeof r.forcedFloorMb === "number" && floorKind(r) !== null;
+  const judged = readings.filter(usable).slice(-window); const from = judged.length ? readings.indexOf(judged[0]) : 0;
+  const shiftMb = judged.length ? Math.round(median(judged.map(r => r.forcedFloorMb - levels[floorKind(r)].p50Mb)) * 10) / 10 : null;
+  const enough = judged.length >= window;
+  return { judged, readings: judged.length, late: judged.filter(r => floorKind(r) === "late").length, missing: readings.slice(from).filter(r => !usable(r)).length, shiftMb, limitMb, enough, over: enough && Math.abs(shiftMb) > limitMb };
+}
+/**
+ * idleYoungMb (scale-diag, printed only, in no verdict): the largest young generation (`youngMb`) of the heartbeats
+ * (`beats`: { at, youngMb }) written inside the judged idle window; null when none fell in it.
+ */
+export function windowYoungMb(beats, from, to) {
+  const xs = beats.filter(b => b.at >= from && b.at <= to && typeof b.youngMb === "number").map(b => b.youngMb);
+  return xs.length ? Math.max(...xs) : null;
 }
 /**
  * round-peak-is-the-cold-start-mean: the peak the same-runner round compares (pairedVerdict), from one reading's
@@ -384,8 +428,29 @@ export function idleFloorMb(floors) {
  * full collection (scripts/scale-forced-gc.cjs) and reads the floor the same way: FLOOR_SAMPLES samples from
  * FLOOR_SETTLE_MS after it. `answer` is the worker's reply (null: none came), `timed` the samples since. A reading is
  * { mb, why: null }, or { mb: null, why } with the reason: never a natural floor, the median or an older answer instead.
+ * Too few samples also gives `samples`: each one's ms after the collection and its MB (null: it couldn't be read).
  */
 export const FORCED_GC_WAIT_MS = FLOOR_SETTLE_MS * 10;
+/** Between two of the forced floor's samples, and the most it takes: a worker that never gives enough still ends. */
+export const FLOOR_SAMPLE_MS = 500;
+export const FLOOR_MAX_TRIES = FLOOR_SAMPLES * 2;
+/**
+ * The samples forcedFloor reads: one every FLOOR_SAMPLE_MS from FLOOR_SETTLE_MS after the collection (`at`), until
+ * FLOOR_SAMPLES of them lie past that mark. A timer can fire a millisecond early by the wall clock (286 of 4000 such
+ * waits, 2026-12-23); a sample taken then doesn't count, and taking exactly FLOOR_SAMPLES lost the whole reading. It
+ * stops at FLOOR_MAX_TRIES, or at the first sample that can't be read (the worker is gone).
+ */
+export async function floorSamples({ at, readMb, now, sleep }) {
+  const timed = []; const from = at + FLOOR_SETTLE_MS;
+  await sleep(Math.max(0, from - now()));
+  while (timed.length < FLOOR_MAX_TRIES && timed.filter(t => t.at >= from).length < FLOOR_SAMPLES) {
+    if (timed.length) await sleep(FLOOR_SAMPLE_MS);
+    const mb = await readMb().catch(() => NaN);
+    timed.push({ at: now(), mb });
+    if (!Number.isFinite(mb)) break;
+  }
+  return timed;
+}
 export function forcedFloor({ answer, askedAt, pid, timed }) {
   const none = why => ({ mb: null, why });
   if (!answer) return none("no answer from the worker");
@@ -393,7 +458,9 @@ export function forcedFloor({ answer, askedAt, pid, timed }) {
   if (!(answer.at >= askedAt)) return none("the answer is older than the request");
   if (!answer.ok) return none(`the collection failed: ${answer.error ?? "no reason given"}`);
   const [floor] = idleGcFloors(timed, [answer.at]);
-  return floor && timed.every(t => Number.isFinite(t.mb)) ? { mb: floor.mb, why: null } : none("too few samples after the collection");
+  return floor && timed.every(t => Number.isFinite(t.mb)) ? { mb: floor.mb, why: null } : {
+    ...none("too few samples after the collection"), samples: timed.map(t => ({ ms: t.at - answer.at, mb: Number.isFinite(t.mb) ? Math.round(t.mb * 10) / 10 : null })),
+  };
 }
 /**
  * The share of readings whose window was held or restarted (idleWaitS over 0), so read later in V8's sawtooth: late
@@ -638,7 +705,9 @@ export function peakDriftVerdict(readings, { p50Mb = CI_PEAK_P50_MB, limitMb = P
 // 2026-12-20 later: v2.10.0-beta.0, the first release cut holding #1022's merge (5fe48553) and the 12-19 idle code, so
 // one tree describes both budgets: main's peak and idle read at the base's level, and a peak step reads as a step
 // again (the interim's hidden-peak gap is closed).
-export const SCALE_PROBE_BASE = "v2.10.0-beta.0";
+// 2026-12-23: v2.10.1, the first release holding #1244. Main's forced floor fell about 7 MB with it, so against
+// v2.10.0-beta.0 a real +5 MB step read as an improvement: 98 % of such probes said cleared (redrawn from CI's readings).
+export const SCALE_PROBE_BASE = "v2.10.1";
 export const PROBE_PAIRS = 4;
 /**
  * a-probe-says-when-it-cant-tell (invariant 1259): the most rounds of PROBE_PAIRS pairs one commit's probe takes, the
@@ -654,13 +723,14 @@ export const PROBE_MAX_RUNS = PROBE_ROUNDS + 1;
 /** One round's usual time once it starts (4-pair probes of 2026-12-22 and 12-23 took 55 to 75 min). */
 export const PROBE_ROUND_MIN = 60;
 /**
- * How far apart one pair reads two copies of ONE tree (the SD of head - base), from 57 readings of v2.10.0-beta.0's tree
- * in the probes of 2026-12-22 and 12-23 (tests/fixtures/ci-one-tree-readings.txt): forced floor SD 4.39, judged peak
- * 2.19, each times sqrt(2), as if a pair's two readings were independent (they are, within noise, for the floor: base
- * and head on one runner correlate 0.13). The verdict uses these, never the spread of the few pairs at hand: four pairs
+ * How far apart one pair reads two copies of ONE tree (the SD of head - base): one reading's SD within a tree, times
+ * sqrt(2), as if a pair's two readings were independent (they are, within noise, for the floor: base and head on one
+ * runner correlate 0.13). Floor: 35 readings of 14 trees after #1244 (tests/fixtures/ci-floor-readings.txt), SD 5.0 within
+ * a tree, 7.1 to 7.2 a pair (it moves with each new reading; the higher is kept). Peak: the same readings give 2.8, too
+ * few to tighten on, so it stays at 3.1, from 57 readings of v2.10.0-beta.0's tree (ci-one-tree-readings.txt). The verdict uses these, never the spread of the few pairs at hand: four pairs
  * say almost nothing about their own noise. Re-derive them with SCALE_PROBE_BASE and the budgets.
  */
-export const PROBE_FLOOR_SD_MB = 6.2;
+export const PROBE_FLOOR_SD_MB = 7.2;
 export const PROBE_PEAK_SD_MB = 3.1;
 /** The step a probe must rule out before it says cleared. */
 export const PROBE_CLEAR_STEP_MB = 5;
@@ -726,8 +796,8 @@ function probeLeg(steps, sdMb, limitMb, z) {
  * both trees in one state. `idleStepMb` and `idleLate` are printed, not judged.
  * So growth that a full collection frees (more garbage, nothing retained) shows here only if the peak moves. What still
  * reads idle: test:scale's own idle budget (REALISTIC_IDLE_BUDGET_MB, 250) on every PR and main run, and, only for a run
- * over that budget, the same-runner round's PAIRED_IDLE_LIMIT_MB; scale-drift reads main's idle against CI_IDLE_P50_MB,
- * but only to start this probe. Such growth can therefore reach the 250 budget before any gate fails.
+ * over that budget, the same-runner round's PAIRED_IDLE_LIMIT_MB. scale-drift, which starts this probe, reads the forced
+ * floor too (drift-reads-the-forced-floor). Such growth can therefore reach the 250 budget before any gate fails.
  */
 export function probeVerdict(pairs, { peakLimitMb = PEAK_DRIFT_LIMIT_MB, floorLimitMb = DRIFT_LIMIT_MB } = {}) {
   const got = pairs.filter(p => p && [p.base, p.head].every(r => typeof r.peakMb === "number" && typeof r.forcedFloorMb === "number"));
@@ -770,7 +840,7 @@ export function pooledPairs(own, others) {
 export const releaseKind = version => (/-beta\.\d+$/.test(version ?? "") ? "beta" : "stable");
 /**
  * drift-is-judged-by-its-probe: the one verdict on a probe of main against SCALE_PROBE_BASE, read by both the
- * workflow_run judge (scale-drift-judge.yml, scale-probe.mjs --judge) and a release (releaseDriftDecision), so the two
+ * judge (scale-drift-judge.yml, scale-probe.mjs --judge) and a release (releaseDriftDecision), so the two
  * never disagree. `allow`: a release of `kind` may go ahead. `alert`: the drift alert issue opens or updates ("up": main
  * stepped up, fix it; "down": re-derive the budget; "undecided": PROBE_MAX_PAIRS pairs and it still can't tell).
  *   cleared: cross-runner level, not a step: allow, no alert.

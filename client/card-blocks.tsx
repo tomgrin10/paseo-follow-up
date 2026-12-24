@@ -12,7 +12,7 @@ import { EdgeFade, text, type Theme } from "./kit";
 import { isLight, readable, runningColor, tint, withAlpha, type Colors } from "./theme";
 import { notice } from "./toast-store";
 import { FileRun } from "./rich-text";
-import { CopyButton } from "./copy-text";
+import { CopyBlock } from "./copy-text";
 import { useText } from "./i18n";
 import { cardMediaRpc } from "../shared/contracts";
 import { SecretBlockView } from "./secret-block";
@@ -583,27 +583,26 @@ function CodeBlock({ block, ctx }: { block: { text: string; ref?: string; lang?:
   const font = { fontFamily: mono, fontSize: ctx.compact ? 12 : 11.5, lineHeight: 17 };
   // Code follows Paseo's Code size (Settings > Appearance), as Paseo's own code views do.
   return <TextRole role="code"><View style={{ gap: 4 }}>
-    <View style={{ borderRadius: 7, borderWidth: 1, borderColor: c.border, overflow: "hidden", backgroundColor: c.surface0 }}>
-      {/* Always there, so Copy is on every block without hovering, folded or not. */}
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: 8, borderBottomWidth: 1, borderBottomColor: c.border }}>
-        {!!block.ref && <Icon name="FileCode" size={11} color={c.foregroundMuted} />}
-        {block.ref ? <Pressable accessibilityRole="button" accessibilityLabel={tr("cards.code.copyPath", { path: block.ref })} onPress={() => { void copyText(block.ref!).then(() => notice(tr("cards.code.pathCopied")), () => notice(tr("cards.code.failed"))); }} style={{ flex: 1, minWidth: 0, minHeight: ctx.compact ? 44 : 28, justifyContent: "center" }}>
-          <Text numberOfLines={1} style={[font, { color: c.foregroundMuted, fontSize: 11 }]}>{block.ref}</Text></Pressable> : <View style={{ flex: 1 }} />}
+    {/* A path is a line above the code; without one there is no bar (`copy-looks-like-paseo`). */}
+    <CopyBlock text={block.text} colors={c} style={{ borderRadius: 7, borderWidth: 1, borderColor: c.border, overflow: "hidden", backgroundColor: c.surface0, paddingLeft: 0, ...(block.ref ? { paddingBottom: 4 } : {}) }}
+      head={block.ref ? <>
+        <Icon name="FileCode" size={11} color={c.foregroundMuted} />
+        <Pressable accessibilityRole="button" accessibilityLabel={tr("cards.code.copyPath", { path: block.ref })} onPress={() => { void copyText(block.ref!).then(() => notice(tr("cards.code.pathCopied")), () => notice(tr("cards.code.failed"))); }} style={{ flex: 1, minWidth: 0, minHeight: ctx.compact ? 44 : 28, justifyContent: "center" }}>
+          <Text numberOfLines={1} style={[font, { color: c.foregroundMuted, fontSize: 11 }]}>{block.ref}</Text></Pressable>
         {!!block.lang && <Text style={[font, { color: c.foregroundMuted, fontSize: 11 }]}>{block.lang}</Text>}
-        <CopyButton text={block.text} colors={c} compact={ctx.compact} title={block.ref ? tr("cards.iconLabel.copyCode") : undefined} />
-      </View>
-      <View style={{ paddingVertical: 4 }}>
+      </> : undefined}>
+      {right => <View style={block.ref ? { paddingTop: 4 } : undefined}>
         {shown.map((l, i) => {
           const tone = block.diff ? diffTone(l.text) : null;
           const marked = block.mark?.includes(l.n);
           const bg = marked ? tint(c.statusWarning, c) : tone === "add" ? tint(c.statusSuccess, c) : tone === "del" ? tint(c.statusDanger, c) : undefined;
-          return <View key={i} style={{ flexDirection: "row", backgroundColor: bg, paddingRight: 8 }}>
+          return <View key={i} style={{ flexDirection: "row", backgroundColor: bg, paddingRight: right }}>
             <Text accessibilityElementsHidden importantForAccessibility="no" style={[font, { width: digits * 7.5 + 16, paddingRight: 8, textAlign: "right", color: withAlpha(c.foregroundMuted, 0.75) }]}>{l.n}</Text>
             <Text selectable style={[font, { flex: 1, minWidth: 0, color: c.foreground }, wrapAnywhere]}>{l.text || BLANK}</Text>
           </View>;
         })}
-      </View>
-    </View>
+      </View>}
+    </CopyBlock>
     {lines.length > CARD_VIEW.codeLines && <ShowAll ctx={ctx} open={all} total={lines.length} noun="lines" onPress={() => setAll(!all)} />}
   </View></TextRole>;
 }

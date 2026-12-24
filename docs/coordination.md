@@ -278,6 +278,53 @@ change.
 
 Separately, and not in Follow-up: this repository's own hotspots (see question 2).
 
+## Task updates are heard together
+
+Added 2026-12-22. More than half of a busy main agent's turns were started by another agent's report, and most of those
+reports asked for nothing. So the task is the report: an agent updates its task, and the main agent hears the updates
+together, in its next turn or in one message once it has been idle for ten minutes.
+
+- **Why ten minutes, and not only at the turn's end.** Most reports arrive while the main agent is idle, so holding them
+  to the turn's end saved nothing in a replay of real timings (4% more turns). Ten minutes cut up to 35%; an hour only a
+  little more.
+- **Why finished work may start a turn now.** The count of 876.2 never did (876.3), because each worker also sent a
+  message, which did. Once workers stop sending those, finished work would wait for whatever woke the main agent next.
+  Work still going never starts a turn.
+- **Direct messages stay as they are.** Follow-up never holds or rewrites one: a worker that needs an answer writes.
+
+How it works: [workspaces.md](workspaces.md#tasks-obligations), The task is the report.
+
+## What stopped, and what only waits
+
+Added 2026-12-22, from reading the first planned wakes for stopped tasks one by one. About one in ten was right, a few
+came minutes before the agent went on by itself, and the rest were false: over half of those repeated the same list, a
+third were about an open PR somebody else had to merge, and the others waited for a date or for another task named only
+in the evidence.
+
+- **So a task that waits isn't stopped,** and a list is said once per stop. Against the same log this keeps every right
+  wake and drops nearly nine in ten false ones.
+- **Agents without a task are covered.** Every check started from a task, so an agent on none could die unheard. The
+  agent that started it hears once. In a replay of three days of real timings, that was about 13 messages a day over
+  all agents.
+- **What brings an agent back is never guessed.** Paseo says whether it waits on a job, an agent or a watched PR.
+- **It stays a dry run** until a day of the new log has been read the same way.
+
+How it works: [workspaces.md](workspaces.md#tasks-obligations), When nothing moves a task, its owner hears it.
+
+## How to run agents
+
+Added 2026-12-22. The two size tips of section 1 are gone. They counted lanes, and since almost no task names its files,
+a lane was just a task: they told a main agent with many small tasks to start coordinators. Now a main agent hears one
+short how-to when a second agent it started is at work, which is when the advice can be used, and the load line names who
+writes most.
+
+- **Coordinators aren't the main fix.** They add a hand-off where detail is lost. What reports go through matters more
+  than how deep the tree is, so the how-to leads with tasks and evidence, and one lead per area only when it needs several.
+- **It never asks for silence nobody would notice.** A worker is told to skip its message only while its task updates
+  really reach the main agent.
+
+How it works: [workspaces.md](workspaces.md#tasks-obligations), How to run agents.
+
 ## Questions for the developer
 
 **Q1. Where should a PR's check results and repairs go when a coordinator owns the PR?** Decided 2026-12-15: A.

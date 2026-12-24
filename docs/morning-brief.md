@@ -16,7 +16,26 @@ build on Dispatch's dialog and actions; every source the proxy can reach and Ask
 
 ## The sweep
 
-- **What it reads:** for each state type that counts as the queue (Triage, Backlog, Todo, In Progress by default),
+- **Every Linear server** (`every-linear-server-feeds-the-queue`, invariant 1228): the sweep reads every server that
+  matches the Linear recipe and isn't turned off in Settings → Sources, side by side and in name order, so the order the
+  host lists them in never matters. The recipe is the tools' shape, never a name: a `list_issues` that takes `assignee`
+  and a `get_issue` that takes `id`, neither needing an input the sweep doesn't send (`sends`). A code host's
+  `list_issues` that wants a repository isn't one. Their issues are one queue, which AI priority, Compass and the brief read as before.
+  - **One issue, once:** an issue is its organization (from its link, with the address when that isn't linear.app) and key (`issueId`). Two connections to one
+    organization count it once; two organizations' ENG-42 are two issues. Where only a key fits and two issues share it
+    (a row's Remove, a line's id), the name is `<organization>/<key>` (`refsOf`).
+  - **Its own server:** each issue keeps the server that listed it (`source`). Its pages' cursors, the lookup when it
+    leaves and the developer's user id are that server's. With several servers, Start… sends Dispatch the issue's link,
+    which is read on the server that listed it (`serverOf`); a typed key still goes to the first server.
+  - **One server fails:** the others refresh, and its issues stay as they were last read whole, never as "left". The
+    sweep says it is partial and names the server; Settings → Sources shows each server's own read. A server the host
+    stops listing is treated the same while it is still set up there (`SourceDirectory.configured`), for at most
+    `QUEUE.logDays`. Turned off or removed, its issues go without a line each. A server's first whole read is where its
+    changes start, so its issues aren't all "new".
+  - **Finding them:** a discovery older than `MISS_REDISCOVER_MS` is asked again before a sweep (not on the agent
+    reader, whose morning check does it), so a server that connected later is read.
+  - A workspace holds an issue by its key alone, so a workspace on one organization's ENG-42 counts for the other's too.
+- **What it reads:** on each server, for each state type that counts as the queue (Triage, Backlog, Todo, In Progress by default),
   `linear:list_issues {assignee: "me", state, orderBy: "createdAt", limit: 25, fields: QUEUE_FIELDS}`, following the
   cursor until Linear says there is no next page. Pages stay at 25 because mcpproxy cuts replies near 20 k characters.
   A queue of 150 costs about 7 reads. **By creation time, never update time:** an issue updated while the sweep walks
@@ -24,7 +43,7 @@ build on Dispatch's dialog and actions; every source the proxy can reach and Ask
   doesn't move. (Dispatch's list keeps `updatedAt`: it reads one page, not a walk.)
 - **A cut-off page** (`parseIssuePage(...).whole` false: the JSON didn't parse and only whole issues were salvaged) is
   read again with 10, then 5 issues. Still cut off, the sweep is partial: its end can't be trusted.
-- **Bounded:** at most `QUEUE.pagesMax` (40) pages across every state. Past that the sweep is partial ("1000+ issues").
+- **Bounded:** at most `QUEUE.pagesMax` (40) pages across every state on one server. Past that the sweep is partial ("1000+ issues").
 - **Issues that left:** an issue in the last complete sweep that is missing now gets one `get_issue` (the most urgent
   `QUEUE.lookupsMax`, 20, a sweep) to say why: done, canceled, reassigned (to whom), moved to a state that isn't the
   queue, or gone. The rest read "left your queue".
@@ -32,12 +51,13 @@ build on Dispatch's dialog and actions; every source the proxy can reach and Ask
   means the walk missed it (a page that moved under it). It goes back into this sweep with the lookup's facts, and
   nothing is logged for it beyond what really changed. "Assigned to the developer" is exact, not a name match: the
   lookup asks for `assigneeId`, compared with the developer's Linear user id from `linear:get_user {query: "me"}`
-  (read-only; one call, only in a sweep that has issues to look up, then cached in `linear-queue.json` as `viewer`).
+  (read-only; one call a server, only in a sweep that has issues to look up, then cached in `linear-queue.json` under
+  `sources`).
   With no viewer id (the read failed) the issue reads as left, as before.
 - **Who opened it and when:** QUEUE_FIELDS asks for `createdAt`, `createdBy` and `createdById`; the snapshot keeps them
   as `createdAt`, `creator` and `creatorId` (null in a snapshot from before). They are display only: the diff compares
   priority, due and state as before, so the first sweep that reads them logs nothing. The queue screen says "opened by
-  you" when `creatorId` is the cached `viewer` (a sweep reads `get_user` once when it has creators and no viewer yet),
+  you" when `creatorId` is the cached viewer id on the issue's own server (a sweep reads `get_user` once when it has creators and no viewer yet),
   the creator's name otherwise, and only the age with no creator known. Ages are relative under two weeks ("today",
   "yesterday", "5 days ago"), else a date ("Oct 14", with the year when it isn't this year); the exact date and time are
   the desktop tooltip and part of the row's accessibility label. `linear_queue` returns the same fields per issue, plus
@@ -285,7 +305,7 @@ and Something else.
   Follow-up's own message (`shared/connected-note.ts`; `messageSender` says `setup`, so it never counts as the
   developer's words), which every chat draws as one quiet line, "Linear connected, read 23 issues". That starts a new
   turn, and the panel keeps the card on top of it while setup runs (`KeptConnectCard`). A server's tools decide what it is; its name only says which row offers to try one nobody looked at yet.
-- **Use it**: connected already but not in use. **Try again**: a failed test, with its reason.
+- **Use it**: connected already but not in use, in Claude Code, Codex or Pi (1.0.4 or later). **Try again**: a failed test, with its reason.
 - **No step that can't work.** Behind mcpproxy or an MCP endpoint (a claude.ai connection would never show there) and
   without a claude.ai account the rows have no Connect, and one line says what to do or where the tools come from. A
   server that is no source (a database) is never listed.
@@ -406,9 +426,9 @@ The servers come from one of three hosts behind `SourceDirectory` (`sources-need
 | --- | --- | --- | --- | --- |
 | MCP endpoint (`server/http-mcp.ts`, `shared/http-mcp.ts`) | the developer set one ([below](#the-mcp-endpoint)); tried first, and when it fails the rows below serve, its error on the health line | the servers its listing names, each connected (`listedReadTools`): a tool's `_meta` `paseo-mcp-proxy/server` and `paseo-mcp-proxy/tool` (the MCP Proxy plugin) name it exactly and win, the endpoint's own tools without them skipped; otherwise `<server>__<tool>` (mcpproxy) splits at the first `__`; `<server>_<tool>` (the MCP Proxy plugin; a normalized id ends in `_<hex>`) is split by `singleSplit`, which keeps the segment prefixes whose tools fit a recipe, longest first, dropping a hash suffix every tool of the group carries; with no fit, one source, `endpoint` | `tools/list` (every page), `readOnlyHint: false` and write shapes dropped | `tools/call` in the worker, no process per read |
 | mcpproxy | it is on PATH (it wins; installed but down is its error) | `mcpproxy upstream list -o json` | `mcpproxy tools list --risk read -o json` | `mcpproxy call tool-read` |
-| Agent reader (`server/source-hosts.ts`, `shared/source-hosts.ts`) | no mcpproxy | `claude mcp list` (the claude.ai connectors included), `codex mcp list --json` and `pi mcp list --json` (Pi 0.99+, after `pi --version`; an older Pi: pi-mcp-adapter's config file, names only), with the CLI's health, asking only the harnesses on in Paseo's provider settings (all three while Paseo's providers aren't read yet); a Codex-only or Pi-only server is listed, not read, with a line saying why (no per-call guard on their turns yet) | one guarded fast-model turn per new server (`source-list`): ToolSearch loads its tools by exact name and the reply describes them; only names ToolSearch itself returned are kept, write shapes dropped; kept in `source-tools.json` | one guarded turn per round (`source-read`): reads asked within `ROUND_GATHER_MS` (300 ms) of each other gather into one turn (`a-morning-is-one-read`, invariant 324), each call's result the event stream's `tool_use_result` for that planned call with its exact arguments, never the model's words; a background read of the same call reuses it for 3 h |
+| Agent reader (`server/source-hosts.ts`, `shared/source-hosts.ts`) | no mcpproxy | `claude mcp list` (the claude.ai connectors included), `codex mcp list --json` and `pi mcp list --json` (Pi 0.99+, after `pi --version`; an older Pi: pi-mcp-adapter's config file, names only), with the CLI's health, asking only the harnesses on in Paseo's provider settings (all three while Paseo's providers aren't read yet); a server only a Pi before 1.0.4 lists is not read, with a line saying to update Pi | Codex and Pi list their servers' tools themselves, with no model; Claude Code's take one guarded fast-model turn per new server (`source-list`): ToolSearch loads its tools by exact name and the reply describes them; only names ToolSearch itself returned are kept, write shapes dropped; kept in `source-tools.json` | made by the CLI itself, with no model ([below](#reads-with-no-model)): reads asked within `ROUND_GATHER_MS` (300 ms) of each other gather into one run of each CLI (`a-morning-is-one-read`, invariant 324). A Claude Code too old for that: one guarded turn per round (`source-read`), each call's result the event stream's `tool_use_result` for that planned call with its exact arguments, never the model's words; a background read of the same call reuses it for 3 h |
 
-Both agent-reader turns run on the AI-jobs runner (`outside`, the hourly ceiling, the usage record), always Claude, on
+Both agent-reader turns (Claude Code only) run on the AI-jobs runner (`outside`, the hourly ceiling, the usage record), always Claude, on
 the Summaries role's model when it is Claude and Haiku otherwise, with `--setting-sources ""` (no hooks, settings,
 skills or CLAUDE.md; the claude.ai connectors still load), user-scoped servers passed with `--mcp-config` from Claude
 Code's own file, and the job guard granting exactly ToolSearch and the planned tool. Each read names whose it is
@@ -424,7 +444,17 @@ mcp list` ~8 s for 23 servers.
 
 ### The MCP endpoint
 
-One Streamable HTTP MCP endpoint the developer sets in Settings → Sources → Connections (the MCP endpoint fold), or an
+In Settings → Sources → Connections, the MCP endpoint fold takes the address and the key itself, in a masked box
+(`follow.endpoint-key`, `server/endpoint-key.ts`). The key is checked at that address as it is pasted and kept only when
+it works, in Follow-up's own file (`mcp-endpoint/key-…`, mode 0600, a new name per key, so a session opened with the old
+one is never used again); its box is emptied with the answer, which never carries it. When nothing answered, the key stays
+in its box for another try. Changing the address never sends the key by itself (a half-typed one could be someone else's),
+and a pasted key goes only to the address it was pasted for: a change of the address, by anyone, needs it again. A key
+refused in `Authorization` is tried once in `X-API-Key` at the same address, and the header that worked is saved. **Stop
+using it**, a new key or another key file deletes our own file, never one of the developer's. No agent tool reaches the
+call. A key file the developer already has, and the header, are one fold down.
+
+The setting is one Streamable HTTP MCP endpoint the developer sets there, or an
 agent with `set_compass` `inputs.endpoint` (`set_brief_sources` `endpoint`): `{ url, keyFile, header }`, kept as
 `morning-brief.json`'s `sources.endpoint`. `keyFile` is an absolute path to a regular file (no link) owned by the user
 Paseo runs as and readable by its owner only (mode 0600 or 0400) holding the key on one line; it is opened once without
@@ -457,7 +487,8 @@ error.
 
 **Discovery:** the host's tool list (every read-only tool: its server, name, description and input schema) and its
 server list (each server's own state). The tool list is read the first time any reader
-needs a tool, and again only when Settings → Morning brief opens, on Check sources again and once on a workday morning
+needs a tool, and again only when Settings → Morning brief opens, on Check sources again, before a sweep when it is over 10 minutes
+old (another Linear server may have connected since) and once on a workday morning
 after the sweep time (`BriefSources.tick`, from the worker's loop: `the-brief-has-one-timer`). The RPCs answer at once
 from what is known; a check or a Retry runs after the reply and the card polls every 1.5 s until it's done.
 
@@ -478,6 +509,32 @@ is listed under "more Follow-up can't read", folded, with no switch. On the agen
 aren't listed yet is folded there too ("more not read"), with a switch: turning it on lists its tools (one fast-model
 turn), and an Ask source found that way stays off until previewed. The developer's own chat id is read
 from the chat tool's description at run time.
+
+#### Reads with no model
+
+(`a-read-needs-no-model`, invariant 1203; `server/cli-reads.ts`.) Each agent CLI is already connected and signed in to
+its servers, and makes the read itself. Follow-up never reads its tokens. A round's reads share one run of each CLI
+(`runHost`), each call with its own time, so one that hangs or fails costs only itself; Codex's and Claude Code's
+replies are delivered one by one as they come, Pi's together. When the read is done the CLI's
+input is closed and it ends its servers before it is killed; whatever is left in its process group then is ended too.
+
+Pi's result has two parts: `content` is its text for a model, cut above 20 KiB, and `structuredContent` is the server's
+own result, which is the one read. The whole text Pi also writes to a file goes into the run's folder and is deleted
+with it. Pi names a tool `mcp__<server>__<tool>` and shortens that above 64 characters, so whose a tool is comes from its
+namespace, and its own name from `pi mcp list --json`. A shortened tool that list doesn't have isn't listed: its name no
+longer says whether it changes things.
+
+| CLI | How | Kept off for the run | Too old |
+| --- | --- | --- | --- |
+| Codex | `codex app-server`: `mcpServerStatus/list` for the tools, `mcpServer/tool/call` for a read | hooks (`--disable hooks`); the other servers, by the thread's config (a plugin's too: `switchedOff`; one with a dot in its name stays on, and a Codex that refuses reads with all of them on) | the row says to update it |
+| Claude Code | `mcp_call` on the stream-json control channel, the reply marked as not for the model; a new server's tools still take one listing turn | settings, hooks, skills, its own tools; user-scoped servers not being read | the guarded turn reads, and it's asked again after a day (`CLAUDE_AGAIN_MS`) |
+| Pi 1.0.4+ | an extension of ours whose model is a script (`PI_EXTENSION`): it calls our one tool, which makes the planned calls | extensions, skills, prompts, context files; the other servers, by a project entry in the run's own folder | the row says to update it |
+
+A check lists Codex's and Pi's servers again each time, and opening Settings lists a new one once, for
+`VIEW_LIST_MS` (10 s) at most, the CLI's start included, since neither takes a model. A server that didn't start keeps
+its last listing and its row says why (`listError`); its reads go on, since a failed listing isn't the server's own
+health. Text in a reply leads only to reads on that same server (`a-reply-leads-only-to-its-own-server`, invariant
+1203.2).
 
 **Only reads** (`sources-are-read-only`): `SourceDirectory` is the one place that reads: `mcpproxy call` is always
 `tool-read`, and the agent reader's grant is the one planned tool; never a tool whose name has a write shape
@@ -505,7 +562,7 @@ that was down when the worker first asked is found once it's back. A failed disc
 **Health per source:** `ok`; `sign-in` (the server waits for an OAuth sign-in, in its host's words: a claude.ai
 connector is connected in claude.ai's Connectors settings, a Claude Code server with /mcp, an mcpproxy one through
 mcpproxy, since a headless host can't open a browser); `failed` (not connected, quarantined, or the last read's one
-line, with Retry; a sign-in row has Check again and the command to copy); `off` (turned off here, in mcpproxy, or a Codex-only server: "Reads need Claude Code or mcpproxy."). A good test read (the connect card, setup) counts as a read, so a tool connected again is healthy at once. The last read is the newest of the ranker's run (chat,
+line, with Retry; a sign-in row has Check again and the command to copy); `off` (turned off here, in mcpproxy, or a server only a Pi before 1.0.4 has). A good test read (the connect card, setup) counts as a read, so a tool connected again is healthy at once. The last read is the newest of the ranker's run (chat,
 calendar, mail, GitHub; `ranker.json` keeps each failed source's line), the sweep (Linear) and a Retry. A source turned
 off is skipped by the ranker (shown as off, not failed) and by Compass.
 
@@ -556,7 +613,7 @@ the model does with them, a call still has to pass validation and a link still h
 
 | | Reads | Model calls |
 | --- | --- | --- |
-| A morning sweep of 150 issues | about 7, plus up to 20 for issues that left (and one `get_user`, once ever) | 0 |
+| A morning sweep of 150 issues (per Linear server) | about 7, plus up to 20 for issues that left (and one `get_user`, once ever) | 0 |
 | The ranker | none of its own (it reads the snapshot) | unchanged |
 | This week's plan | none of its own: it arrives with Compass's read | 0; a new link's title is the ranker's daily plan read |
 | Chat, calendar, mail (in the ranker's run) | 2 chat, 1 calendar, 1 mail (off by default) | 0 |

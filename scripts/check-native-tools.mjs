@@ -6,9 +6,11 @@
 // server (one node mcp.mjs per agent once a real Claude/Codex runs it) and how many get the daemon's MCP. Then it
 // calls Follow-up's tools over that MCP as the first agent, the way Claude or Codex would.
 //
-//   node scripts/check-native-tools.mjs [--agents 10] [--stdio] [--json]
+//   node scripts/check-native-tools.mjs [--agents 10] [--stdio] [--hand-off] [--json]
 //
 // --stdio forces the per-agent bridge (the pre-1.4.0-beta.2 behaviour) for comparison.
+// --hand-off runs only the case of an agent that starts another agent; it also runs on Paseo 0.16+ (HARNESS_PASEO=newest),
+// where a plugin reload no longer detaches the tools the way the full run expects.
 import assert from "node:assert/strict";
 import { spawn, execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -31,7 +33,7 @@ try { await exec("paseo", ["--version"], { timeout: 30_000 }); } catch {
   console.warn(`${message} Skipping.`); process.exit(0);
 }
 const arg = (name, fallback) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : fallback; };
-const N = Number(arg("agents", "10")); const STDIO = process.argv.includes("--stdio");
+const N = Number(arg("agents", "10")); const STDIO = process.argv.includes("--stdio"); const HAND_OFF = process.argv.includes("--hand-off");
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const root = await mkdtemp(join(tmpdir(), "follow-native-"));
 const home = join(root, "home"); const fixture = join(root, "fixture"); const plugin = join(root, "plugin");
@@ -51,6 +53,16 @@ async function mcp(server, session, body) {
   if (json.error) throw new Error(`${body.method}: ${json.error.message}`);
   return json.result;
 }
+
+/** A tool call's JSON reply. Follow-up can put changed session instructions before it, in the same text or its own part. */
+const replyJson = reply => {
+  const text = (reply.content ?? []).map(p => p.text ?? "").join("\n");
+  for (let at = text.startsWith("{") ? 0 : text.indexOf("\n{") + 1; at > 0 || text.startsWith("{"); at = text.indexOf("\n{", at) + 1) {
+    try { return JSON.parse(text.slice(at)); } catch {}
+    if (text.indexOf("\n{", at) < 0) break;
+  }
+  throw new Error(`no JSON in the reply: ${text.slice(0, 300)}`);
+};
 
 try {
   await mkdir(home, { recursive: true }); await mkdir(fixture, { recursive: true }); await mkdir(plugin);
@@ -82,7 +94,7 @@ try {
   const result = { mode: STDIO ? "stdio" : "native", agents: N, followUpStdioServers: stdioServers, agentsWithPaseoMcp: paseoMcp, followTools: 0, call: null };
   // Call Follow-up's tools over the daemon's MCP as the first agent, after tracking its workspace.
   const server = Object.values(configs[0].mcpServers ?? {}).find(s => s?.type === "http");
-  if (server) {
+  if (server && !HAND_OFF) {
     await client.invokePluginRpc("follow-up", "follow.activate", { workspaceId: created[0].workspaceId });
     const session = {};
     await mcp(server, session, { id: 1, method: "initialize", params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "follow-native-check", version: "1" } } });
@@ -92,7 +104,7 @@ try {
     if (!STDIO) {
       assert.ok(tools.includes("follow_workspace_status") && tools.includes("follow_register_pr"), `follow_ tools listed: ${tools.join(", ")}`);
       const reply = await mcp(server, session, { id: 3, method: "tools/call", params: { name: "follow_workspace_status", arguments: {} } });
-      const status = JSON.parse(reply.content[0].text);
+      const status = replyJson(reply);
       assert.equal(status.id, created[0].workspaceId, "the daemon's caller identity resolves the agent's own workspace");
       result.call = { tool: "follow_workspace_status", workspaceId: status.id, detail: status.detail };
 
@@ -120,7 +132,7 @@ try {
       const server2 = Object.values(reopened.mcpServers ?? {}).find(s => s?.type === "http"); const session2 = {};
       await mcp(server2, session2, { id: 1, method: "initialize", params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "follow-native-check", version: "1" } } });
       await mcp(server2, session2, { method: "notifications/initialized" });
-      const again = JSON.parse((await mcp(server2, session2, { id: 2, method: "tools/call", params: { name: "follow_workspace_status", arguments: {} } })).content[0].text);
+      const again = replyJson(await mcp(server2, session2, { id: 2, method: "tools/call", params: { name: "follow_workspace_status", arguments: {} } }));
       assert.equal(again.id, created[0].workspaceId, "follow_workspace_status works again after the reload");
       result.reload = { midTurnNative: "fails (detached)", midTurnBridge: "ok", afterNextPrompt: "ok" };
     }
@@ -138,9 +150,51 @@ try {
   const tracked = (await client.invokePluginRpc("follow-up", "follow.get", { workspaceId: trackedWorkspace.id })).workspace;
   assert.equal(tracked?.mainAgentId, trackedAgent.id, "its workspace is tracked from that first session");
   result.firstSession = { tools: first.env.FOLLOW_UP_TOOLS, tracked: true };
+  // a-hand-off-carries-its-task, a-task-s-agent-updates-its-task: an agent another agent starts with Paseo's create_agent links to the task its brief names,
+  // and registers that task's PR itself. Paseo keeps such a brief as an agent note, so only a real daemon proves the path.
+  if (!STDIO) {
+    const asAgent = async agentId => {
+      const config = JSON.parse(await readFile(join(home, `fixture-agent-config-${agentId}.json`), "utf8"));
+      const at = Object.values(config.mcpServers ?? {}).find(s => s?.type === "http"); const session = {}; let id = 1;
+      await mcp(at, session, { id: id++, method: "initialize", params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "follow-native-check", version: "1" } } });
+      await mcp(at, session, { method: "notifications/initialized" });
+      const raw = async (name, args) => {
+        const reply = await mcp(at, session, { id: id++, method: "tools/call", params: { name, arguments: args } });
+        if (reply.isError) throw new Error(`${name}: ${reply.content?.map(p => p.text).join(" ")}`);
+        return reply;
+      };
+      const call = async (name, args) => { const reply = await raw(name, args); return reply.structuredContent ?? replyJson(reply); };
+      return Object.assign(call, { text: async (name, args) => (await raw(name, args)).content?.map(p => p.text ?? "").join("\n") ?? "" });
+    };
+    const main = await asAgent(trackedAgent.id);
+    const made = await main("follow_update_obligation", { title: "Tidy the copy", status: "working" });
+    const taskId = (made.obligation ?? made).id;
+    const child = await main("create_agent", { title: "Copy tidier", provider: "followup-fixture/fixture", initialPrompt: `Task ${taskId.slice(0, 8)}: tidy the copy.`, relationship: { kind: "subagent" }, workspace: { kind: "current" } });
+    const childId = child.agentId ?? child.id;
+    const task = async () => (await client.invokePluginRpc("follow-up", "follow.get", { workspaceId: trackedWorkspace.id })).workspace.obligations.find(o => o.id === taskId);
+    for (let i = 0; i < 60 && !(await task())?.linked?.length; i++) await sleep(250);
+    assert.deepEqual((await task()).linked?.map(l => l.agentId), [childId], "the agent another agent started is linked to the task its brief names");
+    const worker = await asAgent(childId);
+    await worker("follow_register_pr", { repo: "example/app", number: 7, stack: "tidy-copy" });
+    const pr = (await client.invokePluginRpc("follow-up", "follow.get", { workspaceId: trackedWorkspace.id })).workspace.prs.find(p => p.number === 7);
+    assert.equal(pr?.registeredAgentId, childId, "and registers its task's PR as its owner");
+    // the-task-is-the-report: the main agent (no hook runs in this provider) hears the update in its next Follow-up reply,
+    // once; in the dry run it hears nothing and task-updates.jsonl has the words.
+    const report = (status, evidence) => worker.text("follow_update_obligation", { id: taskId, status, evidence });
+    const look = () => main.text("follow_workspace_status", {});
+    assert.doesNotMatch(await report("working", "Half the copy tidied"), /will hear this/, "a dry run promises nothing");
+    assert.doesNotMatch(await look(), /since you last heard/, "a dry run says nothing");
+    const updateLog = async () => (await readFile(join(home, "plugin-data/follow-up/task-updates.jsonl"), "utf8")).trim().split("\n").map(l => JSON.parse(l));
+    assert.deepEqual((await updateLog()).map(l => [l.how, l.dryRun]), [["reply", true]], "and logs it");
+    await client.invokePluginRpc("follow-up", "follow.set-agent-setting", { task_updates: { dry_run: false } });
+    assert.match(await report("done", "Copy tidied and checked"), /will hear this/, "live: the agent is told no message is needed");
+    assert.match(await look(), /1 task was updated since you last heard:\n- Done: .*Copy tidied and checked/, "the main agent hears it");
+    assert.doesNotMatch(await look(), /since you last heard/, "once");
+    result.handOff = { linked: true, registered: true, heard: true };
+  }
   const pid = Number((await readFile(join(home, "plugin-data/follow-up/worker.lock"), "utf8").catch(() => "")).split(":")[0]);
   if (pid > 0) result.workerRssMb = Math.round(Number(/VmRSS:\s+(\d+)/.exec(await readFile(`/proc/${pid}/status`, "utf8"))[1]) / 1024);
-  if (STDIO) assert.equal(stdioServers, N, "stdio mode: one bridge per root agent"); else { assert.equal(stdioServers, 0, "native mode: no per-agent bridge"); assert.equal(result.followTools > 0, true); }
+  if (STDIO) assert.equal(stdioServers, N, "stdio mode: one bridge per root agent"); else { assert.equal(stdioServers, 0, "native mode: no per-agent bridge"); if (!HAND_OFF) assert.equal(result.followTools > 0, true); }
   console.log(process.argv.includes("--json") ? JSON.stringify(result) : result);
 } catch (error) { process.exitCode = 1; throw error; } finally {
   await client?.close().catch(() => {});
