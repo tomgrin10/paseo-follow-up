@@ -18,13 +18,18 @@ import { safeLink } from "../shared/alerts";
 type OpenBrowser = (input: { url: string; workspaceId: string; serverId?: string }) => void;
 type Browser = { open: OpenBrowser; serverId?: string };
 const browsers: Browser[] = [];
+/**
+ * The last browser a surface had, kept after it closes: Paseo gives none to a plugin's settings page, where a sign-in
+ * starts too. Its `openBrowser` belongs to the app, not to the surface. Only sign-ins use it.
+ */
+let lastBrowser: Browser | null = null;
 
 /** Registers a surface's `navigation.openBrowser`, if its host has one; returns the unregister. */
 export function registerBrowser(navigation: unknown, serverId?: string): () => void {
   const open = (navigation as { openBrowser?: unknown } | null | undefined)?.openBrowser;
   if (typeof open !== "function") return () => undefined;
   const entry: Browser = { open: open as OpenBrowser, ...(serverId ? { serverId } : {}) };
-  browsers.push(entry);
+  browsers.push(entry); lastBrowser = entry;
   return () => { const i = browsers.indexOf(entry); if (i >= 0) browsers.splice(i, 1); };
 }
 
@@ -61,6 +66,23 @@ export async function openLink(url: string, at: { workspaceId?: string | null } 
     return;
   }
   await openExternalUrl(url);
+}
+
+const signInBrowser = () => browsers[browsers.length - 1] ?? lastBrowser;
+/**
+ * Whether a sign-in can open in a Paseo browser tab here (Paseo's desktop app), where a localhost page reaches the host.
+ * Not when Settings is the first thing opened: no surface has had a browser yet.
+ */
+export const canOpenInPaseo = (workspaceId: string | null | undefined): boolean => !!workspaceId && !!signInBrowser();
+/**
+ * A sign-in that ends on a localhost page of the host: in Paseo's own browser tab, which reaches it from any machine. Any
+ * other https page opens there only from here; false when there is no such browser.
+ */
+export function openInPaseo(url: string, workspaceId: string | null | undefined): boolean {
+  const browser = signInBrowser();
+  if (!browser || !workspaceId || !safeLink(url)) return false;
+  // Paseo throws when the workspace isn't on this host any more.
+  try { browser.open({ url, workspaceId, ...(browser.serverId ? { serverId: browser.serverId } : {}) }); return true; } catch { return false; }
 }
 
 /** Fire and forget: what every link press does. */

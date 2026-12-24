@@ -30,7 +30,6 @@ import { linearQueueInputSchema } from "../shared/contracts";
 import { REPLY_MAX as ITEM_REPLY_MAX } from "../shared/item-reply";
 import { briefPlanInputSchema, compassSetSchema, planChangeSchema, queueChangeSchema } from "../shared/morning-brief";
 import { sourcesChangeSchema } from "../shared/brief-sources";
-import { connectInputSchema } from "../shared/source-setup";
 import { noteActionBase } from "../shared/compass";
 import { boundDone, newestFirst, pageInput } from "../shared/paged";
 import { compareVersions } from "../shared/version";
@@ -202,12 +201,9 @@ export const RPC_TOOLS: readonly RpcTool[] = [
   { name: "daily_brief", rpc: "follow.daily-message", kind: "read", input: none }, // daily_message's old name (one minor)
   // The daily message (invariant 323): daily_message reads the same file the row, the card and the message draw.
   { name: "daily_message", rpc: "follow.daily-message", kind: "read", input: none },
-  // Setup by conversation (shared/source-setup.ts): the scan and a test read; connect is planned (the dry run shows the
-  // exact command, invariant 340); a sign-in link, or finishing a CLI login with the pasted address (invariant 341).
+  // Setup by conversation (shared/source-setup.ts): the scan and a test read. Setup adds no server and signs none in.
   { name: "sources_scan", rpc: "follow.sources-scan", kind: "read", input: none },
   { name: "source_test", rpc: "follow.source-test", kind: "read", input: z.strictObject({ server: id }) },
-  { name: "source_connect", rpc: "follow.source-connect", kind: "planned", before: { rpc: "follow.source-connect-plan", input: ({ planId: _p, confirm: _c, ...a }) => a }, input: connectInputSchema.extend(confirm) },
-  { name: "source_sign_in", rpc: "follow.source-sign-in", kind: "write", input: z.strictObject({ server: id, callback: z.string().max(4000).optional() }) },
   { name: "regenerate_day", rpc: "follow.regenerate-day", kind: "planned", before: { rpc: "follow.daily-message" }, input: z.strictObject({ ...confirm }), toRpc: () => ({}) },
   // Questions still asking in full; settled ones (answers up to 4000 characters, read or not) as the newest few and a count:
   // 30 days of unread answers would run past TOOL_BUDGET. state=open narrows to the unread ones, and offset/limit pages them.
@@ -470,6 +466,7 @@ export const PARITY: Record<string, { tools: readonly string[]; note?: string } 
   "follow.inbox-list": { tools: ["inbox_list"] },
   "follow.context-ask": { tools: ["ask_context"] },
   "follow.catch-up-note": { exempt: "The developer's own note to a card's agent; an agent messages another agent with Paseo's send_agent_prompt, and reads what was sent with catch_up_deck (each card's `sent`)." },
+  "follow.answer-image": { exempt: "Draws the picture on an answered card, read-only; the agent the answer went to got the image itself with the message." },
   "follow.attachment-image": { exempt: "Draws the thumbnail of an image Paseo attached to a message, read-only; an agent reads that file with its own tools, and nothing changes." },
   "follow.image-support": { exempt: "The field's warning before Send. An agent's tool passes image paths to the same RPCs, and the server leaves images off for a recipient that can't take them and says so in the message (imageSupport), so a tool never has to ask first." },
   "follow.context-list": { tools: ["context_requests"] },
@@ -538,9 +535,9 @@ export const PARITY: Record<string, { tools: readonly string[]; note?: string } 
   // The daily message: read it, Regenerate it (each action item's Open a workspace is dispatch).
   "follow.daily-message": { tools: ["daily_message", "daily_brief", "dispatch"] },
   "follow.regenerate-day": { tools: ["regenerate_day", "sweep_queue"] },
-  "follow.source-connect": { tools: ["source_connect"], note: "The connect card's Apply; an agent's confirm (a stdio command asks the developer first, invariant 310)." },
-  "follow.source-sign-in": { tools: ["source_sign_in"] },
   "follow.source-setup-start": { tools: ["overseer_ask"], note: "Set up starts the Assistant and asks it to set up the developer's sources: overseer_ask with that request is the same path." },
+  "follow.connect-tools": { tools: ["sources_scan"], note: "The connect card's rows; the scan lists the same servers with their health." },
+  "follow.connect-tool": { tools: ["source_test", "set_compass", "install_recommended"], note: "Connect opens claude.ai or MCP Proxy's sign-in in the developer's browser, which no agent can; what it then does by itself is source_test and turning the source on (set_compass). Finishing a sign-in from a pasted address is the person's own (setup never asks for one). Installing MCP Proxy is install_recommended; adding a server there is MCP Proxy's own agent tools." },
   "follow.source-setup-state": { exempt: "The panel's layout (setup mode) and its Done; the Assistant finishes setup with set_compass and needs no state." },
   "follow.daily-message-seen": { exempt: "Marks that the developer opened today's message (the Assistant row's dot). It is their view state: an agent reading daily_message hasn't seen it for them." },
   // The peek (client/turn-view.tsx): read-only, draws what an agent's chat already shows.

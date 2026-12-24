@@ -13,6 +13,7 @@ import { deliveryReceiptSchema, deliveryStatus } from "./queue";
 import { defineSettings } from "@getpaseo/plugin";
 import { lazySchema } from "./lazy-schema";
 import { optionWords } from "./option-label";
+import { imageRefSchema, wordsOrImages } from "./images";
 
 export const QUESTION_MODES = ["stop", "work-around", "keep-building"] as const;
 export type QuestionMode = (typeof QUESTION_MODES)[number];
@@ -69,6 +70,8 @@ export const questionLinkSchema = lazySchema(() => z.object({ url: httpUrl.optio
 export const answerSchema = lazySchema(() => z.object({
   choice: z.string().trim().max(200),
   words: z.string().trim().max(2000).optional(),
+  /** The images it was sent with (server/image-store.ts `keep`): the recorded answer shows them. */
+  images: z.array(imageRefSchema).optional(),
   at: z.string(),
   by: z.enum(["developer", "agent"]),
   /** An agent answered another agent's question on the developer's behalf (answer_question): which one (shared/actor.ts). */
@@ -221,6 +224,8 @@ export const isOther = (choice: string | null | undefined) => choice === OTHER;
 
 /** Under a disabled Send while Something else has no words yet. The brief card says the same. */
 export const OWN_ANSWER_HINT = "Write your answer, then send it.";
+/** The answer field's placeholder once an image is there: the image is the answer, words are extra. */
+export const ADD_WORDS = "Add words (optional)";
 /** Under a disabled Send while nothing is picked: names the way to write your own, too. */
 export const PICK_HINT = "Pick an option, or Something else to write your own.";
 
@@ -260,15 +265,17 @@ export type AnswerDraft = {
   /** Remove note is on offer: the field is a note the developer opened. */
   canRemoveNote: boolean;
 };
-export function answerDraft(q: { id: string; options: readonly { letter?: string; label?: string }[] }, s: { choice: string | null; words: string; noteOpen: boolean }): AnswerDraft {
-  const words = s.words.trim();
-  if (!q.options.length) return { field: "answer", own: false, answer: words || null, words: undefined, placeholder: "Write your answer for the agent…", heading: null, label: `Your answer to ${q.id}`, hint: null, canAddNote: false, canRemoveNote: false };
-  const own = isOther(s.choice) || (!s.choice && !!words);
-  if (own) return { field: "answer", own, answer: words ? OTHER : null, words: words || undefined, placeholder: "Your answer (required)", heading: "Your answer", label: `Your answer to ${q.id}, required`, hint: words ? null : OWN_ANSWER_HINT, canAddNote: false, canRemoveNote: false };
+export function answerDraft(q: { id: string; options: readonly { letter?: string; label?: string }[] }, s: { choice: string | null; words: string; noteOpen: boolean; /** Images on the field: alone they are enough to send (an-image-alone-is-enough). */ images?: number }): AnswerDraft {
+  const n = s.images ?? 0;
+  const typed = s.words.trim();
+  const words = wordsOrImages(typed, n, "answer");
+  if (!q.options.length) return { field: "answer", own: false, answer: words || null, words: undefined, placeholder: n ? ADD_WORDS : "Write your answer for the agent…", heading: null, label: `Your answer to ${q.id}`, hint: null, canAddNote: false, canRemoveNote: false };
+  const own = isOther(s.choice) || (!s.choice && !!typed);
+  if (own) return { field: "answer", own, answer: words ? OTHER : null, words: words || undefined, placeholder: n ? ADD_WORDS : "Your answer (required)", heading: "Your answer", label: `Your answer to ${q.id}, ${n ? "optional" : "required"}`, hint: words ? null : OWN_ANSWER_HINT, canAddNote: false, canRemoveNote: false };
   // A lettered pick: the field is a note, shown once asked for (or once it holds words, e.g. Something else's words
   // kept when the developer picks a letter after all, so they read as the note they now are).
-  const field = s.choice && (s.noteOpen || !!words) ? "note" as const : null;
-  return { field, own, answer: s.choice, words: field && words ? words : undefined, placeholder: "Add a note (optional)", heading: s.choice ? noteHeading(q, s.choice) : null,
+  const field = s.choice && (s.noteOpen || !!typed || !!n) ? "note" as const : null;
+  return { field, own, answer: s.choice, words: field ? wordsOrImages(typed, n, "note") || undefined : undefined, placeholder: "Add a note (optional)", heading: s.choice ? noteHeading(q, s.choice) : null,
     label: `Note for the agent, sent with ${s.choice} on ${q.id}, optional`, hint: s.choice ? null : PICK_HINT, canAddNote: !!s.choice && !field, canRemoveNote: field === "note" };
 }
 /** "Note, sent with A · The English text": the option by name too, since it may have scrolled out of view. */

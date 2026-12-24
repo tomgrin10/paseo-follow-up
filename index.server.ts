@@ -259,7 +259,11 @@ import { liveRun, NoSourceError, sourceDirectory } from "./server/source-tools";
 import { AgentReader, SourceToolsStore } from "./server/source-hosts";
 import { HttpMcpHost } from "./server/http-mcp";
 import { anySourceOn, SourceSetup, SourceSetupStore } from "./server/source-setup";
+import { connectedNote } from "./shared/connected-note";
 import { countedAlerts, INVITE_KEY } from "./shared/source-setup";
+import { toolName } from "./shared/connect-tools";
+import { ConnectTools } from "./server/connect-tools";
+import { McpProxy } from "./server/mcp-proxy";
 import { EndpointKeys } from "./server/endpoint-key";
 import { SecretRequests, withSecretWrites } from "./server/secret-requests";
 import { SECRET_SOURCE, secretLifetimeOf, secretRequestIdOf } from "./shared/secret-requests";
@@ -781,6 +785,7 @@ export default function contribute(host: PluginServerContext) {
   let morningBrief: MorningBrief | null = null;
   let briefSources: BriefSources | null = null;
   let sourceSetup: SourceSetup | null = null;
+  let connectTools: ConnectTools | null = null;
   let compass: Compass | null = null;
   // Whether an app client is open (set once the home feed exists), and when a 0.15 client last polled priorities.
   let appOpen: () => boolean = () => false;
@@ -1060,15 +1065,19 @@ export default function contribute(host: PluginServerContext) {
     runLine: (agentId, say) => runLineFor(agentId, say),
     hooksRun: provider => baseProvider(provider) === "codex" ? codexHooks.hooksRun(codexHomeNow) : null,
   });
+  /** Whether a reply's recorded answer carries this image (a question's answer, or a brief's). */
+  const recordedIn = (out: unknown, id: string) => { const o = out as { question?: Question; answerImages?: ImageRef[] } | null; return [...o?.question?.answer?.images ?? [], ...o?.answerImages ?? []].some(r => r.id === id); };
   /**
    * Stores a field's pasted images, runs the action with their refs, and removes any the action didn't queue (a
    * repeated answer, an ask already open, a refusal): only a queue item keeps an image file.
    */
-  const withImages = async <T>(uploads: ImageUpload[] | undefined, run: (refs: ImageRef[]) => Promise<T>): Promise<T> => {
+  const withImages = async <T>(uploads: ImageUpload[] | undefined, run: (refs: ImageRef[]) => Promise<T>, recorded = false): Promise<T> => {
     const refs = await imageStore.save(uploads);
+    // An answer's pictures stay for its card once the queue has sent its own copy.
+    if (recorded) await imageStore.keep(refs);
     const unqueued = () => { const live = new Set(queue.imageIds()); return refs.filter(r => !live.has(r.id)); };
-    try { const out = await run(refs); if (refs.length) await imageStore.remove(unqueued()); return out; }
-    catch (error) { await imageStore.remove(unqueued()); throw error; }
+    try { const out = await run(refs); if (refs.length) { const gone = unqueued(); await imageStore.remove(gone); if (recorded) { await imageStore.drop(gone.filter(r => !recordedIn(out, r.id))); await imageStore.trim(); } } return out; }
+    catch (error) { await imageStore.remove(unqueued()); if (recorded) await imageStore.drop(refs); throw error; }
   };
   /**
    * What the bridge and the Stop hook read: is the inbox on, may agents be nudged, who has a prompt showing, and the
@@ -2085,7 +2094,7 @@ export default function contribute(host: PluginServerContext) {
   handle(rpc.answerQuestionRpc, async ({ workspaceId, questionId, choice, words, action, images, asked, askedText }, context) => {
     await requireReady();
     // Images go only with a send (Copy and Put in chat send nothing).
-    return withImages(action === "send" || action === "resend" ? images : undefined, refs => engine.answer(workspaceId, questionId, choice, words, action, actorOf(context), refs, asked, askedText));
+    return withImages(action === "send" || action === "resend" ? images : undefined, refs => engine.answer(workspaceId, questionId, choice, words, action, actorOf(context), refs, asked, askedText), true);
   });
   handle(rpc.declareDoneRpc, async ({ agentId, summary }, { paseo }) => {
     await requireReady();
@@ -2561,9 +2570,10 @@ export default function contribute(host: PluginServerContext) {
   handle(rpc.sendToPaseoRpc, async ({ fresh }) => sendToPaseo.view(!!fresh));
   handle(rpc.setUpSendToPaseoRpc, async ({ action }) => action === "install" ? sendToPaseo.install() : sendToPaseo.enable());
   // Works well with (shared/works-well.ts): read on demand, never on a timer; Install through Paseo's own plugin install.
+  const listedPlugin = new ListedPlugin({ fetch: (url, init) => fetch(url, init), log: line => console.warn(`[follow-up] ${line}`) });
   const worksWell = new WorksWell({
     listPlugins: fresh => pluginList.read(fresh ? { fresh: true } : { maxAgeMs: WORKS_CACHE_MS }) as Promise<readonly PluginRow[] | null>,
-    install: installPlugin, paseo: () => hostVersion(), listed: new ListedPlugin({ fetch: (url, init) => fetch(url, init), log: line => console.warn(`[follow-up] ${line}`) }),
+    install: installPlugin, paseo: () => hostVersion(), listed: listedPlugin,
     log: line => console.warn(`[follow-up] ${line}`),
   });
   handle(rpc.worksWellRpc, async ({ fresh }) => worksWell.view(!!fresh));
@@ -2983,6 +2993,7 @@ export default function contribute(host: PluginServerContext) {
   // The Overseer's ask goes straight to it (Overseer.ask, not the queue): its images are sent from memory, never stored.
   handle(rpc.overseerAskRpc, async ({ text, images }, { paseo }) => { await requireReady(); seen(paseo); await overseer!.ask(paseo as unknown as OverseerPaseo, text, images?.map(i => ({ data: i.data, mimeType: i.mimeType }))); return overseerStatus(); });
   // An attached image's thumbnail in agent text: a Paseo attachment path only, read-only (readAttachmentImage).
+  handle(rpc.answerImageRpc, async ({ id, mimeType }) => imageStore.answerImage({ id, mimeType }));
   handle(rpc.attachmentImageRpc, async ({ src }) => readAttachmentImage(src));
   handle(rpc.imageSupportRpc, async ({ target }) => {
     await requireReady();
@@ -3633,11 +3644,13 @@ export default function contribute(host: PluginServerContext) {
   sourceDirectory().useAgent(agentReader);
   // The MCP endpoint the developer set (server/http-mcp.ts): tried before mcpproxy and the agent reader, in this worker.
   sourceDirectory().useHttp(new HttpMcpHost(async () => (await morningBriefStore.read()).sources.endpoint ?? null));
+  // MCP Proxy beside the usual host, once a tool was connected through it (connect-through-mcp-proxy).
+  sourceDirectory().useLinked(new HttpMcpHost(async () => (await morningBriefStore.read()).sources.linked ?? null));
   // The brief's sources (server/brief-sources.ts): what the host has, the switches, each source's health, Retry.
   briefSources = new BriefSources({
     store: morningBriefStore, tools: sourceDirectory(), deviceZone: () => clientTimeZone, keys: new EndpointKeys(join(directory, "mcp-endpoint")),
     ranker: async () => { const s = await ranker!.state(); return { lastRunAt: s.lastRunAt, health: s.health, errors: s.errors }; },
-    sweep: () => linearQueue!.lastSweep(),
+    sweep: () => linearQueue!.lastSweep(), tested: async () => await sourceSetup?.testedLines() ?? {},
     githubAccounts: () => githubApi().accounts(),
     probe: async (id, server) => {
       if (!await gate("compass:read")) throw new Error(featureOffMessage("compass"));
@@ -3657,11 +3670,26 @@ export default function contribute(host: PluginServerContext) {
     onChange: () => feeds.home(), log: line => console.warn(line),
   });
   // Setup by conversation (server/source-setup.ts, docs/morning-brief.md#setup-by-conversation): the Overseer's setup
-  // tools. Nothing changes the developer's agent config without their Apply or an agent's confirmed plan (invariant 340).
+  // tools. They find and read what the developer's agents have; they add no server and sign none in.
   sourceSetup = new SourceSetup({
-    store: new SourceSetupStore(directory), tools: sourceDirectory(), run: liveRun, reader: () => agentReader,
+    store: new SourceSetupStore(directory), tools: sourceDirectory(), reader: () => agentReader,
     sources: { view: opts => briefSources!.view(opts), check: opts => briefSources!.check(opts), set: change => setInputs(change), settled: () => briefSources!.settled() },
     timeZone: () => clientTimeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+  });
+  // The connect card (server/connect-tools.ts): a row turns green once what the developer connected on claude.ai answers
+  // a test read. During the Assistant's setup it is told, so it goes on by itself.
+  connectTools = new ConnectTools({
+    sources: { view: () => briefSources!.view(), check: opts => briefSources!.check(opts), set: change => setInputs(change) },
+    mcpProxy: new McpProxy({
+      call: callPlugin, worksWell, listed: listedPlugin, tabIn: async () => (await overseer!.state()).workspaceId ?? null,
+      linked: { read: async () => { const { linked, endpoint } = (await morningBriefStore.read()).sources; return { linked, endpoint }; }, set: async e => { await morningBriefStore.mutate(f => { f.sources.linked = e; }); } },
+    }),
+    test: server => sourceSetup!.test(server), tested: () => sourceSetup!.testedLines(), claude: () => agentReader.claudeAi(),
+    onConnected: (_service, server, line) => void (async () => {
+      if (!api || !await overseerOn() || !(await sourceSetup!.state()).active) return;
+      await overseer!.ask(api as unknown as OverseerPaseo, connectedNote(toolName(server), line));
+    })().catch(error => console.warn(`[follow-up] connect card: ${String((error as Error)?.message ?? error)}`)),
+    onChange: () => feeds.home(),
   });
   // Nothing runs unset: a fresh install's Sources switch starts off (once); turning a source on turns it on.
   void installKind().then(kind => sourceSetup!.freshDefault(kind, async () => { await features.set("compass", false); })).catch(error => console.warn(`[follow-up] sources default: ${String((error as Error)?.message ?? error)}`));
@@ -3871,15 +3899,21 @@ export default function contribute(host: PluginServerContext) {
   handle(rpc.briefSourcesRpc, async ({ check }) => { await requireReady(); return briefSources!.view({ check: !!check && await gate("compass:read") }); });
   handle(rpc.endpointKeyRpc, async input => { await requireReady(); return briefSources!.setKey(input); });
   handle(rpc.setBriefSourcesRpc, async input => { await requireReady(); return setInputs(input); });
-  // Setup by conversation: the Overseer's setup tools (sources_scan, source_test, source_connect, source_sign_in) and
-  // the panel's cards run these. A scan lists only; a test is one read the developer's setup asked for.
+  // Setup by conversation: the Overseer's setup tools (sources_scan, source_test).
+  // A scan lists only; a test is one read the developer's setup asked for.
   handle(rpc.sourcesScanRpc, async () => { await requireReady(); return sourceSetup!.scan(); });
   handle(rpc.sourceTestRpc, async ({ server }) => { await requireReady(); return sourceSetup!.test(server); });
-  handle(rpc.sourceConnectPlanRpc, async input => { await requireReady(); return sourceSetup!.plan(input); });
-  // setup-changes-config-only-after-confirm (invariant 340): the developer's Apply, or an agent's confirmed plan.
-  handle(rpc.sourceConnectRpc, async input => { await requireReady(); const r = await sourceSetup!.apply(input); feeds.home(); return r; });
-  // sign-in-callback-is-local-and-single-use (invariant 341): checked in SourceSetup.signIn before it reaches the login.
-  handle(rpc.sourceSignInRpc, async ({ server, callback }) => { await requireReady(); return sourceSetup!.signIn(server, callback); });
+  // The connect card, in the Assistant's chat and in Settings → Sources: its rows, and one press on a row. Sources
+  // turned off by the developer: no card and no look. Off only by a fresh install's default: the card turns it on.
+  const sourcesUsable = async () => await gate("compass:read") || await sourceSetup!.heldOff();
+  handle(rpc.connectToolsRpc, async ({ look }) => { await requireReady(); return await sourcesUsable() ? connectTools!.view({ look: !!look }) : { way: null, looking: false, rows: [] }; });
+  handle(rpc.connectToolRpc, async input => {
+    await requireReady();
+    if ("install" in input) return connectTools!.install();
+    if ("through" in input) return connectTools!.choose(input.through);
+    if ("address" in input) return connectTools!.finish(input.service, input.address);
+    return input.cancel ? connectTools!.cancel(input.service) : connectTools!.start(input.service);
+  });
   // Set up (the invite, Settings -> Sources, New's Linear line, the message's footer): this click is the consent to
   // start the Overseer; it is asked to set up the developer's sources and the panel opens in setup.
   handle(rpc.sourceSetupStartRpc, async ({ ask }, { paseo }) => {
@@ -4772,7 +4806,7 @@ export default function contribute(host: PluginServerContext) {
   handle(rpc.briefActionRpc, async ({ agentId, briefId, decisionId, choice, words, choices, move, answerId, images, reply }, context) => {
     const { paseo } = context;
     await requireReady(); seen(paseo);
-    const brief = await withImages(move ? undefined : images, refs => inbox.briefAction(agentId, { briefId, decisionId, choice, words, choices, move, answerId, images: refs, ...(reply !== undefined ? { reply } : {}) }, actorOf(context)));
+    const brief = await withImages(move ? undefined : images, refs => inbox.briefAction(agentId, { briefId, decisionId, choice, words, choices, move, answerId, images: refs, ...(reply !== undefined ? { reply } : {}) }, actorOf(context)), true);
     return { brief };
   });
 
@@ -5148,7 +5182,7 @@ export default function contribute(host: PluginServerContext) {
     if (secretTimer) clearInterval(secretTimer); missedOpens.stop(); toolsInstance.stop();
     gateway.directory.onAgentsChanged = () => {};
     gateway.directory.onWorkspacesRead = () => {}; workspaceStates.stop();
-    stopped = true; wait.close(); updater.stop(); pluginMove.stop(); governor.stop(); if (timer) clearTimeout(timer); if (aboutTimer) clearTimeout(aboutTimer); if (linkedTimer) clearTimeout(linkedTimer); if (titleTimer) clearTimeout(titleTimer); if (reportTimer) clearTimeout(reportTimer); aiJobs.stop(); inboundKept?.stop(); relayKept?.stop(); void telegram.stop(); void slackKept?.stop(); slackInboundKept?.stop(); slackRelayKept?.stop(); slackVoicePool?.close(); voicePoolKept?.close(); sourceSetup?.close(); dispatcher.stop(); ranker = null; if (inboxTimer) clearTimeout(inboxTimer); inbox.stop(); fullConversations.stop(); queue.stop(); rpcTiming.stop(); if (hookTimer) clearInterval(hookTimer); clearInterval(ghCommandsTimer); if (dueTimer) clearInterval(dueTimer); if (prsWarmTimer) clearTimeout(prsWarmTimer); memoryWatch?.stop(); displayOff?.(); usageWatch?.close(); removers.forEach(remove => remove());
+    stopped = true; wait.close(); updater.stop(); pluginMove.stop(); governor.stop(); if (timer) clearTimeout(timer); if (aboutTimer) clearTimeout(aboutTimer); if (linkedTimer) clearTimeout(linkedTimer); if (titleTimer) clearTimeout(titleTimer); if (reportTimer) clearTimeout(reportTimer); aiJobs.stop(); inboundKept?.stop(); relayKept?.stop(); void telegram.stop(); void slackKept?.stop(); slackInboundKept?.stop(); slackRelayKept?.stop(); slackVoicePool?.close(); voicePoolKept?.close(); dispatcher.stop(); ranker = null; if (inboxTimer) clearTimeout(inboxTimer); inbox.stop(); fullConversations.stop(); queue.stop(); rpcTiming.stop(); if (hookTimer) clearInterval(hookTimer); clearInterval(ghCommandsTimer); if (dueTimer) clearInterval(dueTimer); if (prsWarmTimer) clearTimeout(prsWarmTimer); memoryWatch?.stop(); displayOff?.(); usageWatch?.close(); removers.forEach(remove => remove());
     // One deadline for every wait (worker-stop-never-waits-on-a-stuck-pass, server/teardown.ts): start-up and the work
     // in flight may be stuck on a daemon or CLI that never answers. Work that ends inside the deadline is saved; what
     // outlives it can't write, because the store closes before the lock is released. Nothing is awaited before

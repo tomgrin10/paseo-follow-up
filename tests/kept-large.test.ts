@@ -19,10 +19,10 @@ function memoryStorage(): Storage {
   return { get length() { return m.size; }, key: i => [...m.keys()][i] ?? null, getItem: k => m.get(k) ?? null, setItem: (k, v) => { m.set(k, String(v)); }, removeItem: k => { m.delete(k); }, clear: () => m.clear() };
 }
 
-/** IndexedDB as the client uses it: one table, answers a microtask later. `mode` makes it fail, or never answer. */
+/** IndexedDB as the client uses it: one table, answers a microtask later. `mode` makes it fail, never answer, or answer once let go (`held`). */
 function memoryIdb() {
-  const rows = new Map<string, string>(); const seen = { puts: 0, mode: "ok" as "ok" | "full" | "stuck" | "blocked" };
-  const later = (run: () => void) => { queueMicrotask(() => { if (seen.mode !== "stuck") run(); }); };
+  const rows = new Map<string, string>(); const seen = { puts: 0, mode: "ok" as "ok" | "full" | "stuck" | "blocked" | "held", held: [] as (() => void)[] };
+  const later = (run: () => void) => { queueMicrotask(() => { if (seen.mode === "held") seen.held.push(run); else if (seen.mode !== "stuck") run(); }); };
   const db = {
     createObjectStore: () => undefined, close: () => undefined, onversionchange: null as (() => void) | null, onclose: null as (() => void) | null,
     transaction: () => {
@@ -134,7 +134,29 @@ test("a read that never answers holds the feed no longer than the wait", { timeo
   a.push("follow.workspaces-feed", whole(10, ws("w1", "Lantern repair"), ...BIG)); await step(); a.stop(); await step();
   idb.seen.mode = "stuck";
   const b = await start();
-  try { assert.equal(b.sent(), null); await step(LARGE_WAIT_MS); assert.deepEqual(b.sent(), { patch: true, maps: true }); } finally { b.stop(); }
+  try { for (let ms = 0; ms < LARGE_WAIT_MS; ms += 25) { assert.equal(b.sent(), null); await step(25); } assert.deepEqual(b.sent(), { patch: true, maps: true }); } finally { b.stop(); }
+}));
+
+// 2026-12-24, a big install: the page froze for 1.2-1.8 s as Follow-up started. The wait ran out in the freeze, so the
+// feed asked for the whole 2.2 MB list 0.1-0.4 s before the kept copy arrived, on every open.
+test("a page that freezes while it starts still waits for the kept list", { timeout: 60_000 }, () => scene(async ({ idb, step, start }) => {
+  const a = await start();
+  a.push("follow.workspaces-feed", whole(40, ws("w1", "Lantern repair"), ...BIG)); await step(); a.stop(); await step();
+  idb.seen.mode = "held";
+  // A freeze: every timer set before it is due when it ends and fires once; what those set waits for its own turn.
+  const g = globalThis as unknown as { setTimeout: unknown; clearTimeout: unknown }; const was = { set: g.setTimeout, clear: g.clearTimeout };
+  let timers: { run: () => void }[] = [];
+  g.setTimeout = (run: () => void) => { const t = { run }; timers.push(t); return t; }; g.clearTimeout = (t: unknown) => { timers = timers.filter(x => x !== t); };
+  const freeze = () => { const due = timers; timers = []; for (const t of due) t.run(); };
+  try {
+    const b = await start();
+    try {
+      for (let i = 0; i < 3; i++) { freeze(); await settle(); }
+      assert.equal(b.sent(), null, "the freezes don't use up the wait");
+      idb.seen.mode = "ok"; for (const run of idb.seen.held.splice(0)) run(); await settle(); await settle();
+      assert.deepEqual(b.sent(), { patch: true, maps: true, since: 40 });
+    } finally { b.stop(); }
+  } finally { g.setTimeout = was.set; g.clearTimeout = was.clear; }
 }));
 
 test("clearing the records clears IndexedDB too", { timeout: 60_000 }, () => scene(async ({ idb, step, start, stores }) => {

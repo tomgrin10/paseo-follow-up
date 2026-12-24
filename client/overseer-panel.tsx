@@ -39,7 +39,7 @@ import type { OverseerRowState } from "./home-list";
 import type { HomeDeps } from "./home";
 import { ReplyBox } from "./reply-box";
 import { useAgentLive } from "./agent-live";
-import { openAssistantChat, SETUP_CARD_ID, SetupProvider, useSetupState, useStartSetup } from "./source-setup";
+import { openAssistantChat, SETUP_CARD_ID, KeptConnectCard, SetupProvider, useSetupState, useStartSetup } from "./source-setup";
 import { SourceStrip, useLiveSources } from "./source-strip";
 
 type Nav = PluginScreenProps["navigation"];
@@ -199,7 +199,10 @@ export function OverseerPanel(props: OverseerPanelProps) {
       : !shown ? <Spinner color={c.foregroundMuted} size={12} label="Reading the conversation" />
       : shown.empty ? <Text style={t.meta}>Nothing yet. Ask it what needs you, or give it a task for one of your agents.</Text>
       // An ask just sent from the omnibox shows as the last "You" row until the conversation has it.
-      : <SetupProvider theme={theme} send={sendToOverseer}><TurnView turn={shown} theme={theme} compact={compact} full /></SetupProvider>}
+      : <SetupProvider theme={theme} send={sendToOverseer}>
+        {setup && <KeptConnectCard rows={shown.rows} c={c} compact={compact} />}
+        <TurnView turn={shown} theme={theme} compact={compact} full />
+      </SetupProvider>}
     {(o?.state === "running" || echo) && !turn.running && <Spinner color={c.foregroundMuted} size={12} label="The Assistant is working" />}
     {/* Its open ask, after the conversation that led to it. Only something the developer can act on; never "No ask stated". */}
     {b && agentId && overseerCard(b) ? <BriefCard {...({ embedded: true, item: { data: b }, theme, layout: { compact }, agentId, deps: deps.briefDeps } as unknown as Parameters<typeof BriefCard>[0])} /> : null}

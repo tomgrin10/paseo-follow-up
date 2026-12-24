@@ -1,4 +1,5 @@
 import { forwardNote, isAgentNote, messageSender } from "./message-sender";
+import { isImageLine } from "./images";
 import { isCompactCommand } from "./status";
 
 /** What a turn's timeline rows say about its prompt (a-stopped-prompt-is-not-a-failed-turn, a-send-never-replaces-a-turn). */
@@ -29,9 +30,20 @@ function messageOf(raw: unknown): StoppedMessage | null {
   return null;
 }
 
+/** Which images a prompt row holds. Paseo names an attachment's file by its bytes, so the same picture has the same path. */
+const picturesOf = (raw: unknown): string => {
+  const { images } = (forwardNote(raw) ?? raw) as Item;
+  return Array.isArray(images) ? images.map(i => String((i as { path?: unknown; id?: unknown } | null)?.path ?? (i as { id?: unknown } | null)?.id)).sort().join("\n") : "";
+};
+/** The same message again: its words and its images. Our line for a lone image with no image on the row proves nothing. */
+const sameMessage = (a: unknown, b: unknown): boolean => {
+  const text = messageOf(a)?.text.trim(), pictures = picturesOf(a);
+  return !!text && messageOf(b)?.text.trim() === text && picturesOf(b) === pictures && (!!pictures || !isImageLine(text));
+};
+
 /**
  * What the timeline says about the stopped turn: `ran` when anything but a prompt is recorded under it, `message` when
- * its prompt is there with nothing after it, `resent` when the same words came again later, else `unseen`.
+ * its prompt is there with nothing after it, `resent` when the same words and images came again later, else `unseen`.
  */
 export function stoppedTurn(entries: readonly TurnEntry[], turnId: string): { state: "ran" | "resent" | "other" | "unseen" } | { state: "message"; message: StoppedMessage } {
   const own = entries.filter(e => e.turnId === turnId && !isPluginRow(e.item));
@@ -41,7 +53,7 @@ export function stoppedTurn(entries: readonly TurnEntry[], turnId: string): { st
   const message = messageOf(first.item);
   if (!message) return { state: "other" };
   const later = entries.slice(entries.indexOf(first) + 1).filter(e => isPrompt(e.item));
-  if (later.some(e => messageOf(e.item)?.text.trim() === message.text.trim())) return { state: "resent" };
+  if (later.some(e => sameMessage(first.item, e.item))) return { state: "resent" };
   return { state: "message", message };
 }
 

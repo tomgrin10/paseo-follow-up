@@ -19,7 +19,7 @@ import { Animated, PanResponder, Platform, View } from "react-native";
 import { Pressable, Text } from "./text";
 import { useRoutedRpc as useRpc } from "./fleet";
 import { Icon, ScrollView } from "@getpaseo/plugin/client/ui";
-import { ImageField, useImageAttachments } from "./image-attach";
+import { ImageField, sendable, sentImages, wordsToSend, useImageAttachments } from "./image-attach";
 import type { ImageUpload } from "../shared/images";
 import { useQuery } from "@tanstack/react-query";
 import { controlRpc, inboxBriefRpc } from "../shared/contracts";
@@ -733,8 +733,8 @@ export function NoteRow({ theme, compact, agentId, workspaceId, cardKey, sendNot
   // Reading the agent first takes a moment, so Send waits for it: the ref stops a second press in the same frame.
   const [sending, setSending] = useState(false), going = useRef(false);
   const send = async () => {
-    if (going.current) return;
-    const uploads = img.uploads(), attached = img.images.map(i => i.id), text = words.trim();
+    if (going.current || !sendable(words, img)) return;
+    const uploads = img.uploads(), clearSent = sentImages(img), text = wordsToSend(words, img, "message");
     const images = uploads?.map(i => ({ data: i.data, mimeType: i.mimeType }));
     if (!sendNote && !agent.handle) return;
     going.current = true; setSending(true); setError(null);
@@ -744,7 +744,7 @@ export function NoteRow({ theme, compact, agentId, workspaceId, cardKey, sendNot
       if (sendNote) await sendNote({ agentId, workspaceId, cardKey, text, ...(uploads?.length ? { images: uploads } : {}) });
       else await sendToAgent(agent.handle!, text, images ? { images } : undefined);
       // Only what went is cleared; what was typed or attached meanwhile stays.
-      setWords(now => unsentWords(now, words)); for (const id of attached) img.remove(id);
+      setWords(now => unsentWords(now, words)); clearSent();
     }
     // A message that couldn't go keeps its words, with why.
     catch (e) { setError(errorText(e)); }
@@ -753,6 +753,6 @@ export function NoteRow({ theme, compact, agentId, workspaceId, cardKey, sendNot
   return <ImageField model={img} theme={theme} compact={compact}><View {...PRIMARY_FORM} style={{ flexDirection: "row", alignItems: "flex-end", gap: 8 }}>
     <DictatedField theme={theme} compact={compact} accessibilityLabel={tr("home.noteRow.tellTheAgentSomething")} placeholder={tr("home.noteRow.tellTheAgentSomething")} placeholderTextColor={c.foregroundMuted} value={words} onChangeText={setWords} multiline
       style={{ flex: 1, minHeight: compact ? 44 : 36, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 6, borderWidth: 1, borderColor: c.border, color: c.foreground, backgroundColor: c.surface0 }} />
-    <IconButton theme={theme} compact={compact} icon="Send" label={tr("home.noteRow.sendToTheAgent")} disabled={!words.trim() || sending || !!img.blocked} spinning={sending} onPress={() => void send()} />
+    <IconButton theme={theme} compact={compact} icon="Send" label={tr("home.noteRow.sendToTheAgent")} disabled={!sendable(words, img) || sending} spinning={sending} onPress={() => void send()} />
   </View>{error ? <Text style={{ color: c.statusDanger, fontSize: 13, marginTop: 6 }}>{error}</Text> : null}</ImageField>;
 }

@@ -5,7 +5,7 @@ import { useText } from "./i18n";
 import { english, type Tr } from "../shared/i18n";
 import { PrHover, pressLink } from "./pr-link";
 import { cardChecksPr, useRerun } from "./check-actions";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useChatCardsOn } from "./display-store";
 import { useInChatSection } from "./host-chat";
 import { useKept } from "./kept";
@@ -29,7 +29,8 @@ import { briefKey, HEADLINE_WORD } from "../shared/headline";
 /** The card's kind word comes from the same table as the pill and the Needs-you row. */
 const word = (kind: Brief["kind"]) => HEADLINE_WORD[briefKey(kind)];
 import { answerQuestionRpc, briefActionRpc, browserStatusRpc, inboxBriefRpc } from "../shared/contracts";
-import { ImageField, useImageAttachments, type ImageAttachments } from "./image-attach";
+import { ImageField, ONE_ANSWER_IMAGES, sendable, wordsToSend, STILL_READING, useImageAttachments, type ImageAttachments } from "./image-attach";
+import { AnswerImages } from "./answer-images";
 import { errorText, mootNote } from "../shared/errors";
 import { PRIMARY_FORM } from "./dock";
 import { OptionList, OptionRow as SharedOptionRow } from "./option-list";
@@ -42,7 +43,7 @@ import { QuestionBody } from "./questions";
 import { NeedsYouBlock, SettledLine } from "./needs-you";
 import { cardHolds, ownNeed } from "../shared/card-items";
 import { shortPrLinks } from "../shared/links";
-import { OTHER, OTHER_LABEL, OWN_ANSWER_HINT, briefAnswerStatus, isDoneOnly, isOpen, isOther, repeatsTitle, TASK_DONE, type Question } from "../shared/questions";
+import { ADD_WORDS, OTHER, OTHER_LABEL, OWN_ANSWER_HINT, briefAnswerStatus, isDoneOnly, isOpen, isOther, repeatsTitle, TASK_DONE, type Question } from "../shared/questions";
 import type { ListQuestion, ListWorkspace } from "../shared/list";
 import { useAnswerRead, useDetailGate, useWorkspace } from "./workspace-data";
 import { SubmitScope, focusRing, submitHint, text, useNow } from "./kit";
@@ -146,8 +147,17 @@ function cardDrafts(b: Pick<Brief, "id" | "questionIds" | "decisions">, where: W
  * started (`sentAt`), so words another copy of the card typed while it was in flight stay.
  */
 const clearCard = (b: Pick<Brief, "id" | "questionIds" | "decisions">, where: Where, sentAt: number) => { for (const d of b.decisions) clearDraft(draftKeyOf(b, where, d.id), { before: sentAt }); };
-/** Picks that can be sent: Something else counts only once it has words. */
-const ready = (picks: Record<string, string>, words: Record<string, string>) => Object.fromEntries(Object.entries(picks).filter(([id, c]) => !isOther(c) || !!words[id]?.trim()));
+/**
+ * Which decision a card's pasted images are drawn in, and so answer (an-image-alone-is-enough): the one they were added
+ * to while its field is open, else the last with an open field, else none. One value for both, so the picture never goes
+ * with another answer than the one it sits in.
+ */
+const picturedIn = (decisions: readonly { id: string }[], picks: Record<string, string>, notesOpen: Record<string, string>, addedTo: string | null) => {
+  const drawn = decisions.filter(d => isOther(picks[d.id]) || !!notesOpen[d.id]).map(d => d.id);
+  return addedTo && drawn.includes(addedTo) ? addedTo : drawn.at(-1) ?? null;
+};
+/** Picks that can be sent: Something else counts only once it has words or the card an image. */
+const ready = (picks: Record<string, string>, words: Record<string, string>, pictured: string | null) => Object.fromEntries(Object.entries(picks).filter(([id, c]) => !isOther(c) || !!words[id]?.trim() || id === pictured));
 
 /**
  * One option. `send` answers on tap (a single-decision card); `select` marks it as this decision's pick (a card with
@@ -199,7 +209,7 @@ function WithImages({ img, c, compact, row, children }: { img?: ImageAttachments
  * The card's body: decisions, error text, details, context, facts and links, and the agent's extra ask. Shared by the
  * open card and by a past card's read-only "Show full question", so a past question reads exactly as it was asked.
  */
-export function BriefBody({ b, c, compact, tight, embedded, height, mode, picks, onPick, busy, onSend, words = {}, onWords, onSendOther, notes = {}, notesOpen = {}, onNote, onNoteOpen, doneIds = [], onCloseReply, img, workspace, openAgent }: {
+export function BriefBody({ b, c, compact, tight, embedded, height, mode, picks, onPick, busy, onSend, words = {}, onWords, onSendOther, notes = {}, notesOpen = {}, onNote, onNoteOpen, doneIds = [], onCloseReply, img, pictured = picturedIn(b.decisions, picks, notesOpen, null), onPicture, workspace, openAgent }: {
   /**
    * The brief's workspace (list form): a decision that is a tracked question draws that question's context under it,
    * as QuestionBody does (one-answer-flow-for-every-question). Absent: the card has only its own snapshot.
@@ -207,6 +217,8 @@ export function BriefBody({ b, c, compact, tight, embedded, height, mode, picks,
   workspace?: ListWorkspace; openAgent?: (agentId: string) => void;
   /** The card's pasted images (one model for its answer and note fields). Absent: read-only copies. */
   img?: ImageAttachments;
+  /** The decision its images are drawn in and answer (`picturedIn`). */
+  pictured?: string | null; onPicture?: (decisionId: string) => void;
   /** one-done-button: decisions answered by the card's Done button (an action card), drawn without option rows. */
   doneIds?: readonly string[];
   /** Cancel on such a card's open Reply: the reply goes and Done is back. */
@@ -236,9 +248,17 @@ export function BriefBody({ b, c, compact, tight, embedded, height, mode, picks,
   const extra = !!b.context || b.facts.length > 0 || links.length > 0;
   const showExtra = readonly || !tight || details || extrasFit(b, height);
   const numbered = b.decisions.length > 1;
-  // The card has one image set (its answer and note fields share it), so its thumbnails are drawn once: under the
-  // last decision whose answer or note field is open. Several open fields each drew them before.
-  const rowAt = readonly ? null : [...b.decisions].reverse().find(d => isOther(picks[d.id]) || !!notesOpen[d.id])?.id ?? null;
+  // The card has one image set (its answer and note fields share it), so its thumbnails are drawn once, in the field of
+  // the answer they go with. Several open fields each drew them before.
+  const rowAt = readonly ? null : pictured;
+  // They all go with that one answer, so an image for another question is refused on the field it was added to.
+  const [refusedOn, setRefusedOn] = useState<string | null>(null);
+  const taken = !!img && (img.images.length > 0 || img.reading);
+  const refusedAt = taken && refusedOn !== rowAt ? refusedOn : null;
+  const imgOn = useMemo(() => Object.fromEntries(b.decisions.map(d => [d.id, img && { ...img, ...(refusedAt === d.id ? { images: [], blocked: null, refusal: ONE_ANSWER_IMAGES } : {}), add: async (incoming: Parameters<ImageAttachments["add"]>[0]) => {
+    if (taken && rowAt !== null && rowAt !== d.id) { setRefusedOn(d.id); return; }
+    setRefusedOn(null); onPicture?.(d.id); await img.add(incoming);
+  } }])), [img, b.decisions, onPicture, taken, rowAt, refusedAt]);
   return <>
     {b.decisions.map((d, i) => { const done = !readonly && doneIds.includes(d.id); return <View key={d.id} accessibilityRole={mode === "select" ? "radiogroup" : undefined} accessibilityLabel={mode === "select" ? d.question : undefined} style={{ gap: 8 }}>
       {(line => !!line && <RichText style={{ color: c.foreground, fontSize: 14, lineHeight: 20, fontWeight: numbered ? "600" : "400" }}>{line}</RichText>)(decisionLine(b, d, numbered ? i + 1 : null))}
@@ -256,19 +276,19 @@ export function BriefBody({ b, c, compact, tight, embedded, height, mode, picks,
         </OptionList>
         {/* Something else's field with its Send answer, kept on screen together while typing (DockedPane). */}
         {!readonly && isOther(picks[d.id]) && <View {...PRIMARY_FORM} style={{ gap: 8 }}>
-          <WithImages img={img} c={c} compact={compact} row={rowAt === d.id}><DictatedField theme={{ colors: c } as Theme} compact={compact} accessibilityLabel={tr("home.briefBody.yourAnswerRequired", { question: numbered ? tr("home.briefBody.toQuestion", { number: i + 1 }) : "" })} placeholder={tr("home.briefBody.yourAnswerRequired2")} placeholderTextColor={c.foregroundMuted} autoFocus multiline maxLength={2000}
+          <WithImages img={imgOn[d.id]} c={c} compact={compact} row={rowAt === d.id || refusedAt === d.id}><DictatedField theme={{ colors: c } as Theme} compact={compact} accessibilityLabel={tr("home.briefBody.yourAnswerRequired", { question: numbered ? tr("home.briefBody.toQuestion", { number: i + 1 }) : "" })} placeholder={img?.images.length && pictured === d.id ? ADD_WORDS : tr("home.briefBody.yourAnswerRequired2")} placeholderTextColor={c.foregroundMuted} autoFocus multiline maxLength={2000}
             value={words[d.id] ?? ""} editable={!busy} onChangeText={t => onWords?.(d.id, t)}
             style={{ minHeight: compact ? 66 : 58, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 8, borderWidth: 1, borderColor: words[d.id]?.trim() ? c.border : withAlpha(c.accent, 0.7), color: c.foreground, backgroundColor: c.surface0, fontSize: 14, lineHeight: 20, textAlignVertical: "top" }} /></WithImages>
           {mode === "send" && <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
-            <Btn shortcut label={tr("home.briefBody.sendAnswer")} loading={busy === `${d.id}:${OTHER}`} icon="Send" primary disabled={!words[d.id]?.trim() || !!busy || !!img?.blocked} onPress={() => onSendOther?.(d.id)} c={c} compact={compact} />
+            <Btn shortcut label={tr("home.briefBody.sendAnswer")} loading={busy === `${d.id}:${OTHER}`} icon="Send" primary disabled={!sendable(words[d.id], img) || !!busy} onPress={() => onSendOther?.(d.id)} c={c} compact={compact} />
             {done && onCloseReply && <NoteLink icon="X" label={tr("home.briefCardBody.cancel")} a11y={tr("home.briefCardBody.closeTheReplyWithoutSending")} disabled={!!busy} onPress={() => onCloseReply(d.id)} c={c} compact={compact} />}
-            {!words[d.id]?.trim() && <Text style={{ flexShrink: 1, color: c.foregroundMuted, fontSize: 12, lineHeight: 16 }}>{OWN_ANSWER_HINT}</Text>}
+            {!words[d.id]?.trim() && !(img?.images.length && pictured === d.id) && <Text style={{ flexShrink: 1, color: c.foregroundMuted, fontSize: 12, lineHeight: 16 }}>{OWN_ANSWER_HINT}</Text>}
           </View>}
         </View>}
         {/* A note on a lettered pick ("A, but…"): quiet until asked for, never in the way of the one-tap answer. */}
         {!readonly && !done && !isOther(picks[d.id]) && (notesOpen[d.id] ? <View {...PRIMARY_FORM} style={{ gap: 6, marginTop: 2 }}>
           <Text style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 16, fontWeight: "600" }}>{tr("home.briefBody.note")}</Text>
-          <WithImages img={img} c={c} compact={compact} row={rowAt === d.id}><DictatedField theme={{ colors: c } as Theme} compact={compact} accessibilityLabel={tr("home.briefBody.noteForTheAgentOptional", { decision: numbered ? tr("home.briefBody.onDecision", { number: i + 1 }) : "" })} placeholder={mode === "select" ? tr("home.briefBody.sentWithYourPickForThisDecision") : tr("home.briefBody.sentWithTheOptionYouTap")}
+          <WithImages img={imgOn[d.id]} c={c} compact={compact} row={rowAt === d.id || refusedAt === d.id}><DictatedField theme={{ colors: c } as Theme} compact={compact} accessibilityLabel={tr("home.briefBody.noteForTheAgentOptional", { decision: numbered ? tr("home.briefBody.onDecision", { number: i + 1 }) : "" })} placeholder={mode === "select" ? tr("home.briefBody.sentWithYourPickForThisDecision") : tr("home.briefBody.sentWithTheOptionYouTap")}
             placeholderTextColor={c.foregroundMuted} autoFocus={focusNote === d.id} multiline maxLength={2000} value={notes[d.id] ?? ""} editable={!busy} onChangeText={t => onNote?.(d.id, t)}
             style={{ minHeight: compact ? 66 : 58, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 8, borderWidth: 1, borderColor: c.border, color: c.foreground, backgroundColor: c.surface0, fontSize: 14, lineHeight: 20, textAlignVertical: "top" }} /></WithImages>
           <NoteLink icon="X" label={tr("home.briefBody.removeNote")} a11y={tr("home.briefBody.removeTheNote", { decision: numbered ? tr("home.briefBody.onDecision", { number: i + 1 }) : "" })} disabled={!!busy} onPress={() => { onNote?.(d.id, ""); onNoteOpen?.(d.id, false); setFocusNote(null); }} c={c} compact={compact} />
@@ -369,7 +389,7 @@ function Reveal({ label, openLabel, open, onPress, c, compact }: { label: string
  * A card that's no longer open keeps its question (1.4.0). Answered: the ask, each decision with what was picked, and
  * "Show full question" opens the original read-only. Superseded or signed off: the one muted line, plus "Show original".
  */
-function Past({ b, c, now, compact, height, bare = false, pending = false, onResend, resending = false, questions = [], workspace }: { workspace?: ListWorkspace; b: Brief; c: Colors; now: number; compact: boolean; height: number; /** A line of a card that is still open (client/needs-you.tsx SettledLine). */ bare?: boolean; pending?: boolean; onResend?: () => void; resending?: boolean; questions?: readonly ListQuestion[] }) {
+function Past({ b, agentId, c, now, compact, height, bare = false, pending = false, onResend, resending = false, questions = [], workspace }: { workspace?: ListWorkspace; b: Brief; agentId?: string; c: Colors; now: number; compact: boolean; height: number; /** A line of a card that is still open (client/needs-you.tsx SettledLine). */ bare?: boolean; pending?: boolean; onResend?: () => void; resending?: boolean; questions?: readonly ListQuestion[] }) {
   const tr = useText();
   const [expanded, setExpanded] = useState(false);
   const answered = b.state === "answered";
@@ -398,6 +418,9 @@ function Past({ b, c, now, compact, height, bare = false, pending = false, onRes
     <Text accessibilityRole={failed ? "alert" : undefined} style={{ color: failed ? c.statusWarning : c.foregroundMuted, fontSize: 13, lineHeight: 18 }}>{failed ? tr("home.past.yourAnswerIsKept", { detail: delivery.detail }) : delivery.detail}</Text>
     {onResend && delivery.action && <Btn label={delivery.action === "retry" ? tr("home.past.retry") : tr("home.past.tryNow")} loading={resending} icon="RotateCcw" primary={delivery.action === "retry"} onPress={onResend} disabled={resending} c={c} compact={compact} hint={delivery.action === "retry" ? tr("home.past.sendsTheSameAnswerAgain") : tr("home.past.triesSendingItNow")} />}
   </View>;
+  // The pictures the answer was sent with: the card's own, else its questions'.
+  const sentImages = b.answerImages ?? questions.filter(q => b.questionIds.includes(q.id)).flatMap(q => q.answer?.images ?? []);
+  const pictures = (indent: number) => <AnswerImages images={sentImages} of={{ agentId, workspaceId: b.workspaceId }} colors={c} style={{ paddingLeft: indent }} />;
   const body = expanded && <View style={{ gap: 10, paddingTop: 4 }}>
     <BriefBody b={b} c={c} compact={compact} tight={false} embedded height={height} mode="readonly" picks={{}} onPick={() => undefined} busy={null} workspace={workspace} />
   </View>;
@@ -405,7 +428,7 @@ function Past({ b, c, now, compact, height, bare = false, pending = false, onRes
     end={hasOriginal(b) ? <Pressable {...hoverTitle(tr("home.past.showOriginal"))} accessibilityRole="button" aria-expanded={expanded} accessibilityLabel={tr("home.past.showOriginal")} onPress={() => setExpanded(v => !v)} hitSlop={compact ? 12 : 6}
       style={({ focused }: { pressed: boolean; focused?: boolean }) => ({ ...ring(focused, c), padding: 2 })}><Icon name={expanded ? "ChevronUp" : "ChevronDown"} size={14} color={c.foregroundMuted} /></Pressable> : null}>
     {undelivered(23)}
-    {expanded && <View style={{ paddingLeft: 23 }}>{body}</View>}
+    {expanded && <View style={{ paddingLeft: 23 }}>{pictures(0)}{body}</View>}
   </SettledLine>;
   if (!picked) return <View accessibilityLiveRegion="polite" accessibilityLabel={spoken} style={{ marginVertical: 10, gap: 6, paddingVertical: 8, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, borderColor: c.border }}>
     <View style={{ flexDirection: "row", gap: 10, alignItems: answered ? "flex-start" : "center", minHeight: 24 }}>
@@ -418,6 +441,7 @@ function Past({ b, c, now, compact, height, bare = false, pending = false, onRes
         : <RichText linkColor={c.foreground} numberOfLines={expanded ? undefined : 1} style={{ flex: 1, minWidth: 0, color: c.foregroundMuted, fontSize: 13, lineHeight: 18 }}>{shortPrLinks(collapsedLine(b))}</RichText>}
       <Text style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 16, fontVariant: ["tabular-nums"] }}>{right}</Text>
     </View>
+    {pictures(25)}
     {undelivered(25)}
     {hasOriginal(b) && <View style={{ paddingLeft: 25 }}><Reveal label={answered ? (b.kind === "action" ? tr("home.past.showFullAsk") : tr("home.past.showFullQuestion")) : tr("home.past.showOriginal")} open={expanded} onPress={() => setExpanded(v => !v)} c={c} compact={compact} /></View>}
     {body}
@@ -436,6 +460,7 @@ function Past({ b, c, now, compact, height, bare = false, pending = false, onRes
         <RichText style={{ color: r.answer ? c.foreground : c.foregroundMuted, fontSize: 13, lineHeight: 19, fontWeight: r.answer ? "600" : "400" }}>{r.answer ?? tr("home.past.skipped")}</RichText>
       </View>)}
     </View>}
+    {pictures(23)}
     {undelivered(23)}
     <View style={{ paddingLeft: 23 }}><Reveal label={tr("home.past.showFullQuestion")} open={expanded} onPress={() => setExpanded(v => !v)} c={c} compact={compact} /></View>
     {expanded && <View style={{ paddingLeft: 23 }}>{body}</View>}
@@ -532,6 +557,10 @@ function BriefCardBody({ item, theme, layout, agentId, deps, embedded = false, s
   // Pasted images on the answer, the note or the Reply (every-agent-field-takes-images): they ride the answer to the
   // brief's agent, kept under the same key as the words they go with, so a re-sent ask keeps both.
   const img = useImageAttachments({ target: { kind: "agent", agentId }, draft: b.decisions.length === 1 ? draftKeyOf(b, { workspaceId: row.workspaceId, agentId }, b.decisions[0].id) : !b.decisions.length ? replyKey : `brief:${row.workspaceId ?? agentId}:${b.id}` });
+  // An image answers one Something else at most (an-image-alone-is-enough): the one whose field it is drawn in (`picturedIn`).
+  // On a card with several decisions the others still need their own words.
+  const [pictureOf, setPictureOf] = useKept<string | null>(`brief:${b.id}:picture`, null);
+  const onPicture = useCallback((decisionId: string) => { if (!img.images.length && !img.reading) setPictureOf(decisionId); }, [img.images.length, img.reading, setPictureOf]);
   const withImages = () => { const images = img.uploads(); return images ? { images } : {}; };
   // an-answered-question-leaves-the-card: a card reduced to its last question draws the question block, which keeps its
   // images under that question's draft. What was pasted on the whole card goes with it (once, when that draft has none),
@@ -576,6 +605,7 @@ function BriefCardBody({ item, theme, layout, agentId, deps, embedded = false, s
   const setReply = (next: string | null) => next === null ? clearDraft(replyKey) : setReplyDraft({ words: next, noteOpen: true, ...on });
   useDrafts(b.decisions.map(d => draftKeyOf(b, where, d.id)));
   const { picks, words, notes, notesOpen } = cardDrafts(b, where);
+  const pictured = picturedIn(open.decisions, picks, notesOpen, pictureOf);
   // a-re-sent-ask-keeps-its-draft: a draft goes only when what it answers is over (draftsToDrop). A question's when that
   // question was answered, withdrawn or removed, whatever this brief's state: a brief that is only no longer the open
   // one (the agent re-stated the ask, kept going) shares the question with the newer card, the view and Home, and
@@ -626,7 +656,7 @@ function BriefCardBody({ item, theme, layout, agentId, deps, embedded = false, s
     <RichText linkColor={c.foreground} numberOfLines={1} style={{ flex: 1, minWidth: 0, color: c.foregroundMuted, fontSize: 13, lineHeight: 18 }}>{nothingNeededLine(b.ask)}</RichText>
     <Text style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 16, fontVariant: ["tabular-nums"] }}>{age(b.at, now)}</Text>
   </View>;
-  if (shown.brief.state !== "open") return <Past bare={bare} b={shown.brief} c={c} now={now} compact={compact} height={height} onResend={b.answerId ? resend : undefined} resending={sending === "resend"} questions={workspace?.questions} workspace={workspace} />;
+  if (shown.brief.state !== "open") return <Past bare={bare} b={shown.brief} agentId={agentId} c={c} now={now} compact={compact} height={height} onResend={b.answerId ? resend : undefined} resending={sending === "resend"} questions={workspace?.questions} workspace={workspace} />;
   // Muted until the send lands: the server's answered brief then replaces this, green.
   if (marked) return <Past bare={bare} b={{ ...b, state: "answered", outcome: DONE_OUTCOME, outcomeAt: marked }} pending={!sent} c={c} now={now} compact={compact} height={height} />;
   if (answering) return <Past bare={bare} b={answering} c={c} now={now} compact={compact} height={height} questions={workspace?.questions} />;
@@ -747,8 +777,9 @@ function BriefCardBody({ item, theme, layout, agentId, deps, embedded = false, s
    */
   const answer = async (list: DecisionPick[], answerId: string) => {
     // The field already says why (before Send); a key or a bar's Send can't get past it either.
-    if (img.blocked) throw new Error(img.blocked);
-    const images = withImages();
+    if (pictured !== null && (img.blocked || img.reading)) throw new Error(img.blocked ?? STILL_READING);
+    // An image whose field was closed again is on screen nowhere, so it goes nowhere.
+    const images = pictured !== null ? withImages() : {};
     if (!asQuestions(list)) {
       const chosen = new Map(list.map(x => [x.decisionId, x]));
       const decisions = b.decisions.map(d => chosen.has(d.id) ? { ...d, chosen: chosen.get(d.id)!.choice, words: chosen.get(d.id)!.words ?? null } : d);
@@ -760,55 +791,57 @@ function BriefCardBody({ item, theme, layout, agentId, deps, embedded = false, s
     const wid = workspace!.id;
     // What this card showed of each question, sent with its answer: one changed since is refused, never answered unseen.
     const shown = new Map(workspace!.questions.map(q => [q.id, { asked: q.question, askedText: q.text ?? "" }]));
-    for (const x of list) { setPendingAnswer(wid, x.decisionId, { choice: x.choice, words: x.words }); markSentHere(wid, x.decisionId); }
+    for (const x of list) { setPendingAnswer(wid, x.decisionId, { choice: x.choice, words: x.words, ...(x.decisionId === pictured ? images : {}) }); markSentHere(wid, x.decisionId); }
     try {
-      // The images ride the first answer's message: one message to the agent carries them once.
-      for (const [i, x] of list.entries()) { await answerQuestion({ workspaceId: wid, questionId: x.decisionId, choice: x.choice, ...(x.words ? { words: x.words } : {}), ...(i === 0 ? images : {}), action: "send", ...shown.get(x.decisionId) }); confirmPendingAnswer(wid, x.decisionId); }
+      // The images ride one message only: the answer they are drawn in.
+      for (const x of list) { await answerQuestion({ workspaceId: wid, questionId: x.decisionId, choice: x.choice, ...(x.words ? { words: x.words } : {}), ...(x.decisionId === pictured ? images : {}), action: "send", ...shown.get(x.decisionId) }); confirmPendingAnswer(wid, x.decisionId); }
     } catch (e) {
       // The questions are open again on every surface, each with what was picked and "Not sent · Retry"; this card
       // carries the reason too, with its picks and words (cleared only on success).
       for (const x of list) failPendingAnswer(wid, x.decisionId, errorText(e));
       throw e;
     }
-    img.clear();
+    // Drawn in an answer that did not go (a note with no pick): they stay on the card with it.
+    if (pictured === null || list.some(x => x.decisionId === pictured)) img.clear();
     void cache.invalidateQueries({ queryKey: liveBriefKey(agentId) }); void cache.invalidateQueries({ queryKey: workspaceKey(wid) });
   };
   // A tap sends the letter, with the note when one is typed; a sent answer clears the card (clearCard).
   const sendOne = (key: string) => { const [decisionId, choice] = key.split(":"); void run(key, async answerId => { const sentAt = Date.now(); await answer(cardPicks({ [decisionId]: choice }, {}, notesOpen[decisionId] ? notes : {}), answerId); clearCard(b, where, sentAt); }); };
   // A pick left on a decision that was answered elsewhere never goes out again (it would answer the whole brief).
-  const sendable = Object.fromEntries(Object.entries(ready(picks, words)).filter(([id]) => open.decisions.some(d => d.id === id)));
+  const sendablePicks = Object.fromEntries(Object.entries(ready(picks, words, img.images.length ? pictured : null)).filter(([id]) => open.decisions.some(d => d.id === id)));
   const openNotes = Object.fromEntries(Object.entries(notes).filter(([id]) => notesOpen[id]));
-  const sendAll = () => void run("answers", async answerId => { const sentAt = Date.now(); await answer(cardPicks(sendable, words, openNotes), answerId); clearCard(b, where, sentAt); });
+  const sentWords = Object.fromEntries(Object.entries(words).concat(Object.keys(sendablePicks).filter(id => id === pictured && isOther(sendablePicks[id])).map(id => [id, wordsToSend(words[id], img, "answer")])));
+  const sendAll = () => void run("answers", async answerId => { const sentAt = Date.now(); await answer(cardPicks(sendablePicks, sentWords, openNotes), answerId); clearCard(b, where, sentAt); });
   // The keyboard's Send: every pick on a multi-decision card, or a single card's Something else once it has words.
   const otherId = !multi ? askedDecisions(open).find(d => isOther(picks[d.id]))?.id : undefined;
   // one-done-button: on an action card the keyboard sends Done, as the panel's card does.
   const doneMove = doneQ && !multi && !isOther(picks[doneQ.id]) && moves[0]?.kind === "done" ? moves[0] : null;
-  const keySend = multi ? (sendBar(open, sendable).ready ? () => sendAll() : null) : otherId && words[otherId]?.trim() ? () => sendOther(otherId) : doneMove ? () => press(doneMove) : null;
+  const keySend = multi ? (sendBar(open, sendablePicks).ready ? () => sendAll() : null) : otherId && sendable(words[otherId], img) ? () => sendOther(otherId) : doneMove ? () => press(doneMove) : null;
   // Invariant 280: every card that asks something and has no stored question behind it takes a Reply (a card about a
   // question answers it with Something else, or Reply on an action card). Sending it settles the card.
   const replies = !b.questionIds.length && !asked && !doneQ && b.source !== "permission" && !["done", "error", "paused", "permission"].includes(b.kind);
+  const canReply = reply !== null && sendable(reply, img);
   const sendReply = () => {
-    const words = reply?.trim();
-    if (!words) return;
+    if (!canReply) return;
+    const words = wordsToSend(reply, img, "message");
     void run("reply", async answerId => {
       setAnswering({ ...b, state: "answered", outcome: tr("home.briefCardBody.youReplied"), outcomeAt: new Date().toISOString(), delivery: { state: "sending", error: null } });
       const release = deps.holdAnswered?.(agentId);
-      if (img.blocked) throw new Error(img.blocked);
       const sentAt = Date.now();
       try { await act({ agentId, briefId: b.id, reply: words, answerId, ...withImages() }); img.clear(); clearDraft(replyKey, { before: sentAt }); }
       catch (e) { setAnswering(null); release?.(); throw e; }
     }, tr("home.briefCardBody.replyNotSent"));
   };
-  const sendOther = (decisionId: string) => { const text = words[decisionId]?.trim(); if (text) void run(`${decisionId}:${OTHER}`, async answerId => { const sentAt = Date.now(); await answer([{ decisionId, choice: OTHER, words: text }], answerId); clearCard(b, where, sentAt); }); };
+  const sendOther = (decisionId: string) => { if (!sendable(words[decisionId], img)) return; const text = wordsToSend(words[decisionId], img, "answer"); void run(`${decisionId}:${OTHER}`, async answerId => { const sentAt = Date.now(); await answer([{ decisionId, choice: OTHER, words: text }], answerId); clearCard(b, where, sentAt); }); };
   return <RevealScope accessibilityRole="summary" accessibilityLabel={`${acts ? tr("home.briefCardBody.needsYou2") : flaggedAct ? tr("home.briefCardBody.later") : word(b.kind)}: ${askText}`}
     style={[{ marginVertical: embedded ? 0 : 10, borderRadius: 12, borderWidth: 1, borderColor: border, backgroundColor: c.surface1, overflow: "hidden" }, bare && BARE]}>
-    <SubmitScope message compact={compact} enabled={(!!keySend || !!reply?.trim()) && !busy} onSubmit={() => reply?.trim() ? sendReply() : keySend?.()} style={{ paddingHorizontal: pad, paddingTop: compact ? 12 : 14, paddingBottom: 14, gap: tight ? 10 : 12 }}>
+    <SubmitScope message compact={compact} enabled={(!!keySend || canReply) && !busy} onSubmit={() => canReply ? sendReply() : keySend?.()} style={{ paddingHorizontal: pad, paddingTop: compact ? 12 : 14, paddingBottom: 14, gap: tight ? 10 : 12 }}>
       <View style={{ gap: 4 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
           <Icon name={ICON[b.kind]} size={14} color={tone} />
           <Text style={{ color: acts ? attention : tone, fontSize: 12, lineHeight: 16, fontWeight: "600" }}>{acts && !bare ? tr("home.briefCardBody.needsYou2") : flaggedAct && !bare ? tr("home.briefCardBody.later") : word(b.kind)}</Text>
           {flaggedAct && !bare && <Text style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 16 }}>{word(b.kind)}</Text>}
-          {multi && <Text accessibilityLiveRegion="polite" style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 16, fontVariant: ["tabular-nums"] }}>{tr("home.briefCardBody.pickedCount", { picked: pickedCount(open, sendable), total: askedDecisions(open).length })}</Text>}
+          {multi && <Text accessibilityLiveRegion="polite" style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 16, fontVariant: ["tabular-nums"] }}>{tr("home.briefCardBody.pickedCount", { picked: pickedCount(open, sendablePicks), total: askedDecisions(open).length })}</Text>}
           <View style={{ flex: 1 }} />
           {/* In Later the age would read as a second clock beside "Later until"; the pane header keeps it. */}
         {!snoozed && <Text style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 16, fontVariant: ["tabular-nums"] }}>{ageText}</Text>}
@@ -830,9 +863,9 @@ function BriefCardBody({ item, theme, layout, agentId, deps, embedded = false, s
         : <BriefBody b={open} c={c} compact={compact} tight={tight} embedded={embedded} height={height} mode={multi ? "select" : "send"} picks={picks}
         onPick={(decisionId, letter) => { if (!busy) pick(decisionId, letter); }} busy={busy} onSend={sendOne}
         words={words} onWords={(decisionId, t) => setCardDraft(decisionId, { words: t })} onSendOther={sendOther}
-        notes={notes} notesOpen={notesOpen} onNote={(decisionId, t) => setCardDraft(decisionId, { words: t })} onNoteOpen={(decisionId, open) => setCardDraft(decisionId, open ? { noteOpen: true } : { noteOpen: false, words: "" })} doneIds={doneQ ? [doneQ.id] : []} onCloseReply={decisionId => { clearDraft(keyOf(decisionId)); img.clear(); }} img={img} workspace={workspace} openAgent={deps.openAgent} />}
+        notes={notes} notesOpen={notesOpen} onNote={(decisionId, t) => setCardDraft(decisionId, { words: t })} onNoteOpen={(decisionId, open) => setCardDraft(decisionId, open ? { noteOpen: true } : { noteOpen: false, words: "" })} doneIds={doneQ ? [doneQ.id] : []} onCloseReply={decisionId => { clearDraft(keyOf(decisionId)); img.clear(); }} img={img} pictured={pictured} onPicture={onPicture} workspace={workspace} openAgent={deps.openAgent} />}
 
-      {multi && <SendBar b={open} picks={sendable} noted={notedCount(sendable, openNotes)} busy={busy} error={error} onSend={sendAll} c={c} compact={compact} />}
+      {multi && <SendBar b={open} picks={sendablePicks} noted={notedCount(sendablePicks, openNotes)} busy={busy} error={error} onSend={sendAll} c={c} compact={compact} />}
 
       {(moves.length > 0 || !!rerun) && <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, columnGap: 14 }}>
         {moves.map((m, i) => <Btn key={m.kind} shortcut={m === doneMove} label={moveLabel(m)} icon={moveIcon(m)} primary={i === 0 && !multi && !adviceOnly(b)} disabled={moveOff(m)} onPress={() => press(m)} c={c} compact={compact} hint={moveHints(tr)[m.kind]} />)}
@@ -846,9 +879,9 @@ function BriefCardBody({ item, theme, layout, agentId, deps, embedded = false, s
       {replies && reply !== null && <View {...PRIMARY_FORM} style={{ gap: 8 }}>
         <WithImages img={img} c={c} compact={compact} row><DictatedField theme={{ colors: c } as Theme} compact={compact} accessibilityLabel={tr("home.briefCardBody.yourReplyToThisCard")} placeholder={tr("home.briefCardBody.yourReply")} placeholderTextColor={c.foregroundMuted} autoFocus multiline maxLength={4000}
           value={reply} editable={!busy} onChangeText={setReply}
-          style={{ minHeight: compact ? 66 : 58, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 8, borderWidth: 1, borderColor: reply.trim() ? c.border : withAlpha(c.accent, 0.7), color: c.foreground, backgroundColor: c.surface0, fontSize: 14, lineHeight: 20, textAlignVertical: "top" }} /></WithImages>
+          style={{ minHeight: compact ? 66 : 58, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 8, borderWidth: 1, borderColor: canReply ? c.border : withAlpha(c.accent, 0.7), color: c.foreground, backgroundColor: c.surface0, fontSize: 14, lineHeight: 20, textAlignVertical: "top" }} /></WithImages>
         <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 14 }}>
-          <Btn shortcut label={tr("home.briefCardBody.sendReply")} loading={busy === "reply"} icon="Send" primary disabled={!reply.trim() || !!busy || !!img?.blocked} onPress={sendReply} c={c} compact={compact} />
+          <Btn shortcut label={tr("home.briefCardBody.sendReply")} loading={busy === "reply"} icon="Send" primary disabled={!canReply || !!busy} onPress={sendReply} c={c} compact={compact} />
           <NoteLink icon="X" label={tr("home.briefCardBody.cancel")} a11y={tr("home.briefCardBody.closeTheReplyWithoutSending")} disabled={!!busy} onPress={() => { setReply(null); img.clear(); }} c={c} compact={compact} />
         </View>
       </View>}

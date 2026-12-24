@@ -37,6 +37,7 @@ import { settledPatches, withPendingPatches } from "../shared/optimistic-patches
 export { acceptWorkspace } from "./live-copies";
 import { z } from "zod";
 import { largeChanged, recallLastKnown, registerLastKnown } from "./last-known";
+import { freeWait } from "./kept-large";
 import { LARGE_WAIT_MS } from "../shared/last-known";
 
 export { keptListSchema, type KeptList };
@@ -201,7 +202,7 @@ export function createLiveStore(client: PluginClientContext) {
   };
   // a-big-list-is-kept-too: a list kept in IndexedDB arrives a moment later, and the feed waits for it (briefly) so it
   // can ask for what changed since instead of the whole list. Nothing kept there: opened now.
-  if (recalled.loading) { const wait = setTimeout(openList, LARGE_WAIT_MS); void recalled.loading.then(() => { clearTimeout(wait); openList(); }); } else openList();
+  if (recalled.loading) { const stopWait = freeWait(LARGE_WAIT_MS, openList); void recalled.loading.then(() => { stopWait(); openList(); }); } else openList();
   // The store keeps list forms only: a read's full workspace is projected (shared/list.ts listEntry) before it's held.
   // A read names the list revision it was answered at (a-delta-feed-heals-itself): one older than the list copy never
   // replaces it, whatever its updatedAt says (an alert moves none). An older worker names none: updatedAt decides.

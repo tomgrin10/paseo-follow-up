@@ -358,6 +358,10 @@ helper ([resources.md](resources.md)).
   every fake answered it, and real GitHub refused it. A test's own `graphql` or `graphqlAs` stub goes through
   `checkedApi` (`tests/support/checked-graphql.ts`), which checks the same way; `tests/graphql-stubs-checked.test.ts`
   fails on a test file that stubs GraphQL without it.
+- **A fake tool server with a sign-in.** `scripts/fake-oauth-mcp.mjs` is a tracker's own MCP server with OAuth (it
+  registers clients by itself, asks for consent on a page, and serves two read tools behind the token) and Paseo's
+  plugin list, for `screenshots.mjs --only connect-mcp-proxy --mcp-proxy <checkout>`. The scene signs in for real
+  through MCP Proxy: in a Paseo tab, in the usual browser when the page refuses embedded ones, and by pasted address.
 - **Take a slot.** Every script that starts a Paseo daemon or a browser calls `await harness()` from
   `scripts/harness.mjs` before its heavy work, and starts daemons with `spawnDaemon`. `tests/harness.test.ts` fails
   when a script skips either. `harness()`:

@@ -137,7 +137,7 @@ export const ONE_HOST_RPCS: ReadonlySet<string> = new Set([
   "follow.linear-queue", "follow.sweep-queue", "follow.brief-settings", "follow.set-brief-settings", "follow.brief-plan", "follow.set-brief-plan",
   "follow.compass", "follow.set-compass", "follow.read-compass", "follow.compass-find", "follow.compass-note",
   "follow.brief-sources", "follow.set-brief-sources", "follow.endpoint-key", "follow.sources-scan", "follow.source-test",
-  "follow.source-setup-state", "follow.source-setup-start", "follow.source-connect-plan", "follow.source-connect", "follow.source-sign-in",
+  "follow.source-setup-state", "follow.source-setup-start", "follow.connect-tools", "follow.connect-tool",
   // The ranker.
   "follow.rank-now", "follow.rank-status",
   // PR statistics.

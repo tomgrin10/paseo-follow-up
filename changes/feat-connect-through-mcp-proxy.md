@@ -1,0 +1,1 @@
+- Connect Linear for all your agents, not only Claude: the card can connect it through the MCP Proxy plugin. Sign in from a Paseo browser tab or your usual browser, and it turns green by itself.

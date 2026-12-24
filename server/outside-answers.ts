@@ -1,3 +1,4 @@
+import type { ImageRef } from "../shared/images";
 import { randomUUID } from "node:crypto";
 import type { Workspace } from "../shared/model";
 import { outsideAskId, outsideQuestions, parseOutsideId, runOpen, type OutsideAnswer, type OutsideQuestion, type OutsideRun } from "../shared/outside-run";
@@ -41,7 +42,7 @@ export function outsideAsk(w: Workspace, run: OutsideRun | null | undefined, que
  * Records the developer's answer to an outside ask and returns the queue item to send (null for a resend whose item
  * the queue already holds). Copy and Put in chat never come here (invariant 292). Throws a plain sentence on a refusal.
  */
-export function recordOutsideAnswer(w: Workspace, run: OutsideRun | null | undefined, questionId: string, choice: string, words: string | undefined, action: AnswerAction, actor: Actor, now: number): NewQueueItem | null {
+export function recordOutsideAnswer(w: Workspace, run: OutsideRun | null | undefined, questionId: string, choice: string, words: string | undefined, action: AnswerAction, actor: Actor, now: number, images: readonly ImageRef[] = []): NewQueueItem | null {
   const id = parseOutsideId(questionId);
   if (!id) throw new Error(`${questionId} isn't an outside question.`);
   const q = outsideAsk(w, run, questionId);
@@ -56,14 +57,14 @@ export function recordOutsideAnswer(w: Workspace, run: OutsideRun | null | undef
     if (!prior || !d?.messageId || !(["queued", "retrying", "failed"].includes(d.state) || (d.state === "sent" && prior.comeback === d.messageId))) throw new Error(`${questionId} has nothing waiting to be resent.`);
     // Send again after "Progress still shows it open": a new delivery, which may come back once more.
     if (d.state !== "sent") return null;
-    choice = prior.answer.choice; words = prior.answer.words;
+    choice = prior.answer.choice; words = prior.answer.words; images = prior.answer.images ?? [];
   } else if (prior) throw new Error(`${questionId} is already answered.`);
   const text = progressAnswerText({ id: id.ownId, options: q.options }, { choice, words });
   if (!text) throw new Error(q.options.length ? `Pick one of ${q.options.map(o => o.letter).join(", ")}, or write your own answer.` : `${questionId} needs your answer in words.`);
   const messageId = randomUUID();
   const record: OutsideAnswer = {
     questionId, askedAt: q.askedAt, comeback: null,
-    answer: { choice: /^[A-Z]$/.test(choice) ? choice : "other", ...(words?.trim() ? { words: words.trim() } : {}), at, ...(actor.kind === "agent" ? { by: "agent" as const, agentId: actor.agentId, agentTitle: actor.title } : { by: "developer" as const }),
+    answer: { choice: /^[A-Z]$/.test(choice) ? choice : "other", ...(words?.trim() ? { words: words.trim() } : {}), ...(images.length ? { images: [...images] } : {}), at, ...(actor.kind === "agent" ? { by: "agent" as const, agentId: actor.agentId, agentTitle: actor.title } : { by: "developer" as const }),
       delivery: { state: "sending", to: null, messageId, at, reason: null } },
   };
   w.outsideAnswers = [...(w.outsideAnswers ?? []).filter(a => !(a.questionId === questionId && a.askedAt === q.askedAt)), record];

@@ -43,8 +43,8 @@ test("Enter in the note field never sends; Ctrl+Enter (Cmd+Enter on a Mac) still
   assert.equal(submitKey(key({ metaKey: true }), { tag: "TEXTAREA" }, true), true);
   assert.match(source, /<(?:Dictated)?Field (?:theme=\{[^\n]*? compact=\{\w+\} )?accessibilityLabel=\{tr\("home\.briefBody\.noteForTheAgentOptional"[^]*?multiline/, "the note field is multiline");
   // Multi: the keyboard's Send is Send all, carrying the notes; a single card's keyboard Send stays Something else's.
-  assert.match(source, /const keySend = multi \? \(sendBar\(open, sendable\)\.ready \? \(\) => sendAll\(\)/);
-  assert.match(source, /const sendAll = \(\) => void run\("answers", async answerId => \{ const sentAt = Date\.now\(\); await answer\(cardPicks\(sendable, words, openNotes\), answerId\); clearCard\(b, where, sentAt\); \}\);/);
+  assert.match(source, /const keySend = multi \? \(sendBar\(open, sendablePicks\)\.ready \? \(\) => sendAll\(\)/);
+  assert.match(source, /const sendAll = \(\) => void run\("answers", async answerId => \{ const sentAt = Date\.now\(\); await answer\(cardPicks\(sendablePicks, sentWords, openNotes\), answerId\); clearCard\(b, where, sentAt\); \}\);/);
 });
 
 test("the picks carry the note with a letter and Something else's words, never one for the other", () => {

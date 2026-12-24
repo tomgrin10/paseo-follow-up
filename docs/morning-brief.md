@@ -274,13 +274,12 @@ The selected row's title and the message's headline both show on desktop: kept, 
 
 ## Setup by conversation
 
-The Assistant connects the developer's tools with them, in its chat, and its setup tools' results draw as Follow-up's
+The Assistant goes through the developer's tools with them, in its chat, and its setup tools' results draw as Follow-up's
 own cards there, never as raw tool output (`shared/source-setup.ts`, `server/source-setup.ts`,
 `client/source-setup.tsx`; a setup call folds into a `setup` row in `shared/turn.ts`).
 
 **Entry points**, each one click that is the consent to start the Assistant (`follow.source-setup-start`, which records
-that setup started and sends "Set up my sources."): Settings → Sources' top card (Let the Assistant connect your tools ·
-Start setup), the message's footer (Set up / Connect more), New's Linear line, onboarding's Sources row while Sources is
+that setup started and sends "Set up my sources."): the message's footer (Set up / Connect more), New's Linear line, onboarding's Sources row while Sources is
 off, and the one Needs-you invite. Each opens the Assistant panel in **setup mode**: for two hours after a start, until
 the Ready card's Build today's message finishes it (`follow.source-setup-state`), the conversation is titled "Setting up
 your sources"; beside the message it takes 56 % of the pane, and stacked it comes first with the message folded under
@@ -288,30 +287,65 @@ it as "Today so far".
 
 | Step | Card | Tool |
 | --- | --- | --- |
-| Explain and discover | What connecting gives you (one line per kind, from the recipes), then What I found on this machine: each server by its own name, how it's reached (claude.ai connector, Claude Code, Codex, mcpproxy), its kind and health (Connected, Needs sign-in, Couldn't connect, Update Pi to read it), GitHub "Already on" | `sources_scan` (lists only) |
-| Test | Tested with one read: a count ("Read 23 issues", "Read 4 meetings"), never content | `source_test {server}` |
-| Ask | Which of these do you use? (the Assistant's `needs_you` decision, the panel's decision card) | `needs_you` |
-| Connect | Connect <name>: the exact `claude mcp add …` command and its scope, Apply / Cancel; after Apply, "Added" with its time | `source_connect` (planned) |
-| Sign in | <name> needs a sign-in: a connector's link to claude.ai's connectors page, or a CLI login's link with a paste-back field; only the button that applies shows (I signed in, or Finish sign-in once an address is pasted) | `source_sign_in {server}`, `{server, callback}` |
+| Connect | The connect card (below), live | `sources_scan` (lists only) |
+| Test | A passed test is the card's green row with its count ("Read 23 issues"), never content; a failed one keeps its own card with the reason behind Details | `source_test {server}` |
 | Turn on | Ready: what your day reads: a switch per source (on for what passed a test, with its tested line), Build today's message (sets the switches, regenerates today's message, finishes setup) | `set_compass` dry run of `inputs.on` only |
 
-Apply and Cancel, I signed in and Finish sign-in tell the Assistant what happened in one line, so it carries on (tests
-again after a sign-in or a connect). Connect targets Claude Code only: that is where a new server is
-added, whichever CLI reads the ones already there ([Sources](#sources)).
+**The connect card** (`shared/connect-tools.ts`, `server/connect-tools.ts`, `client/connect-tools.tsx`; invariant 1302,
+`the-connect-card-ticks-itself`) is one card, the same in the Assistant's chat and at the top of Settings → Sources, where
+everything it starts also finishes. It has a row for Linear, Slack and the calendar, one for each other source that is on,
+and Something else.
 
-**setup-changes-config-only-after-confirm** (invariant 340): nothing changes the developer's agent config without their
-Apply on the exact command shown, or an agent's confirmed `source_connect` (a stdio command also needs their Approve,
-invariant 310). The plan refuses a name Claude Code already lists, an address that isn't https (http only for
-localhost), a name outside `[A-Za-z0-9._-]` and a command starting with `-`; the command is an argument array.
+- **With Claude** (Claude Code here, signed in with a claude.ai account: `AgentReader.claudeAi`) Connect opens claude.ai's
+  connectors page in the developer's own browser, and the card says once that what they connect there works only for
+  their Claude agents. The row waits, up to `CONNECT_WAIT_MS`.
+- **It turns green by itself.** While a row waits and the card is on screen, each read of it may ask the CLIs for their
+  servers again (`LOOK_MS` apart). One that turned up gets one test read; when it answers, it is turned on (the press on
+  Connect asked for that) and the row says what was read. The Assistant is told during its setup, so it goes on:
+  Follow-up's own message (`shared/connected-note.ts`; `messageSender` says `setup`, so it never counts as the
+  developer's words), which every chat draws as one quiet line, "Linear connected, read 23 issues". That starts a new
+  turn, and the panel keeps the card on top of it while setup runs (`KeptConnectCard`). A server's tools decide what it is; its name only says which row offers to try one nobody looked at yet.
+- **Use it**: connected already but not in use, in Claude Code, Codex or Pi (1.0.4 or later). **Try again**: a failed test, with its reason.
+- **No step that can't work.** Behind mcpproxy or an MCP endpoint (a claude.ai connection would never show there) and
+  without a claude.ai account the rows have no Connect, and one line says what to do or where the tools come from. A
+  server that is no source (a database) is never listed.
+- **In Settings it folds** to one line with Connect another once all three are connected; the chat keeps the whole card.
+  Sources turned off by the developer: no card.
 
-**sign-in-callback-is-local-and-single-use** (invariant 341): a pasted callback is accepted only for a login Follow-up
-started in the last 10 minutes, only as `http://localhost` or `http://127.0.0.1` on that login's port and redirect path,
-with a `code`, no user info, and never the same address twice (only its hash is kept). It goes to that login's own input
-(`--no-browser` waits for it), never fetched by Follow-up; a stop ends every login Follow-up started.
-The login runs under a pseudo-terminal (Python's `pty`, `loginArgv`): Claude Code's `mcp login` exits at once
-without one, so a login that ended before the paste is reported, never handed over as a link. A test asks the CLI for
-health again before saying Sign in first (a sign-in made in `/mcp` counts), a failed listing turn's reason is the
-test's line, and only a name Claude Code or mcpproxy lists makes a connect plan collide (a Codex-only name doesn't).
+**Through MCP Proxy instead** (`server/mcp-proxy.ts`; invariant 1306, `connect-through-mcp-proxy`): beside the line about
+claude.ai, a way to connect for every agent, and a way back. Without a claude.ai account it is the way there is, so the
+card opens on it. The choice is the worker's (`through` in the view), the same in the chat and in Settings.
+
+- **Offered only where it works** (`McpProxy.view`): MCP Proxy is installed and answers `mcp-proxy.endpoint`, or the
+  version in Paseo's list installs and has that RPC (`ListedPlugin.has`), which gives the one-click install
+  (`WorksWell.install`). Else nothing about it shows. Reading the list never holds the card: it answers from what is known
+  and says `looking` while a read runs, so the option appears when it lands. Behind the developer's own endpoint it is offered only when that
+  endpoint is MCP Proxy's.
+- **Only Linear.** Its MCP server registers a client by itself. Slack and Google need an app of the developer's own
+  first, so their rows stay on claude.ai and the line says which is which.
+- **Connect** adds Linear's own MCP server to MCP Proxy unless it is there, links the endpoint and starts the sign-in,
+  which MCP Proxy keeps with its tokens. A server the developer gave to one group of workspaces, or turned off there, is
+  never doubled: the row says so.
+- **The sign-in opens in a Paseo browser tab** (Paseo's desktop app, in the Assistant's workspace), where the last page,
+  on localhost, reaches the host from any machine. Under the row, always: open it in the usual browser instead, for a page
+  that refuses embedded browsers. There the last page doesn't load when Paseo runs on another machine (always so on a phone), so
+  "The last page didn't load?" opens one field under the row, "Paste its address" (`ConnectTools.finish`,
+  `McpProxy.finish`). Only an address of the sign-in that is open is taken (`endOf`: its redirect address and state), else
+  the line under the field says it is the wrong one and the row keeps waiting. It carries a one-time code: it goes to MCP
+  Proxy, never to a log, a file, an error or the Assistant. Whichever finishes first turns the row green (`followSignIns`).
+  Paseo gives a settings page no browser, so a sign-in from Settings uses the one Home or a panel had
+  (`client/open-link.ts`); when Settings is the first thing opened, it is the usual browser.
+- **Read beside the usual host.** MCP Proxy's endpoint and key file path are `sources.linked` in `morning-brief.json`,
+  apart from the developer's own `sources.endpoint`, which stays exclusive. Its servers are listed as `MCP Proxy <name>`
+  and each read goes to the host that listed the server (`SourceDirectory.useLinked`). When it doesn't answer, its
+  sources say so and the others go on.
+
+Renders and both sign-ins against a stand-in tracker: `scripts/screenshots.mjs --only connect-mcp-proxy --mcp-proxy <checkout>`.
+
+Setup only finds and tests what the developer's agents already have (invariant 1298, `setup-only-finds-connections`): it never adds a
+server to an agent CLI, starts a login, or asks for a server address, a key or the address a sign-in ended on (only the card's own field takes that). A test
+asks the CLI for health again before saying Sign in first (a sign-in made elsewhere counts), and a failed listing turn's
+reason is the test's line.
 
 **The invite** (`inviteShown`): one Needs-you row, "Connect Slack, Linear or your calendar to your day" · Set up · the
 two-click Remove, on a host with tracked workspaces where no source is on or ever was, whose sources don't start on by
@@ -528,7 +562,7 @@ that was down when the worker first asked is found once it's back. A failed disc
 **Health per source:** `ok`; `sign-in` (the server waits for an OAuth sign-in, in its host's words: a claude.ai
 connector is connected in claude.ai's Connectors settings, a Claude Code server with /mcp, an mcpproxy one through
 mcpproxy, since a headless host can't open a browser); `failed` (not connected, quarantined, or the last read's one
-line, with Retry; a sign-in row has Check again and the command to copy); `off` (turned off here, in mcpproxy, or a server only a Pi before 1.0.4 has). The last read is the newest of the ranker's run (chat,
+line, with Retry; a sign-in row has Check again and the command to copy); `off` (turned off here, in mcpproxy, or a server only a Pi before 1.0.4 has). A good test read (the connect card, setup) counts as a read, so a tool connected again is healthy at once. The last read is the newest of the ranker's run (chat,
 calendar, mail, GitHub; `ranker.json` keeps each failed source's line), the sweep (Linear) and a Retry. A source turned
 off is skipped by the ranker (shown as off, not failed) and by Compass.
 
