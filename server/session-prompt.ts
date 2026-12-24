@@ -27,7 +27,8 @@ export type PromptPart = typeof PROMPT_PARTS[number];
 export const textHash = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 16);
 /** Where the workspace text a session was given is recorded, relative to the data directory. */
 export const promptRecordPath = (agentId: string) => `hook-state/prompt-${agentId}.json`;
-export type PromptRecord = { hash: string; at: number };
+/** `offered`: the text of an open not yet known to have launched (server/prompt-offers.ts); `hash` is what was given. */
+export type PromptRecord = { hash: string; at: number; offered?: string };
 
 /** The role and Wait texts (shared/agent-text.mjs), the ones the hook adds too. */
 export type BridgeTexts = { needsYouInstruction?: string; actionInstruction?: string; overseerInstruction?: string; waitInstruction?: string; backgroundWorkInstruction?: string };
@@ -81,7 +82,7 @@ export function hooklessParts(env: Readonly<Record<string, string | undefined>>,
 }
 
 /** `capabilities`: what Paseo 0.21+ says this session takes (shared/provider-support.ts openCapabilities); read, never changed. */
-type OpenRequest = { agentId?: string; provider: string; purpose: string; env: Record<string, string>; appendSystemPrompt?: string[]; tools?: AgentToolDefinition[]; readonly capabilities?: unknown };
+type OpenRequest = { agentId?: string; provider: string; purpose: string; reason?: string; env: Record<string, string>; appendSystemPrompt?: string[]; tools?: AgentToolDefinition[]; readonly capabilities?: unknown };
 
 /** The tool an ACP agent reads Follow-up's instructions through (Paseo doesn't pass a plugin's system prompt to ACP). */
 export const INSTRUCTIONS_TOOL = "follow_session_instructions";
@@ -109,8 +110,8 @@ export type PromptDeps = {
    * null when it isn't a tracked main or contributor agent.
    */
   workspace?(agentId: string, native: boolean): Promise<string | null>;
-  /** Records the hash of the workspace text this session was given ("" for none), for a later change (promptRecordPath). */
-  record?(agentId: string, hash: string): Promise<void>;
+  /** Records the hash of the workspace text this open puts in the prompt ("" for none): offered, given once it launches. */
+  record?(agentId: string, hash: string, reason?: string): Promise<void>;
   /** Paseo runs this provider over ACP (shared/provider-support.ts isAcp, from Paseo's config): it drops a plugin's system prompt. */
   acp?(provider: string): Promise<boolean>;
   /**
@@ -212,7 +213,7 @@ async function sessionText<R extends OpenRequest>(request: R, deps: PromptDeps, 
   // A root or tracked agent's workspace text is this prompt's from now on, even when it has none yet (an untracked root
   // agent enrolled later gets its text once, like a role change). Recorded before the session opens.
   const owns = !!deps.record && request.env.FOLLOW_UP_OVERSEER !== "1" && (request.env.FOLLOW_UP_ROOT === "1" || !!workspace);
-  if (owns) await deps.record!(request.agentId!, workspace ? textHash(workspace) : "").catch(() => undefined);
+  if (owns) await deps.record!(request.agentId!, workspace ? textHash(workspace) : "", request.reason).catch(() => undefined);
   const claimed = owns || workspace ? [...parts, "workspace"] : parts;
   return { ...request, appendSystemPrompt: [...(request.appendSystemPrompt ?? []), [...(workspace ? [workspace] : []), ...text].join("\n\n")], env: { ...request.env, [SYSTEM_PROMPT_ENV]: claimed.join(",") } };
 }
@@ -227,7 +228,12 @@ export async function changedInstructions(agentId: string, deps: { recorded(agen
   const record = await deps.recorded(agentId).catch(() => null);
   if (!record) return null;
   const text = await deps.workspace(agentId, true).catch(() => null);
-  if (!text || textHash(text) === record.hash) return null;
+  if (!text) return null;
+  if (textHash(text) === record.hash) {
+    // Back to what the session has: nothing is on offer any more.
+    if (record.offered !== undefined) await deps.record(agentId, record.hash);
+    return null;
+  }
   await deps.record(agentId, textHash(text));
   return text;
 }

@@ -156,6 +156,23 @@ test("a changed workspace text is said once: the next tool result, or the hook's
   }
 });
 
+// A text only offered by an open (server/prompt-offers.ts): the hook can't see whether it launched, so it neither says it
+// (a launched session has it) nor records it. The next Follow-up tool result settles it.
+test("the hook stays quiet on a text that is only on offer, and still says any other change", async t => {
+  const role = { env: { FOLLOW_UP_TOOLS: "native", FOLLOW_UP_ROOT: "1", FOLLOW_UP_BRIEF: "claude" }, scope: { role: "main", workspaceId: "w1" } } as const;
+  const fire = await home(t, role); const directory = dirOf.get(fire)!; const file = join(directory, "hook-state", "prompt-a1.json");
+  let hash = "";
+  const opened = await withSystemPrompt(open({ ...role.env }), { ...deps0(), ...withWorkspaceDeps(fire, role.scope), record: async (_a, h) => { hash = h; } });
+  for (const provider of ["claude", "codex"]) for (const event of [{ hook_event_name: "SessionStart" }, { hook_event_name: "UserPromptSubmit", prompt: "next" }]) {
+    const said = () => fireEvent(directory, { ...opened.env, FOLLOW_UP_PROVIDER: provider }, event);
+    const record = JSON.stringify({ hash: "", offered: hash, at: 1 }); await writeFile(file, record);
+    assert.doesNotMatch(await said(), /Maintain this tracked workspace/, `${provider} ${event.hook_event_name}`);
+    assert.equal(await readFile(file, "utf8"), record);
+    await writeFile(file, JSON.stringify({ hash: "", offered: "another", at: 1 }));
+    assert.match(await said(), /Maintain this tracked workspace/, `${provider} ${event.hook_event_name}: a text not on offer`);
+  }
+});
+
 const deps0 = () => deps(true);
 function fireEvent(directory: string, env: Record<string, string>, event: object) {
   return new Promise<string>((ok, bad) => {
