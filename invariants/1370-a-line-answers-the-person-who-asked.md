@@ -3,7 +3,8 @@
    to whoever wrote last. The chat is read from the message the Assistant is answering when it asks an agent or hands
    work over (`LineOwed.askedBy`), kept with the request (`relays.json`) or the handoff (`handoffs.json`), and goes along
    to the notice and to what Follow-up sends itself. Not known, with several people: the Assistant hears of it and
-   Follow-up sends nothing there. `telegram_send` without `to` is refused then. And nothing on that way is lost or said
+   Follow-up sends nothing there. The chat is kept as recorded and looked up once, when something goes out: an asker
+   unpaired since never turns into "not known", so never into the one person left. `telegram_send` without `to` is refused then. And nothing on that way is lost or said
    twice: a notice counts as withdrawn only when it never left the queue, a decision whose send failed waits and is tried
    again, and a straight send isn't tried again while a turn runs or once the Assistant wrote about it. 2026-12-24, found
    in review: the answer and the buttons went to the person who had written last. `server/telegram-people.ts`,

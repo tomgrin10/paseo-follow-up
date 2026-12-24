@@ -7,11 +7,17 @@ import type { PairedUser } from "./telegram";
  * bot with one person has no doubt about it. Nobody here is picked because they wrote last.
  */
 
-/** The chat something for `chat` goes to: theirs while they are paired, the only person's when nobody is known, else null. */
-export function askersChat(chat: string | number | null, paired: readonly PairedUser[]): number | null {
-  if (chat !== null) return paired.find(u => String(u.chatId) === String(chat))?.chatId ?? null;
-  return paired.length === 1 ? paired[0]!.chatId : null;
+/**
+ * The chat something for `chat` goes to, looked up when it goes out: theirs while they are paired, else null. Undefined:
+ * nothing was kept about who asked, so the only person's. Null: it was kept that nobody knows (several were there), or
+ * this already said so. It stays null, also once one person is left: never the one who happens to remain.
+ */
+export function askersChat(chat: string | number | null | undefined, paired: readonly PairedUser[]): number | null {
+  if (chat === undefined) return paired.length === 1 ? paired[0]!.chatId : null;
+  return chat === null ? null : paired.find(u => String(u.chatId) === String(chat))?.chatId ?? null;
 }
+/** What a route keeps until then: the asker's chat as it was kept with their request, paired still or not. */
+export const keptChat = (chat: string | null | undefined, paired: readonly PairedUser[]): number | null => chat ? Number(chat) : askersChat(undefined, paired);
 
 /** What `to` calls one of them: the name, or the user id when two have the same name. */
 const called = (u: PairedUser, paired: readonly PairedUser[]) => paired.filter(x => x.name === u.name).length === 1 ? u.name : String(u.userId);

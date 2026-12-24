@@ -227,7 +227,7 @@ import { ToolsInstance } from "./server/tools-instance";
 import { WorkspaceStatePublisher } from "./server/workspace-state";
 import { workspaceStates as statesOf, WORKSPACE_STATE_KEY } from "./shared/workspace-state";
 import { PromptOffers, watchLaunches } from "./server/prompt-offers";
-import { CHANGED_INSTRUCTIONS_HEADER, CODEX_PROMPT_MIN, atLeast, changedInstructions, codexVersion, promptRecordPath, withSystemPrompt, type BridgeTexts, type PromptDeps, type PromptRecord } from "./server/session-prompt";
+import { CHANGED_INSTRUCTIONS_HEADER, CODEX_PROMPT_MIN, FIRST_INSTRUCTIONS_HEADER, atLeast, changedInstructions, codexVersion, promptRecordPath, withSystemPrompt, type BridgeTexts, type PromptDeps, type PromptRecord } from "./server/session-prompt";
 import { configuredAutoAccept, launchConfig, picksOwnMode, type HelperLaunch } from "./shared/launch-mode";
 import { baseProvider, blockedTools, isAcp, openCapabilities, providerCaps, providerKinds, providerNotes, setProviderKinds } from "./shared/provider-support";
 import { SessionCapabilities, withoutCapabilities } from "./server/session-capabilities";
@@ -1113,8 +1113,8 @@ export default function contribute(host: PluginServerContext) {
     const item = messageItem(agentId, text, key);
     await queue.enqueueOnce(key, { ...item, ref: { ...item.ref, alone: "1" } });
   };
-  /** `asker`: whose chat on Telegram it belongs in, as kept with the request (a-line-answers-the-person-who-asked); null: not known. */
-  const tellAssistant = async (text: string, key: string, asker: () => Promise<string | number | null>) => {
+  /** `asker`: whose chat on Telegram it belongs in, as kept with the request (a-line-answers-the-person-who-asked), looked up here only. */
+  const tellAssistant = async (text: string, key: string, asker: () => Promise<string | number | null | undefined>) => {
     // Asked on a line: kept until the Assistant told them, like their own messages there, also while there is none to tell.
     const origin = (await import("./shared/relay")).noticeOrigin(text);
     let chat: string | number | null = null, open = false;
@@ -2462,12 +2462,12 @@ export default function contribute(host: PluginServerContext) {
     route: async chat => {
       const bot = await telegram.botId(), paired = await telegram.chats();
       if (!bot || !paired.length) return null;
-      const chatId = (await import("./server/telegram-people")).askersChat(chat ?? null, paired);
+      const chatId = (await import("./server/telegram-people")).askersChat(chat, paired);
       return { chatId, bot, replyTo: chatId === null ? null : await (await telegramInbound()).lastMessage(chatId) }; // someone is paired
     },
   }));
-  /** Whose chat a request was asked in on Telegram; null when that isn't known. */
-  const telegramAskedIn = async (id: string): Promise<number | null> => relayMade || existsSync(join(directory, "telegram", "relays.json")) ? (await telegramRelay()).chatOf(id) : null;
+  /** Whose chat a request was asked in on Telegram, as kept; null: several could have asked it, undefined: nothing kept. */
+  const telegramAskedIn = async (id: string): Promise<number | null | undefined> => relayMade || existsSync(join(directory, "telegram", "relays.json")) ? (await telegramRelay()).chatOf(id) : undefined;
   relayChanged = async () => {
     const requests = await contextRequests.list();
     if (stopped || !requests.some(r => r.origin?.channel === "telegram")) return;
@@ -2656,7 +2656,7 @@ export default function contribute(host: PluginServerContext) {
     }
     // Whose message started it, kept with the handoff. With several people and nobody known, only the Assistant hears of it.
     const [bot, paired] = origin ? [await telegram.botId(), await telegram.chats()] : [null, []];
-    return bot && paired.length ? { line: "telegram", route: { chatId: (await import("./server/telegram-people")).askersChat(origin!.chat ?? null, paired), bot } } : null;
+    return bot && paired.length ? { line: "telegram", route: { chatId: (await import("./server/telegram-people")).keptChat(origin!.chat, paired), bot } } : null;
   };
   // decisions-go-through-the-assistant: only what the developer asked for on a line, or every open one with Telegram's
   // questions setting on. The Assistant's own question needs no one to put it in words: it goes as it is.
@@ -3128,7 +3128,7 @@ export default function contribute(host: PluginServerContext) {
   const overseerOn = () => gate("overseer:run");
   handoffs = new Handoffs({
     directory,
-    tell: (text, key, chat) => tellAssistant(text, key, async () => chat),
+    tell: (text, key, chat) => tellAssistant(text, key, async () => chat ?? undefined),
     link: async workspaceId => workspaceLink(await serverIdFrom(paseoHome)(), workspaceId),
     name: async workspaceId => (await paseoWorkspaces()).find(w => w.id === workspaceId)?.name ?? "",
     log: line => console.warn(`[follow-up] ${line}`),
@@ -5161,6 +5161,8 @@ export default function contribute(host: PluginServerContext) {
       return agentText.workspaceText({ contributor: entry.role === "contributor", workflow: entry.workflow, native, clientEntry: clientEntry(), bridge, off: agentText.featuresOff(await agentSwitches()) });
     },
     record: (agentId, hash, reason) => promptOffers.opened(agentId, hash, reason),
+    carry: (agentId, text, hash) => promptOffers.carry(agentId, text, hash),
+    read: (agentId, hash) => promptOffers.take(agentId, hash),
   };
   // A workspace text that changed since the session's system prompt leads the agent's next Follow-up tool result, once.
   const restartNotice = async (agentId: string, native: boolean): Promise<string | null> => {
@@ -5173,20 +5175,23 @@ export default function contribute(host: PluginServerContext) {
     return notice.text;
   };
   changedLead = async agentId => {
+    // First: a text that changed since the open is compared with this one. It is given from here on, so a later part that
+    // fails is left out and never takes it along.
+    const first = await promptOffers.take(agentId).catch(() => null);
     const text = await changedInstructions(agentId, {
       workspace: promptDeps.workspace!, tell: (id, hash) => promptOffers.tell(id, hash),
-    });
+    }).catch(() => null);
     const run = await runLineFor(agentId, true).catch(() => null);
     // Invariant 921: a role that lists tools this session wasn't opened with is said plainly, once per role, whichever
     // path comes first (this result, the bridge's, the hook's prompt); not tied to the changed text, which the hook may have said.
-    const missing = /^[\w-]+$/.test(agentId) ? await restartNotice(agentId, true) : null;
+    const missing = /^[\w-]+$/.test(agentId) ? await restartNotice(agentId, true).catch(() => null) : null;
     // the-task-is-the-report: where no hook runs, the task updates it hasn't heard come with this result.
     const provider = gateway.directory.cached(agentId)?.provider;
     const hookless = !!provider && providerCaps(provider, { hooksRun: baseProvider(provider) === "codex" ? codexHooks.hooksRun(codexHomeNow) : null }).turnEnd === "event";
     const updates = hookless ? await taskUpdates.forReply(agentId, turnStartedAt.get(agentId) ?? null).catch(() => null) : null;
     // the-how-to-comes-once, on the same seam.
     const runs = hookless ? await howTo.forReply(agentId).catch(() => null) : null;
-    return [text ? `${CHANGED_INSTRUCTIONS_HEADER}\n\n${text}` : null, missing, run, updates, runs].filter(Boolean).join("\n\n") || null;
+    return [first ? `${FIRST_INSTRUCTIONS_HEADER}\n\n${first}` : null, text ? `${CHANGED_INSTRUCTIONS_HEADER}\n\n${text}` : null, missing, run, updates, runs].filter(Boolean).join("\n\n") || null;
   };
   const opensBackground = (request: Parameters<BackgroundAgents["checkOpen"]>[0], paseo: PluginHandlerContext["paseo"]) =>
     background.checkOpen(request, async id => (await paseo.agents.ref(id).refresh())?.agent as { background?: unknown } | undefined);
@@ -5269,7 +5274,7 @@ export default function contribute(host: PluginServerContext) {
     server.on("agent.closed", async event => gateway.directory.agentClosed(event.agent.id)),
     () => promptOffers.stop(),
     server.on("agent.closed", async event => promptOffers.forget(event.agent.id)),
-    server.on("agent.archived", async event => { promptOffers.forget(event.agent.id); turnsSeen.forget(event.agent.id); }),
+    server.on("agent.archived", async event => { promptOffers.forget(event.agent.id, true); turnsSeen.forget(event.agent.id); }),
     // 0.16: the background flag first shows up here (it isn't in session_open yet), so the hook learns it now.
     server.on("agent.created", async (event, { paseo }) => { const background = ready.then(() => isBackground(event.agent.id, paseo)); taskLinks.created({ id: event.agent.id, parentAgentId: event.agent.parentAgentId, workspaceId: event.agent.workspaceId, title: event.agent.title, background }); await background; await gateway.directory.agentCreated(event.agent); }),
     // a-hand-off-carries-its-task: a new agent's first turn reads its first prompt once and links the task it names.
