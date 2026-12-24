@@ -5,6 +5,7 @@ import { answerPrompt, bookkeepingTurn, reportCall, turnCalls, turnEndDecision, 
 import type { RunEntry } from "./scopes";
 import { providerCaps } from "../shared/provider-support";
 import { messageSender } from "../shared/message-sender";
+import { ENVELOPE_SEPARATOR } from "../shared/queue";
 import { startsTurn } from "./turn-timeline";
 import { askedElsewhere, isFollowUpCall, readOnlyCall } from "../shared/ask-shape";
 import { compactionFailed } from "../shared/full-conversation";
@@ -123,7 +124,9 @@ export function turnPrompt(items: readonly unknown[] | null): "developer" | "tur
   const first = (items ?? []).find(startsTurn) as { type?: string; text?: unknown } | undefined;
   if (!first) return null;
   if (first.type !== "user_message" || typeof first.text !== "string") return "other";
-  if (first.text.startsWith(TURN_END_PREFIX)) return "turn-end";
+  // The queue joins what waits for one agent into one message, the developer's answer first: a check in any part of it
+  // makes the turn its reply.
+  if (first.text.startsWith(TURN_END_PREFIX) || first.text.includes(ENVELOPE_SEPARATOR + TURN_END_PREFIX)) return "turn-end";
   const sender = messageSender(first.text);
   return sender.kind === "developer" || sender.kind === "follow-up" && sender.what === "answer" ? "developer" : "other";
 }

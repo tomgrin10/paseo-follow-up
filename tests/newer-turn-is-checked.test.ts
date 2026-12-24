@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { TURN_END_SUPERSEDED, TurnEnd, turnEndDelivery } from "../server/turn-end";
+import { envelopeRank, envelopeText } from "../shared/queue";
 
 // a-dropped-check-leaves-the-newer-turn-its-own (invariant 247): a turn-end check whose agent started a newer turn first
 // is dropped because "that turn's own end is checked instead". So that turn's end must be checked.
@@ -30,4 +31,21 @@ test("the reply to a check that arrived is never checked, also when its items ca
     assert.equal(await a.turn("t2", unread ? null : work(a.sent[0])), null);
     assert.ok(await a.turn("t3", work("Next.")), "the turn after it is");
   }
+});
+
+test("a check that arrived behind the developer's answer, in one message: its reply isn't checked, after a restart too", async () => {
+  assert.ok(envelopeRank({ kind: "answer", priority: "now" }) < envelopeRank({ kind: "message", priority: "now" }), "the queue puts the answer first");
+  for (const first of ["Follow-up answer Q3 (Retry policy): B \u2014 Fixed delay", "Also rename the example."]) {
+    const a = agent(); await a.turn("t1", work("Fix the example."));
+    const joined = work(envelopeText([first, a.sent[0]]));
+    assert.equal(await a.turn("t2", joined), null, first);
+    const restarted = agent();
+    assert.equal(await restarted.turn("t2", joined), null, `${first} (a new worker, without the mark)`);
+    assert.ok(await a.turn("t3", work("Next.")), "the turn after it is");
+  }
+});
+
+test("words that only mention a check are the developer's turn, and its end is checked", async () => {
+  const a = agent(); await a.turn("t1", work("Fix the example."));
+  assert.ok(await a.turn("t2", work(`Why did I get "${a.sent[0]}"?`)));
 });
