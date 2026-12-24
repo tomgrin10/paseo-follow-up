@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { tempDir, testStore } from "./support/store-temp-dir";
 import { CHAT_TOOLS, DANA, fakeMcpproxy, historyText, testCompass } from "./support/compass-fakes";
-import { AiJobs, askAgainAt } from "../server/ai-jobs";
+import { AiJobs, askAgainAt, HeldError } from "../server/ai-jobs";
 import { askSource } from "../server/ask";
 import { BriefSources } from "../server/brief-sources";
 import { CompassStore } from "../server/compass";
@@ -26,9 +26,9 @@ const EVERY_DAY = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
 
 /** A job runner whose Claude account is full for three days, and Codex's has room. */
 function world(reply: (prompt: string) => object) {
-  const w = { now: START, provider: "claude", full: true, asked: 0, ran: [] as string[] };
+  const w = { now: START, provider: "claude", full: true, fullOn: "claude", reset: RESET, asked: 0, ran: [] as string[] };
   const jobs = new AiJobs({ now: () => w.now, runner: async i => { w.ran.push(i.provider); return { text: JSON.stringify(reply(i.prompt)), costUsd: null, inputTokens: 1, outputTokens: 1 }; },
-    accountHold: async job => { w.asked++; return w.full && job.provider === "claude" ? { why: WHY, until: RESET } : null; } });
+    accountHold: async job => { w.asked++; return w.full && job.provider === w.fullOn ? { why: WHY, until: w.reset } : null; } });
   const role = async () => ({ provider: w.provider, model: null, thinking: null, label: w.provider });
   /** The worker's loop for this long, a pass every ten minutes. */
   const pass = async (tick: () => Promise<unknown>, ms: number) => { for (const end = w.now + ms; w.now < end;) { w.now += 10 * MINUTE; await tick(); } };
@@ -86,8 +86,17 @@ async function listing(t: TestContext) {
   const tick = async () => { await sources.tick(); await sources.settled(); };
   const row = async () => { const r = (await sources.view()).sources.find(x => x.id === id)!; return [r.heldUntil, r.detail]; };
   await tick(); assert.deepEqual(await row(), SHOWN);
-  return { w, tick, row, lists: () => lists };
+  return { w, tick, row, lists: () => lists, sources };
 }
+
+test("opening Settings doesn't put off a held listing's next ask", async t => {
+  const { w, sources, tick } = await listing(t); await w.pass(tick, 2 * HOUR);
+  w.full = false;
+  // Settings opened every ten minutes: it only looks.
+  await w.pass(async () => { await sources.check(); await tick(); }, 2 * HOUR);
+  assert.deepEqual(w.ran, ["claude"]);
+});
+
 
 test("a listing held for three days runs within the hour once there is room", async t => {
   const { w, tick } = await listing(t);
@@ -112,7 +121,7 @@ async function place(t: TestContext) {
   await compass.idle(); await store.mutate(f => { f.cursors = {}; f.day = null; f.readDay = null; f.lastRead = null; }); w.ran.length = 0;
   const tick = () => compass.tick(), row = async () => { const p = (await compass.view()).places[`conversation:${DANA}`]; return [p.heldUntil, p.error]; };
   await tick(); assert.deepEqual(await row(), SHOWN); assert.deepEqual(w.ran, []);
-  return { w, tick, row, reads: () => mcp.calls.filter(c => c.sub === "tool-read").length };
+  return { w, tick, row, compass, reads: () => mcp.calls.filter(c => c.sub === "tool-read").length };
 }
 
 test("a Compass place held for three days is read within the hour once its job has room", async t => {
@@ -125,6 +134,39 @@ test("still held, a Compass place asks each hour of a day: its chat isn't read, 
   const before = reads(), room = w.asked; await w.pass(tick, 14 * HOUR);
   assert.equal(reads(), before); assert.deepEqual(w.ran, []); assert.deepEqual(await row(), SHOWN);
   assert.ok(w.asked - room >= 13 && w.asked - room <= 15, `asked ${w.asked - room} times in 14 hours`);
+});
+
+test("whether Compass has AI work: only a source that is on and has a role it reads words for", async t => {
+  const { compass } = await place(t); assert.equal(await compass.extracts(), true);
+  const [source] = (await compass.view()).settings.sources;
+  await compass.set({ source: { ...source!, enabled: false } } as never, "developer"); assert.equal(await compass.extracts(), false);
+});
+
+test("a calendar held by the reader's Claude goes on when Claude has room, whatever Summaries runs on", async t => {
+  const dir = await tempDir(t, "again-calendar-"), w = world(() => ({ notes: [], retracts: [], nothing: true })); let n = 0, reads = 0;
+  const mcp = fakeMcpproxy({ tools: [{ server_name: "agenda", name: "agenda_list_events", description: "List calendar events.", schema: { properties: { timeMin: {}, timeMax: {}, timeZone: {}, calendarId: {} }, required: [] }, annotations: { readOnlyHint: true } }] as never, answer: () => "{\"events\":[]}" });
+  // The agent reader on a Claude Code too old to read without a turn: it waits for Claude's own account.
+  const reader = async () => w.jobs.hold({ provider: "claude" }), tools = mcp.tools, call = tools.call.bind(tools);
+  Object.assign(tools, { host: () => "agent", listingHold: reader, call: async (...a: Parameters<typeof call>) => { const hold = await reader(); if (hold) throw new HeldError(hold.why, hold.until); reads++; return call(...a); } });
+  const compass = testCompass(dir, { settings: testStore(MorningBriefStore, dir), store: testStore(CompassStore, dir), tools, jobs: w.jobs, role: w.role, clock: async () => ({ timeZone: "UTC", workdays: [...EVERY_DAY] }), sweepAt: async () => "08:00",
+    index: async () => ({ workspaces: [], issueWorkspace: () => null }), now: () => w.now, newId: () => `s-cal${++n}`, appOpen: () => false });
+  await compass.set({ source: { label: "Calendar", who: { kind: "me" }, places: [{ kind: "calendar", id: "primary", name: "Calendar" }], roles: ["priorities", "deadlines"] } }, "developer");
+  await compass.idle(); await compass.tick();
+  const row = async () => { const p = (await compass.view()).places["calendar:primary"]; return [p.heldUntil, p.error]; };
+  assert.deepEqual(await row(), SHOWN); assert.equal(reads, 0); assert.equal(await compass.extracts(), false, "a calendar alone gives the model nothing to read");
+  // Claude has room again; the account Summaries runs on has none.
+  Object.assign(w, { provider: "codex", fullOn: "codex" }); await w.pass(() => compass.tick(), HOUR);
+  assert.deepEqual(await row(), [null, null]); assert.equal(reads, 1); assert.deepEqual(w.ran, []);
+});
+
+test("AI priority held: a reset that moved closer is shown and kept to", async t => {
+  const dir = await tempDir(t, "again-rank-move-"), w = world(() => ({ priorities: [] })), none = async () => []; let reads = 0;
+  const ranker = new Ranker({ directory: dir, jobs: w.jobs, priorities: new PriorityStore(dir), workstreams: none, enabled: async () => true, now: () => w.now, log: () => {}, role: async () => ({ ...await w.role(), dailyCap: 9, maxPromptChars: 60_000, cadenceMinutes: 480 }),
+    clock: async () => ({ timeZone: "UTC", workdays: [...EVERY_DAY] }), sources: { linear: none, slack: none, github: async () => { reads++; return [{ repo: "example/app", number: 7, title: "Export", url: "https://github.com/example/app/pull/7", author: "bob" }]; }, planning: async () => null } } as never);
+  await ranker.tick(); const first = (await ranker.state()).lastRunAt;
+  w.reset = iso(START + 90 * MINUTE); await w.pass(() => ranker.tick(), HOUR);
+  const s = await ranker.state(); assert.equal(s.last!.heldUntil, w.reset); assert.match(s.last!.error!, /about 10:30\.$/); assert.equal(s.lastRunAt, first, "asking for room isn't a run");
+  w.full = false; await w.pass(() => ranker.tick(), 30 * MINUTE); assert.equal(reads, 2, "at 10:30, not an hour after 10:00");
 });
 
 test("AI priority held: within the hour it asks again, reading its sources only when there is room", async t => {

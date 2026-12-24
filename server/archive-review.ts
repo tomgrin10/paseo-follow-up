@@ -12,7 +12,7 @@ import type { Workspace } from "../shared/model";
 import { REVIEW_MAX, VERDICTS, localStamp, pickRefusal, reviewDue, reviewWhen, type ArchiveReviewSetting, type ReviewRow, type ReviewView } from "../shared/archive-review";
 import { changedSince, readVerdict, seenSchema, unread, withUnchecked, type Judged, type Seen } from "../shared/archive-verdicts";
 import { heldLine } from "./account-room";
-import type { AiJobs, JobResult } from "./ai-jobs";
+import { USAGE_AGAIN_MS, type AiJobs, type JobResult } from "./ai-jobs";
 import type { Agent } from "./daemon";
 import { isLive } from "../shared/agent-load";
 import { chatBytes, gitFacts, seenNow, writeDigest, type Digest, type GitFacts, type IgnoredLimits, type Locate } from "./archive-review-digest";
@@ -316,8 +316,10 @@ export class ArchiveReview {
       if (weekly) {
         // Asked before the digest is made: a held run reads no chat.
         const hold = await this.hold(this.sizes.get(next.workspaceId));
-        // Not on every tick: with no reset known, "until" moves on with the clock.
-        if (hold?.reason !== (run.held ?? undefined) || hold?.account?.why !== run.account?.why || run.account && Date.parse(run.account.until) <= this.now()) await this.holds(run.id, hold);
+        // Not on every tick: with no reset known, "until" is USAGE_AGAIN_MS from now, so it never gets further than that
+        // from the one kept before that one has passed. A known reset that moved further is said.
+        const was = run.account, moved = was && hold?.account && Math.abs(Date.parse(hold.account.until) - Date.parse(was.until)) > USAGE_AGAIN_MS;
+        if (hold?.reason !== (run.held ?? undefined) || hold?.account?.why !== was?.why || moved || was && Date.parse(was.until) <= this.now()) await this.holds(run.id, hold);
         if (hold) return;
       }
       if (!await this.readOne(run, next)) return;

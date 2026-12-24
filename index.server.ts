@@ -13,7 +13,7 @@ import { labelQueue, needsCheck, NO_QUEUE, prQueueState, requeue, resolveQueue, 
 import { mergeUsageStats, seenParts, type UsageHostInput, type UsageSeen } from "./shared/usage-fleet";
 import { githubUsage, ingestCommands, withGithub } from "./server/github-usage";
 import { jobRuns } from "./server/job-runs";
-import { DayHolds, DayHoldStore } from "./server/day-hold";
+import { agentsUsed, DayHolds, DayHoldStore } from "./server/day-hold";
 import { activityTone, followUpActivity, type JobId } from "./shared/activity-page";
 import { autoTurnsPerHour } from "./shared/send-decision";
 import { meters as usageMeters } from "./shared/usage";
@@ -4245,11 +4245,12 @@ export default function contribute(host: PluginServerContext) {
   });
   // A hold of background AI work that lasts a day is said (server/day-hold.ts), on the loop below: no timer of its own.
   const dayHolds = new DayHolds({
-    store: new DayHoldStore(directory), hold: job => aiJobs.hold(job), timeZone: async () => (await briefClock()).timeZone, tell: (text, key) => tellAssistant(text, key, async () => null),
+    store: new DayHoldStore(directory), hold: job => aiJobs.hold(job), timeZone: async () => (await briefClock()).timeZone, tell: (text, key) => tellAssistant(text, key, async () => null), onChange: () => feeds.home(),
     used: async () => {
-      const [about, sources, rank] = await Promise.all([summariesOn(), gate("compass:read"), rankerOn()]);
-      const on = [{ role: "about" as const, jobs: [...(about ? ["summaries" as const] : []), ...(sources ? ["compass" as const] : [])] }, { role: "ranker" as const, jobs: rank ? ["ranker" as const] : [] }];
-      return Promise.all(on.filter(o => o.jobs.length).map(async ({ role, jobs }) => { const r = await agentSettings.role(role); return { provider: r.provider, model: r.model, jobs }; }));
+      const [summaries, sources, ranker] = await Promise.all([summariesOn(), gate("compass:read"), rankerOn()]);
+      // Sources on isn't work for AI yet: a source has to be on that Compass takes notes from, or that is asked.
+      const [reads, asks] = sources ? await Promise.all([compass?.extracts(), briefSources?.asks()]) : [];
+      return agentsUsed({ summaries, compass: !!reads, asks: !!asks, ranker }, role => agentSettings.role(role));
     },
   });
   // Pre-write overviews for what's in Needs you, so opening one there is instant. Every 10 minutes, capped per day.

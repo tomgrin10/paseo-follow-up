@@ -303,6 +303,14 @@ export class Ranker {
   private askedAt = "";
   markDue(): void { this.dueNow = true; }
 
+  /** What holds the ranking now, where it moved. It isn't a run: when it last ran stays. */
+  private async stillHeld({ why, until }: { why: string; until: string }): Promise<void> {
+    const { timeZone } = await this.clock(), s = await this.state();
+    if (this.running || !s.last?.heldUntil || s.last.heldUntil === until) return;
+    await atomic(this.path, { ...s, last: { ...s.last, heldUntil: until, error: heldLine({ why, until }, this.now(), timeZone) } });
+    this.onRunChange();
+  }
+
   /** The scheduled run: in the window, at the role's cadence (or once after markDue), only with room to spare. */
   async tick(): Promise<RankResult | null> {
     if (this.running || !inRankWindow(this.now(), await this.clock()) || !await this.d.enabled()) return null;
@@ -311,7 +319,8 @@ export class Ranker {
       // Held: it asks for room before its next turn too, and reads its sources only once there is some.
       const until = s.last?.heldUntil;
       if (!until || askAgainAt(until, [s.lastRunAt, this.askedAt].sort().at(-1)) > this.now()) return null;
-      if (await this.d.jobs.hold({ provider: role.provider, model: role.model })) { this.askedAt = new Date(this.now()).toISOString(); return null; }
+      const hold = await this.d.jobs.hold({ provider: role.provider, model: role.model });
+      if (hold) { this.askedAt = new Date(this.now()).toISOString(); await this.stillHeld(hold); return null; }
     }
     if (await this.d.tight?.()) return null;
     return this.run({ trigger: "schedule" });

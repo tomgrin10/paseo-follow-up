@@ -12,12 +12,21 @@ import { JsonFileStore } from "./json-file-store";
  * pass: it asks `AiJobs.hold`, which reads the usage Follow-up already keeps, and never a model.
  */
 export const LONG_HOLD_MS = 24 * 3_600_000;
-const kept = z.object({ provider: z.string(), model: z.string().nullable(), since: z.number(), why: z.string(), until: z.string(), told: z.boolean() });
+/** `models`: every one of the provider's that this limit holds, so no two holds share one. */
+const kept = z.object({ provider: z.string(), models: z.array(z.string().nullable()).min(1), since: z.number(), why: z.string(), until: z.string(), told: z.boolean() });
 type Kept = z.infer<typeof kept>;
 const fileSchema = z.object({ v: z.literal(1), holds: z.array(kept) });
 type Job = { provider: string; model: string | null };
 /** An agent, and which of the Activity page's jobs run on it. */
 export type UsedAgent = Job & { jobs: JobId[] };
+
+/** What the background work that is on runs on: Summaries, the sources' notes and asks on one role, AI priority on its own. */
+export async function agentsUsed(on: { summaries: boolean; compass: boolean; asks: boolean; ranker: boolean }, role: (role: "about" | "ranker") => Promise<Job>): Promise<UsedAgent[]> {
+  const about: JobId[] = [...(on.summaries ? ["summaries" as const] : []), ...(on.compass ? ["compass" as const] : []), ...(on.asks ? ["morning" as const] : [])];
+  const out: UsedAgent[] = [];
+  for (const [id, jobs] of [["about", about], ["ranker", on.ranker ? ["ranker"] : []]] as ["about" | "ranker", JobId[]][]) if (jobs.length) { const { provider, model } = await role(id); out.push({ provider, model, jobs }); }
+  return out;
+}
 
 export class DayHoldStore extends JsonFileStore<z.infer<typeof fileSchema>> {
   constructor(directory: string) { super({ path: join(directory, "ai-holds.json"), schema: fileSchema, empty: () => ({ v: 1, holds: [] }) }); }
@@ -25,6 +34,7 @@ export class DayHoldStore extends JsonFileStore<z.infer<typeof fileSchema>> {
 
 export class DayHolds {
   private holds: readonly (Kept & { jobs: JobId[] })[] = [];
+  private shown = false;
   constructor(private d: {
     store: DayHoldStore;
     /** What background work that is on runs on now; none: nothing is asked. */
@@ -33,6 +43,8 @@ export class DayHolds {
     /** One notice to the Assistant, once per key. Throws while there is none. */
     tell: (text: string, key: string) => Promise<void>;
     timeZone: () => Promise<string>;
+    /** A day-long hold shows now, or none does any more: Home's dot. */
+    onChange: () => void;
     now?: () => number;
   }) {}
   private now() { return (this.d.now ?? Date.now)(); }
@@ -42,13 +54,15 @@ export class DayHolds {
     for (const { jobs, ...job } of await this.d.used()) {
       const hold = await this.d.hold(job), now = this.now();
       // The same limit, whatever model asks. One whose time has passed let work run, so a hold after it is a new one.
-      const was = before.find(k => k.provider === job.provider && Date.parse(k.until) > now && (k.model === job.model || k.until === hold?.until));
+      const was = before.find(k => k.provider === job.provider && Date.parse(k.until) > now && (k.models.includes(job.model) || k.until === hold?.until));
       // The hour's own budget answers first, so it says nothing about the account: what was known stands.
-      const is = hold?.reason === "usage" ? { ...job, since: was?.since ?? now, why: hold.why, until: hold.until, told: was?.told ?? false } : hold && was ? { ...was, ...job } : null;
+      const is = hold?.reason === "usage" ? { provider: job.provider, models: [job.model], since: was?.since ?? now, why: hold.why, until: hold.until, told: was?.told ?? false } : hold && was ? { ...was, models: [job.model] } : null;
       const same = is && next.find(k => k.provider === is.provider && k.until === is.until);
-      if (same) same.jobs = [...new Set([...same.jobs, ...jobs])]; else if (is) next.push({ ...is, jobs });
+      if (same) { same.jobs = [...new Set([...same.jobs, ...jobs])]; same.models = [...new Set([...same.models, ...is!.models])]; } else if (is) next.push({ ...is, jobs });
     }
     this.holds = next;
+    const shows = this.long().length > 0;
+    if (shows !== this.shown) { this.shown = shows; this.d.onChange(); }
     for (const k of next) if (!k.told && this.lasted(k)) k.told = await this.tell(k).then(() => true, () => false);
     await this.d.store.mutate(f => { f.holds = next.map(({ jobs: _, ...k }) => k); });
   }
@@ -58,6 +72,6 @@ export class DayHolds {
   private async tell(k: Kept & { jobs: JobId[] }): Promise<void> {
     const now = this.now(), timeZone = await this.d.timeZone();
     await this.d.tell(`[Follow-up] Background AI work (${k.jobs.map(id => JOB_LABEL[id]).join(", ")}) has waited since ${resetLabel(new Date(k.since).toISOString(), now, timeZone)}. ${heldSentence(k, now, timeZone)} `
-      + "What they ask for themselves still runs. Tell the developer once, in one or two short sentences: what waits, until when, and that they can pick another agent for it in Settings → Agents. Change nothing yourself.", `ai-hold:${k.provider}:${k.since}`);
+      + "What they ask for themselves still runs. Tell the developer once, in one or two short sentences: what waits, until when, and that they can pick another agent for it in Settings → Agents. Change nothing yourself.", `ai-hold:${k.provider}:${k.models[0] ?? ""}:${k.since}`);
   }
 }

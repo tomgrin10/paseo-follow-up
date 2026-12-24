@@ -53,7 +53,8 @@ round, Open Settings → Agents for held AI work. The four tiles under the headl
 A short wait for an account's limit is normal and stays on the row it holds. One that lasts `LONG_HOLD_MS` (24 hours) is
 said (`a-day-long-hold-is-said`, `DayHolds`, `server/day-hold.ts`): at the top of Right now, with why and until when, on
 the rows of the jobs it holds ("waits: AI limit"), on Home's dot, and in one message to the Assistant (once per hold; with none yet, once there is one). It is checked on the
-Summaries loop's ten-minute pass for the agents background AI work runs on now, and only while some of that work is on.
+Summaries loop's ten-minute pass for the agents background AI work runs on now, and only while some of that work is on
+(`agentsUsed`: Sources counts once a source that is on needs AI). Jobs behind one limit are one hold; two limits are two.
 It asks `AiJobs.hold`, so no model runs. A hold ends when there is room, another agent is picked, or its time passes: a
 5-hour limit that fills again is a new one. Follow-up's own hourly budget is never a day's hold. `ai-holds.json` keeps
 since when across a restart.

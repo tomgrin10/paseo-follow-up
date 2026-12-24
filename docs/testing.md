@@ -16,7 +16,8 @@ not a patch for one instance.
 - **Shared code.** Most logic is pure and lives in `shared/`, so tests target it directly.
 - **Fixtures.** `tests/fixtures.ts` builds workspaces, PRs, snapshots and a clock.
 - **A clean environment.** `npm test` preloads `tests/hermetic-env.mjs`, which clears the Follow-up and Paseo session
-  variables (`FOLLOW_UP_*`, `PASEO_AGENT_ID`, …). A run from inside a live agent session then matches CI.
+  variables (`FOLLOW_UP_*`, `PASEO_AGENT_ID`, …) and the ones that choose a CLI's account, endpoint or model
+  (`ANTHROPIC_*`, `OPENAI_*`, …). A run from inside a live agent session then matches CI.
 - **A home of its own.** The same preload gives each test file a temporary `HOME`, with `PASEO_HOME` in it, removed when
   the file ends. `server/daemon.ts` reads `PASEO_HOME` once, at import, so a test that imports the server before it sets
   its own still never reaches your `~/.paseo` (`tests/tests-have-their-own-home.test.ts`). Always run tests with that

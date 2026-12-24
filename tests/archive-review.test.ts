@@ -658,6 +658,18 @@ test("a weekly run that read nothing in 12 hours says so and why, and lists noth
   assert.deepEqual([v.state, v.reason, v.rows, v.later, w.read], ["failed", "No workspace was read in 12 hours: the account background work uses stayed near its usage limit", [], 2, []]);
 });
 
+test("a held weekly run shows the reset as it is now, and an unknown one doesn't write on every tick", async t => {
+  const { w, ticks } = await weekly(t, ["a", "b"], 1_000), why = "Waiting: every Claude account is above 85% of a usage limit.";
+  let until = "2026-01-11T04:00:00.000Z"; w.ai.under = async () => true; w.ai.hold = async () => ({ reason: "usage", why, until });
+  await ticks(1); assert.equal((await w.review.view())!.reason, `${why} It continues at about Sun 04:00.`);
+  until = "2026-01-10T09:00:00.000Z"; await ticks(1);
+  assert.equal((await w.review.view())!.reason, `${why} It continues at about Sat 09:00.`);
+  // No reset known: "until" is half an hour from now, each time it is asked.
+  const kept = async () => JSON.parse(await readFile(join(w.dir, "archive-review.json"), "utf8")).run.account.until as string;
+  w.ai.hold = async () => ({ reason: "usage", why, until: new Date(w.now + 30 * 60_000).toISOString() });
+  await ticks(1); const said = await kept(); await ticks(20); assert.equal(await kept(), said);
+});
+
 test("work that starts again while a run waits takes its workspace off the run, unread", async t => {
   const { w, ticks } = await weekly(t, ["a", "b", "c", "d"], 60_000);
   await ticks(5); const [one, ...rest] = ["a", "b", "c", "d"].filter(id => id !== w.read[0]);

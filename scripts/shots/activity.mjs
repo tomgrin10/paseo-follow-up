@@ -158,8 +158,9 @@ async function activityShots({ shoot: shootAny, home, call, seeded, cli, out }) 
       marks: page => [tid(page, "activity-headline"), tid(page, "activity-now"), tid(page, "activity-github").getByText(/GitHub's limit is used up/), tid(page, "activity-machine").getByText(/Paseo's memory/)] },
     // An account's weekly limit has held background AI work for three days (server/day-hold.ts); its first check is a minute in.
     waiting: { write: async () => { await writeAll({ github: githubFile(false), jobs: jobsFile(false), usage: records() }); await meter(91);
-        await fs.writeFile(join(dir, "ai-holds.json"), JSON.stringify({ v: 1, holds: [{ provider: "claude", model: null, since: NOW - 3 * D, why: "Waiting.", until: new Date(NOW + 3 * D).toISOString(), told: true }] })); }, memory: 610, level: "ok",
-      ready: async () => { for (let i = 0; i < 240; i++) { if ((await call("follow.plugin-activity", { period: "window" }).catch(() => null))?.attention?.some(a => a.key.startsWith("ai:"))) return; await new Promise(res => setTimeout(res, 500)); } throw new Error("activity: the day-long hold never showed"); },
+        await fs.writeFile(join(dir, "ai-holds.json"), JSON.stringify({ v: 1, holds: [{ provider: "claude", models: [null], since: NOW - 3 * D, why: "Waiting.", until: new Date(NOW + 3 * D).toISOString(), told: true }] })); }, memory: 610, level: "ok",
+      // Left on its default, the role would run on the harness's fixture provider, which no limit holds.
+      ready: async () => { await call("follow.set-agent-setting", { role: "about", entry: kit.SUMMARIES_ON_CLAUDE }); for (let i = 0; i < 240; i++) { if ((await call("follow.plugin-activity", { period: "window" }).catch(() => null))?.attention?.some(a => a.key.startsWith("ai:"))) return; await new Promise(res => setTimeout(res, 500)); } throw new Error("activity: the day-long hold never showed"); },
       marks: page => [tid(page, "activity-headline"), tid(page, "activity-now")] },
     empty: { write: async () => { await fs.rm(join(dir, "ai-holds.json"), { force: true }); await writeAll({}); await rolledBack(false); }, memory: 220, level: "ok", marks: page => [tid(page, "activity-headline"), tid(page, "activity-jobs")] },
   };
