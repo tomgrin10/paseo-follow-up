@@ -25,6 +25,8 @@ transport files and nothing else, so another channel fits later without new conc
 - **Backoff.** A failed request waits 1 s, doubling up to 60 s with jitter. Telegram's 429 `retry_after` wins when
   it is longer. A 409 (another poller or a webhook holds the bot) is `conflict` and waits the maximum. A 401/404
   (the token is wrong or revoked) is `unauthorized`: polling stops until the token changes.
+- **Every call has a limit.** 15 s, plus the long-poll wait for `getUpdates` and time for an upload's size. It covers
+  the answer's body, so an answer that stalls after its headers ends too and counts as a network failure.
 - **The token never leaves the API module.** It is part of every request URL (`/bot<token>/...`), so every error,
   log line and status goes through `redact`. A network failure, a timeout or an API error never carries it
   (tests/telegram-poller.test.ts forces each one).
@@ -328,7 +330,7 @@ The developer chose (Q315, 2026-12-16): the Assistant's words go to Telegram eve
 ### Tests
 
 `tests/support/fake-telegram.ts` is a local fake of the Bot API on 127.0.0.1. It serves `getMe`, a real long-polling
-`getUpdates` that answers early when a test pushes an update, and `sendMessage`. It can also fail calls on purpose and serve files (`addFile`) for `getFile` and the download. `tests/support/ogg.ts` builds real OGG/Opus notes of any length without an encoder (each packet a 20 ms frame of silence). `tests/support/fake-dictation.ts` is a fake engine that counts the parts it gets.
+`getUpdates` that answers early when a test pushes an update, and `sendMessage`. It can also fail calls on purpose, stall an answer after its headers (`stall`) and serve files (`addFile`) for `getFile` and the download. `tests/support/ogg.ts` builds real OGG/Opus notes of any length without an encoder (each packet a 20 ms frame of silence). `tests/support/fake-dictation.ts` is a fake engine that counts the parts it gets.
 Tests and CI never call the real API. Every name and number in them is invented.
 
 ## Slack
@@ -548,7 +550,7 @@ waits while it transcribes). The clip goes to text through the same dictation en
   3 hops at most, each checked to be HTTPS on that host before it's asked; Slack's sign-in page means the app lacks
   `files:read`, and anywhere else is refused unread. It is capped at 20 MB, checked
   against the size Slack declares (a larger clip is never requested) and again while it streams. A clip that stops early
-  (no ffmpeg, not audio) closes its download at once.
+  (no ffmpeg, not audio) closes its download at once, and one whose time is up before the request is never asked for.
 - **The container is read from the first bytes**, never from Slack's mimetype. WebM/Opus (a browser's recorder) is
   demuxed in process (`server/webm-demux.ts`) and decoded by the `opus-decoder` Follow-up already ships. MP4/AAC
   (Slack's phone apps, and the copy Slack serves of a clip) goes through **ffmpeg from the host's PATH**: no AAC decoder
@@ -564,7 +566,9 @@ waits while it transcribes). The clip goes to text through the same dictation en
   the engine's no-timeouts rule). Its recordings are cancelled by the id given up front, a start that never answered
   too, each cancel bounded, and it fails like an unreadable clip. Settling it is saved
   with retries, and a clip saved as transcribing with nothing running (a restart, a failed save) starts again when the
-  state loads.
+  state loads. Stopping the line (Slack switched off, the worker stopping) ends a clip in progress the same way, with no
+  notice: it stays saved as transcribing. A notice never holds the batch, and every Web API call's 15 s limit covers its
+  answer's body (`slackApi`), so an answer that stalls after its headers ends too and is tried again.
 - **What the developer sees.** A clip that can't be transcribed gets one line in its thread: AAC with no ffmpeg ("AAC
   clips need ffmpeg on the host"), no `files:read` scope, a damaged or empty file, or too slow. The line goes only to
   the member the clip came from, in their DM, while they're still the line's member on that app. Every send from
