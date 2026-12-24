@@ -51,7 +51,6 @@ const KEPT: Record<string, { count: number; why: string }> = {
   "image-alone-is-enough.test.ts": { count: 1, why: "flushes the native stand-in's renders inside act" },
   "unsent-images.test.ts": { count: 1, why: "flushes the native stand-in's renders inside act" },
   "updater.test.ts": { count: 1, why: "a window where a rolled-back update must not install" },
-  "wait-jobs.test.ts": { count: 4, why: "deadline polls on a real child process, and a running job given time before it is signalled" },
   "worker-lock.test.ts": { count: 1, why: "a lock wait left running before close (close is what's checked)" },
 };
 

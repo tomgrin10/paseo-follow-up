@@ -47,7 +47,7 @@ async function repo(t: { after: (fn: () => Promise<void>) => void }) {
   /** Runs the step with HEAD at `ref` for RELEASE_TAG=`tag`, as actions/checkout leaves it. */
   return (tag: string, ref = tag) => {
     git("checkout", "-q", "--detach", ref);
-    const r = spawnSync("bash", ["-e", "-c", script], { cwd: dir, encoding: "utf8", env: { ...process.env, RELEASE_TAG: tag } });
+    const r = spawnSync("bash", ["--norc", "-e", "-c", script], { cwd: dir, encoding: "utf8", env: { ...process.env, RELEASE_TAG: tag } });
     return { ok: r.status === 0, out: `${r.stdout}${r.stderr}` };
   };
 }

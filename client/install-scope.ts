@@ -15,15 +15,17 @@ import { useQueryClient, type QueryClient } from "@tanstack/react-query";
  */
 
 export const releaseNotesKey = ["follow-up", "release-notes"];
+/** The same view without the notes' words: all that start needs. */
+export const notesStartKey = ["follow-up", "release-notes", "start"];
 /** The updater's view (`client/updates.tsx` reads it). */
 export const updatesKey = ["follow-up", "updates"];
 export const onboardingKey = ["follow-up", "onboarding"];
 
 /** Every read the client keeps for the session: each refetches when the installed version changes. */
-export const INSTALL_SCOPED_KEYS: readonly (readonly string[])[] = [releaseNotesKey, onboardingKey];
+export const INSTALL_SCOPED_KEYS: readonly (readonly string[])[] = [releaseNotesKey, notesStartKey, onboardingKey];
 
 /** Replies that name the installed version (`version` on each). */
-const VERSION_SOURCES: readonly (readonly string[])[] = [updatesKey, releaseNotesKey];
+const VERSION_SOURCES: readonly (readonly string[])[] = [updatesKey, releaseNotesKey, notesStartKey];
 
 const sameKey = (a: readonly unknown[], b: readonly unknown[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 const versionOf = (data: unknown) => {

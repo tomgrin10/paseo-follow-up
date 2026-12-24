@@ -1,3 +1,4 @@
+import type { ArchiveReviewSetting } from "./archive-review";
 import { z } from "zod";
 import { ROLE_INFO, guardedProvider as isGuarded, needsGuard, providerName, providerSettling as unsettled, type AgentRole } from "./agent-settings";
 import { GITHUB_ADDS, GITHUB_CLI_URL, GITHUB_LOGIN_COMMAND } from "./github-setup";
@@ -392,7 +393,7 @@ export function autoSendWrites(value: boolean, workspaces: readonly FollowRow[])
   return [{ enable_auto_sends_default: value }, ...workspaces.filter(w => w.enable_tracking && !w.optedOut && w.enable_auto_sends !== value).map(w => ({ workspace: { workspaceId: w.id, enable_auto_sends: value } }))];
 }
 
-type FollowInput = { enable_follow_every?: boolean; enable_auto_sends_default?: boolean; activeWindowDays?: number; maxAutoSends?: number;
+type FollowInput = { enable_follow_every?: boolean; enable_auto_sends_default?: boolean; activeWindowDays?: number; maxAutoSends?: number; archive_review?: ArchiveReviewSetting | null;
   workspace?: WorkspaceChange; workspaces?: WorkspaceChange[] };
 type WorkspaceChange = { workspaceId: string; follow?: boolean; enable_auto_sends?: boolean };
 
@@ -417,10 +418,10 @@ export function mergeFollowWrites(inputs: readonly FollowInput[]): FollowInput {
  * The Following copy as it will be once a write lands (a-click-draws-in-its-frame, invariant 1143): the switch shows its
  * new value in the click's frame. The worker's reply replaces it; a refusal reads the server's copy again.
  */
-export function applyFollowChange<D extends { enable_follow_every: boolean; enable_auto_sends_default: boolean; activeWindowDays?: number; maxAutoSends?: number; workspaces: (FollowRow & { optedOut: boolean })[] }>(data: D, input: FollowInput): D {
+export function applyFollowChange<D extends { enable_follow_every: boolean; enable_auto_sends_default: boolean; activeWindowDays?: number; maxAutoSends?: number; archive_review?: ArchiveReviewSetting | null; workspaces: (FollowRow & { optedOut: boolean })[] }>(data: D, input: FollowInput): D {
   const changes = new Map([...input.workspace ? [input.workspace] : [], ...input.workspaces ?? []].map(w => [w.workspaceId, w]));
   const pick = <K extends keyof FollowInput & keyof D>(k: K) => (input[k] !== undefined ? { [k]: input[k] } : {});
-  return { ...data, ...pick("enable_follow_every"), ...pick("enable_auto_sends_default"), ...pick("activeWindowDays"), ...pick("maxAutoSends"),
+  return { ...data, ...pick("enable_follow_every"), ...pick("enable_auto_sends_default"), ...pick("activeWindowDays"), ...pick("maxAutoSends"), ...pick("archive_review"),
     workspaces: changes.size ? data.workspaces.map(w => {
       const c = changes.get(w.id); if (!c) return w;
       // An explicit Auto-send ends the migration's parking on the server (set-follow-settings), so the copy drops it too.

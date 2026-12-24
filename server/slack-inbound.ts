@@ -505,8 +505,15 @@ export class SlackInbound {
   async knows(root: string): Promise<boolean> { return this.locked(async () => (await this.current()).threads.some(t => t.root === root)); }
   /** The last message agents or the Assistant sent in the thread at `root`. */
   async newest(root: string): Promise<string | null> { return (await this.read()).sent.findLast(x => x.root === root)?.ts ?? null; }
-  /** The DM, once the developer wrote. */
-  async dm(): Promise<string | null> { return (await this.read()).dm; }
+  /** The DM, once the developer wrote: only this app's and the line's member's, never one left from those before. */
+  async dm(): Promise<string | null> {
+    const s = await this.read(), app = await this.o.app();
+    if (!s.dm || app === null || (s.app ?? null) !== app) return null;
+    if (!this.o.member) return s.dm;
+    const member = await this.o.member();
+    // No member in the state (saved before it was kept): `current` takes it as the line's too.
+    return member !== null && (s.member ?? member) === member ? s.dm : null;
+  }
   /** When the developer last wrote (ms), or null. */
   async lastAt(): Promise<number | null> { const s = await this.read(); return s.lastAt || null; }
 

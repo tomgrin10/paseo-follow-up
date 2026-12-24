@@ -1,0 +1,1 @@
+- Compact again sends your waiting messages when it worked, even if the agent repeats an earlier “Compaction failed”.

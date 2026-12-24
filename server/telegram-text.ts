@@ -10,7 +10,15 @@ import { partsList, straightWords } from "./line-notes";
 const TRIES = 5, CODE_MINUTES = 10;
 /** Telegram HTML: the developer's and an agent's words go as text, never as markup. */
 const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-const ASK = "In Paseo, ask the Assistant";
+const ASK = "In Paseo, open Follow-up's settings (Agents, Telegram) or ask the Assistant";
+/** What is wrong with a token pasted into Settings' box, and what to do about it: never what was pasted. */
+export const tokenText = {
+  shape: { problem: "That isn't a bot token.", fix: "Copy BotFather's message about your new bot: the token is in it, digits, a colon, then letters." },
+  several: { problem: "There is more than one token in that.", fix: "Paste only your bot's own." },
+  refused: { problem: "Telegram refused this token.", fix: "In BotFather, send /token, pick your bot, and copy the token it answers with." },
+  overtaken: { problem: "This token wasn't saved: the bot was disconnected, or another token was saved, while Telegram checked it.", fix: null },
+  unreachable: { problem: "Couldn't reach Telegram.", fix: null },
+} as const;
 /** A named link; a bare address links itself. */
 const link = (url: string, text: string) => url === text ? esc(url) : `<a href="${esc(url).replace(/"/g, "&quot;")}">${esc(text)}</a>`;
 /** An option as the decision shows it; the agent's pick says Recommended, as the card does. */
@@ -23,7 +31,7 @@ export const botText = {
   /** How to pair, in telegram_act pair's and telegram_status's result (`pairing.say`); the Assistant passes it on word for word. */
   pairSteps: (bot: string, code: string) => `Tap this link on your phone, then tap Start. That's all: https://t.me/${bot}?start=${code}\nIf the link doesn't open, send the bot this code instead: ${code} (works for ${CODE_MINUTES} minutes).`,
   /** To someone not paired who wrote without a code (/start, or anything else), while pairing is possible. */
-  askForCode: `Send me the code the Follow-up Assistant gave you. No code yet? ${ASK}: pair my Telegram.`,
+  askForCode: `Send me the code Follow-up shows you in Paseo. No code yet? ${ASK}: pair my Telegram.`,
   /** To a right pairing code. */
   paired: "Paired. Write or send a voice note here and it goes to your Assistant; its answers come back here.",
   /** After the paired answer, only while message reactions are on: what the bot's two reactions mean. */
@@ -31,13 +39,13 @@ export const botText = {
   /** Last line of the paired answer: the /to command. */
   pairedTo: "/to sends to a workspace instead.",
   /** To a wrong pairing code; `left` is how many tries are left. */
-  wrongCode: (left: number) => `That code doesn't match. Check it and send it again (${left} ${left === 1 ? "try" : "tries"} left), or ask the Assistant for a new one.`,
+  wrongCode: (left: number) => `That code doesn't match. Check it and send it again (${left} ${left === 1 ? "try" : "tries"} left), or get a new one in Follow-up's settings.`,
   /** Once a pairing code had its wrong tries. */
-  usedUp: `That code doesn't match, and after ${TRIES} wrong tries it no longer works. ${ASK} for a new one: pair my Telegram.`,
+  usedUp: `That code doesn't match, and after ${TRIES} wrong tries it no longer works. ${ASK} for a new one.`,
   /** To the right pairing code after its 10 minutes. */
-  expired: `That code has expired (codes work for ${CODE_MINUTES} minutes). ${ASK} for a new one: pair my Telegram.`,
+  expired: `That code has expired (codes work for ${CODE_MINUTES} minutes). ${ASK} for a new one.`,
   /** To something code-shaped when no pairing code is waiting. */
-  unexpectedCode: `That isn't a code I'm expecting. ${ASK} for one: pair my Telegram.`,
+  unexpectedCode: `That isn't a code I'm expecting. ${ASK} for one.`,
   /** After pictures an agent sent (telegram_send) when some didn't go: how many, and why (Telegram's words or the file's). */
   picturesFailed: (count: number, why: string) => `(${count} ${count === 1 ? "picture" : "pictures"} couldn't be sent: ${why})`,
   /** When redaction refuses such a line: that something is missing, without its name. */
