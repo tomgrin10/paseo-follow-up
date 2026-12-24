@@ -4193,7 +4193,7 @@ export default function contribute(host: PluginServerContext) {
     adapters: [
       documentAdapter("display", displayBridge, displayPreferences.schema.parse({}) as Record<string, unknown>),
       documentAdapter("questions", questionsBridge, questionPreferences.schema.parse({}) as Record<string, unknown>),
-      followAdapter(store as never, projectRepos, () => { void engine.nudge(); }),
+      followAdapter(store as never, projectRepos, async () => { void engine.nudge(); await archiveReview.synced().catch(e => console.warn(`[follow-up] archive review: ${e instanceof Error ? e.message : String(e)}`)); }),
       agentsAdapter(agentSettings as never),
       mapStoreAdapter("prWorkflow", { read: () => prWorkflow.read() as never, mutate: fn => prWorkflow.mutate(fn as never), defaults: emptyPrWorkflowConfig() as never, maps: ["repos"] }),
       mapStoreAdapter("reviewers", { read: () => reviewerStore.read() as never, mutate: fn => reviewerStore.mutate(fn as never), defaults: { defaults: [] }, maps: ["repos"] }),
@@ -4477,7 +4477,7 @@ export default function contribute(host: PluginServerContext) {
   handle(rpc.archiveReviewRpc, async () => { await requireReady(); const setting = (await store.snapshot()).archive_review ?? null; return { setting, review: await archiveReview.view(), evidence: setting ? await archiveReview.evidence() : {} }; });
   handle(rpc.archiveReviewActRpc, async ({ action, workspaceIds = [] }, context) => {
     await reviewOn();
-    if (action === "start") return { text: (await archiveReview.start(actorOf(context).kind === "agent" ? "agent" : "now")).text };
+    if (action === "start") return { text: (await archiveReview.ask(actorOf(context).kind === "agent" ? "agent" : "now")).text };
     if (action === "close" || action === "open") { await archiveReview.close(action === "close"); return { text: action === "close" ? "Hidden. Its open rows come back with the next review." : "Shown again." }; }
     if (!workspaceIds.length) throw new Error("Name the workspaces: workspaceIds, from archive_review.");
     if (action === "keep") { const n = await archiveReview.keep(workspaceIds); return { text: `Kept ${n}. Not reviewed again until ${n === 1 ? "it changes" : "they change"}.` }; }

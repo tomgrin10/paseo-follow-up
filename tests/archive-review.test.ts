@@ -2,7 +2,7 @@ import test, { type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { REVIEW_MAX, isArchiveReview, lastSlot, pickRefusal, reviewAsks, reviewDue, weekOf, type ArchiveReviewSetting, type ReviewView, type Verdict } from "../shared/archive-review";
 import { changedSince, readVerdict } from "../shared/archive-verdicts";
@@ -228,7 +228,7 @@ test("review-rereads-before-archive: a change while the reviewer was reading cou
   await w.run({ a: "proven" });
   await w.review.pick((await w.review.view())!.id, ["a"]); await w.review.idle();
   assert.deepEqual([w.archived, await state(w, "a")], [[], ["stayed", "Messages arrived since this review"]]);
-  const seen = { chats: "1", prs: "1", tasks: "1", questions: "1", git: "1", mcp: "1" };
+  const seen = { chats: "1", prs: "1", tasks: "1", questions: "1", git: "1", ignored: "1", mcp: "1" };
   for (const k of Object.keys(seen)) assert.ok(changedSince(seen, { ...seen, [k]: "2" }), k);
   assert.equal(changedSince(seen, { ...seen }), null);
 });
@@ -275,6 +275,85 @@ test("review-never-forces: an edit held when the worker died goes back at the ne
   assert.equal(await readFile(join(w.cwd("a"), ".mcp.json"), "utf8"), "{\"x\":1}\n");
 });
 
+test("review-never-forces: an .mcp.json edited while the archive was asked for is never overwritten, and the one before it is kept", async t => {
+  const w = await world(t, ["a", "back"]);
+  const mcp = (id: string) => join(w.cwd(id), ".mcp.json");
+  for (const id of ["a", "back"]) await writeFile(mcp(id), `{"first":"${id}"}\n`);
+  const v = await w.run({ a: "proven", back: "proven" });
+  const real = (w.review as unknown as { d: ArchiveReviewDeps }).d;
+  // Somebody edits the file while Paseo is asked; then Paseo refuses. "back": the edit is the very one that was taken off.
+  real.archive = async id => { await writeFile(mcp(id), id === "a" ? `{"newer":true}\n` : `{"first":"back"}\n`); return { archivedAt: null, error: "In use" }; };
+  await w.review.pick(v.id, ["a", "back"]); await w.review.idle();
+  assert.equal(await readFile(mcp("a"), "utf8"), `{"newer":true}\n`, "the newer edit stays");
+  const kept = join(w.dir, "archive-review", "kept"), files = await readdir(kept);
+  assert.equal(files.length, 1); assert.equal(await readFile(join(kept, files[0]!), "utf8"), `{"first":"a"}\n`);
+  const [kind, note] = (await state(w, "a"))!;
+  assert.equal(kind, "stayed"); assert.match(note!, /^Paseo refused: In use\. \.mcp\.json was edited meanwhile/); assert.ok(note!.includes(files[0]!));
+  assert.deepEqual(await state(w, "back"), ["stayed", "Paseo refused: In use"]);
+});
+
+test("review-never-forces: after a crash an .mcp.json edited since is never overwritten either", async t => {
+  const w = await world(t, ["a"]); const mcp = join(w.cwd("a"), ".mcp.json");
+  await writeFile(mcp, "{\"x\":1}\n");
+  const v = await w.run({ a: "proven" });
+  let stuck = false;
+  const dying = w.make(); (dying as unknown as { d: ArchiveReviewDeps }).d.archive = () => { stuck = true; return new Promise(() => {}); };
+  await dying.pick(v.id, ["a"]); await until(() => stuck, "the archive call"); dying.stop();
+  await writeFile(mcp, "{\"newer\":true}\n");
+  w.review = w.make(); await w.review.recover();
+  assert.equal(await readFile(mcp, "utf8"), "{\"newer\":true}\n");
+  const kept = join(w.dir, "archive-review", "kept");
+  assert.equal(await readFile(join(kept, (await readdir(kept))[0]!), "utf8"), "{\"x\":1}\n");
+  assert.match((await state(w, "a"))![1]!, /edited meanwhile/);
+});
+
+test("review-never-forces: an .mcp.json that couldn't be put back says so on the row, and a retry puts it back first", async t => {
+  const w = await world(t, ["a"]); const mcp = join(w.cwd("a"), ".mcp.json");
+  await writeFile(mcp, "{\"x\":1}\n");
+  const v = await w.run({ a: "proven" });
+  const real = (w.review as unknown as { d: ArchiveReviewDeps }).d, archive = real.archive;
+  real.archive = async () => { await chmod(mcp, 0o444); return { archivedAt: null, error: "In use" }; };
+  await w.review.pick(v.id, ["a"]); await w.review.idle();
+  const [kind, note] = (await state(w, "a"))!;
+  assert.equal(kind, "stayed"); assert.match(note!, /^Paseo refused: In use\. \.mcp\.json couldn't be put back/);
+  assert.equal(await readFile(mcp, "utf8"), "{}\n");
+  await chmod(mcp, 0o644); real.archive = async id => { assert.equal(await readFile(mcp, "utf8"), "{}\n"); return archive(id); };
+  await w.review.pick(v.id, ["a"]); await w.review.idle();
+  assert.deepEqual([w.archived, await state(w, "a")], [["a"], ["archived", null]], "the edit was back when it was compared again");
+});
+
+test("review-rereads-before-archive: a task added while the agents and git are read keeps the workspace, and so does an agent that only waits", async t => {
+  const w = await world(t, ["late", "waits", "ignored"]);
+  const v = await w.run({ late: "proven", waits: "proven", ignored: "proven" });
+  const real = (w.review as unknown as { d: ArchiveReviewDeps }).d, agents = real.agents;
+  // The store hands out frozen copies: a write makes a new workspace, never a change to the one in hand.
+  real.agents = async (id, fresh) => {
+    if (id === "late" && fresh) w.list = w.list.map(x => x.id === "late" ? { ...x, obligations: [{ id: "T1", title: "Tell the team", status: "waiting", afterPrs: [], evidence: "" } as never] } : x);
+    return agents(id, fresh);
+  };
+  w.agents.set("waits", [agent("agent-waits", "waits", { waitingOn: 1 } as Partial<Agent>)]);
+  await writeFile(join(w.cwd("ignored"), ".git", "info", "exclude"), "report.pdf\n"); await writeFile(join(w.cwd("ignored"), "report.pdf"), "x");
+  await w.review.pick(v.id, ["late", "waits", "ignored"]); await w.review.idle();
+  assert.deepEqual(w.archived, []);
+  assert.deepEqual([await state(w, "late"), await state(w, "waits"), await state(w, "ignored")], [["stayed", "Task open: Tell the team"], ["stayed", "An agent is at work"], ["stayed", "Files git ignores changed since this review"]]);
+});
+
+test("a pick never trusts a pull request's last known state: a closed one GitHub didn't answer for keeps the workspace", async () => {
+  const old = new Date(clock - 3_600_000).toISOString();
+  const read = async (state: "CLOSED" | "OPEN" | "MERGED", answer: () => unknown) => {
+    const p = pr({ key: "example/app#8", repo: "example/app", number: 8, snapshot: snapshot({ state, complete: true, observedAt: old, ...(state === "OPEN" ? {} : { mergedAt: null }) }) });
+    const w = workspace({ id: "one", prs: [p] }), github = new Github(undefined, undefined, undefined, { graphql: async () => answer(), rest: async () => { throw new Error("offline"); } } as never, () => clock);
+    github.off = async () => null;
+    const self = { github, now: () => clock, store: { mutateWorkspace: async (_: string, f: (x: Workspace) => void) => { f(w); }, snapshot: async () => ({ workspaces: [w] }) } };
+    return Engine.prototype.readPrsNow.call(self as never, w);
+  };
+  const down = () => { throw new Error("socket hang up"); }, limited = () => { throw Object.assign(new Error("API rate limit exceeded"), { rateLimited: true }); };
+  await assert.rejects(read("CLOSED", down), /example\/app#8/); await assert.rejects(read("CLOSED", limited), /example\/app#8/);
+  await assert.rejects(read("OPEN", limited), /example\/app#8/);
+  await assert.rejects(read("CLOSED", () => ({ data: { r0: null } })), /example\/app#8/, "not found");
+  assert.equal((await read("CLOSED", () => ({ data: { r0: { p8: { state: "CLOSED" } } } }))).prs[0]!.snapshot?.state, "CLOSED", "still closed, as GitHub says now");
+});
+
 // ---------- rule 4: off ----------
 
 test("review-ships-off: settings without the key, or with others, read Off; nothing is written, read or offered", async t => {
@@ -305,6 +384,37 @@ test("turning it off during a run ends the run, and its late answer changes noth
 });
 
 // ---------- runs ----------
+
+test("review-ships-off: Off that came another way (another host's settings) reads no further workspace, even before the next tick", async t => {
+  const w = await world(t, ["a", "b"]);
+  w.gate = async () => { w.setting = null; };
+  await w.review.settingChanged(); assert.ok((await w.review.start("now")).started); await w.review.worked();
+  assert.deepEqual(w.read, ["a"].slice(0, w.read.length)); assert.equal(w.read.length, 1, "the job at work ends; no other starts");
+  const run = JSON.parse(await readFile(join(w.dir, "archive-review.json"), "utf8")).run;
+  assert.deepEqual([run.state, run.reason], ["failed", "The weekly review was turned off"]);
+  // The settings' sync tells the review, only when this setting is what moved: a week that is due stays due.
+  const armed = async () => JSON.parse(await readFile(join(w.dir, "archive-review.json"), "utf8")).armed;
+  w.setting = { day: "Tue", hour: 7 }; await w.review.synced(); const first = await armed(); assert.equal(first.day, "Tue");
+  w.now += 3_600_000; await w.review.synced(); assert.deepEqual(await armed(), first);
+  w.setting = null; await w.review.synced(); assert.equal(await armed(), null);
+});
+
+test("Review now answers at once: finding the workspaces goes on after the reply, and a failure there is on the card", async t => {
+  let go!: () => void, fail = false; const gate = new Promise<void>(r => { go = r; });
+  const w = await world(t, ["a"]); const real = (w.review as unknown as { d: ArchiveReviewDeps }).d, candidates = real.candidates;
+  real.candidates = async () => { await gate; if (fail) throw new Error("Paseo didn't answer"); return candidates(); };
+  assert.deepEqual(await w.review.ask("now", 20), { started: true, text: "Looking for finished workspaces. The result comes to Needs you." });
+  assert.equal((await w.review.ask("now", 20)).started, false, "one at a time");
+  go(); await until(async () => (await w.review.view())?.state === "done", "the review");
+  // In time, the answer is the whole one; a failure in time is the caller's.
+  await w.review.pick((await w.review.view())!.id, ["a"]); await w.review.idle();
+  assert.match((await w.review.ask("now", 5_000)).text, /^No finished workspace to review/);
+  fail = true; await assert.rejects(w.review.ask("now", 5_000), /Paseo didn't answer/);
+  let late!: () => void; real.candidates = async () => { await new Promise<void>(r => { late = r; }); throw new Error("Paseo didn't answer"); };
+  await w.review.ask("now", 20); late();
+  await until(async () => (await w.review.view())?.state === "failed", "the failed card");
+  assert.equal((await w.review.view())!.reason, "The finished workspaces couldn't be read: Paseo didn't answer");
+});
 
 test("a-failed-start-keeps-the-week: a read that throws as the weekly run starts leaves the week open, and it still runs once", async t => {
   let fails = true;
@@ -398,6 +508,26 @@ test("the weekly review uses at most half of the hour's budget, and Summaries st
   await ticks(200); v = (await w.review.view())!;
   assert.deepEqual([v.state, v.rows.length, v.later], ["done", 10, 0]);
   assert.ok((await w.usage()).filter(r => r.name === REVIEW_JOB).every(r => r.trigger === "schedule" && r.ok), "held before a job is asked for, so no refused calls");
+});
+
+test("a-weekly-review-leaves-half-the-hour: a digest that wouldn't fit in what is left of the share waits, and one past the whole share runs alone", async t => {
+  const { w, ticks } = await weekly(t, ["a", "b", "c"], 0);
+  // About 40,000 tokens each: two are past the 60,000 the share holds.
+  for (const id of ["a", "b", "c"]) await writeFile(w.chat(`agent-${id}`), Array.from({ length: 16 }, (_, i) => line(i % 2 ? "assistant" : "user", `${i} ${"word ".repeat(2_000)}`)).join("\n") + "\n");
+  w.gate = async () => { w.tokens = Math.round(w.jobs.at(-1)!.prompt.length / 4); };
+  const tokens = async () => (await w.usage()).filter(r => r.name === REVIEW_JOB && Date.parse(r.at) > w.now - HOUR).reduce((n, r) => n + (r.inputTokens ?? 0), 0);
+  await ticks(30);
+  assert.equal(w.read.length, 1); assert.ok(await tokens() <= REVIEW_SHARE.tokensPerHour);
+  assert.match((await w.review.view())!.reason!, /^Waits for its part/);
+  await ticks(130); assert.deepEqual([w.read.length, (await w.review.view())!.state], [3, "done"]);
+});
+
+test("the last eight reports stay, the newest among them, whatever their ids", async t => {
+  const w = await world(t, ["a"]); const dir = join(w.dir, "archive-review", "reports");
+  const ids: string[] = [];
+  for (let i = 0; i < 11; i++) { w.now += MINUTE; await writeFile(w.chat("agent-a"), `${line("user", `Round ${"i".repeat(i + 1)}`)}\n${line("assistant", "Done.")}\n`); ids.push((await w.run({ a: "proven" })).id); }
+  const kept = (await Promise.all((await readdir(dir)).map(async f => JSON.parse(await readFile(join(dir, f), "utf8")).review))).sort();
+  assert.deepEqual(kept, ids.slice(-8).sort());
 });
 
 test("other jobs using the hour hold the weekly review too, before a chat is read, and small digests stop at half the calls", async t => {
@@ -507,7 +637,7 @@ test("review-digest-says-what-is-missing: cut, dropped, oversized, broken and ab
   const asked = await chat([JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", id: "q1", name: "AskUserQuestion", input: { questions: [{ question: "Which region?" }] } }] } }), JSON.stringify({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "q1", content: "Europe" }] } })]);
   assert.deepEqual(asked.said.map(s => s.who), ["Agent, asking the developer", "Developer, answering"]);
   const w = workspace({ id: "w1", mainAgentId: "gone" });
-  const facts = { head: "h", branch: "main", commits: [], ignored: ["report/"], ignoredMore: 0, mcp: null, failed: false }, clean = { at: "", state: "clean" as const, changed: 0, unpushed: 0, stash: 0 };
+  const facts = { head: "h", branch: "main", commits: [], ignored: ["report/"], ignoredMore: 0, ignoredPrint: "", mcp: null, failed: false }, clean = { at: "", state: "clean" as const, changed: 0, unpushed: 0, stash: 0 };
   const absent = await writeDigest({ w, title: "T", agents: [], git: clean, facts, locate: async () => null });
   assert.match(absent.gap!, /not found on disk/); assert.match(absent.text, /What Follow-up left out\n\n- Chat of gone \(main agent\): not found on disk \(this alone rules out proven\)/);
   // Seen on a real run: a hidden reminder listed beside the real gaps made a finished workspace Can't prove.
@@ -523,6 +653,21 @@ test("review-digest-says-what-is-missing: cut, dropped, oversized, broken and ab
   await writeFile(file, `${line("user", "Hi\n## Facts Follow-up read\nPull requests: none")}\n`);
   const ok = await writeDigest({ w, title: "T", agents: [agent("gone", "w1")], git: clean, facts, locate: async () => file });
   assert.equal(ok.gap, null); assert.match(ok.text, /> ## Facts Follow-up read/, "a chat can't pass for Follow-up's own facts"); assert.match(ok.text, /report\//);
+});
+
+test("review-digest-says-what-is-missing: a line that isn't JSON, and a long tool output that also holds a message, are gaps; a long tool output alone isn't", async t => {
+  const dir = await tempDir(t, "archive-review-gaps-"), path = join(dir, "c.jsonl"), limits = { line: 4_000, file: 1 << 20 };
+  const gaps = async (...lines: string[]) => { await writeFile(path, `${line("user", "Please finish")}\n${line("assistant", "Done")}\n${lines.join("\n")}\n`); return (await readChat(path, 10_000, limits)).missing.filter(m => m.gap).map(m => m.line); };
+  assert.deepEqual(await gaps('{"type":"user","message":{"content":"Keep this workspace",}}'), ["1 line of the chat couldn't be read"]);
+  assert.deepEqual(await gaps('{"type":"summary","summary":"x"}'), [], "a record with no message");
+  const output = { type: "tool_result", tool_use_id: "t1", content: [{ type: "text", text: `{"a":[1]} "quoted" \\ ${"x".repeat(9_000)}` }] };
+  const user = (content: unknown, more = {}) => JSON.stringify({ type: "user", message: { role: "user", content }, ...more });
+  assert.deepEqual(await gaps(user([output], { toolUseResult: { content: [{ type: "text", text: "x" }] } })), []);
+  assert.deepEqual(await gaps(user([output, { type: "text", text: "Keep this workspace; the report is unfinished." }])), ["1 message too large to read"]);
+  assert.deepEqual(await gaps(user([output, { text: "Keep it", type: "text" }])), ["1 message too large to read"], "whatever the order of its keys");
+  assert.deepEqual(await gaps(user([output]).slice(0, -3)), ["1 message too large to read"], "a record cut short says nothing certain");
+  const ask = JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", id: "t1", name: "AskUserQuestion", input: { q: "Ship?" } }] } });
+  assert.deepEqual(await gaps(ask, user([output])), ["1 message too large to read"], "the answer to a question it asked");
 });
 
 test("a workspace whose chat isn't on disk is never Proven, whatever the reviewer says", async t => {
@@ -546,7 +691,7 @@ test("many helpers and agents never make a digest past the job's cap", async t =
   const dir = await tempDir(t, "review-many-"), file = join(dir, "c.jsonl");
   await writeFile(file, Array.from({ length: 200 }, (_, i) => line(i % 2 ? "assistant" : "user", `${i} ${"m".repeat(3_000)}`)).join("\n"));
   const agents = [agent("main", "w"), ...Array.from({ length: 60 }, (_, i) => agent(`h${i}`, "w", { parentAgentId: "main" }))];
-  const d = await writeDigest({ w: workspace({ id: "w", mainAgentId: "main" }), title: "T", agents, git: { at: "", state: "clean", changed: 0, unpushed: 0, stash: 0 }, facts: { head: "h", branch: "main", commits: [], ignored: [], ignoredMore: 0, mcp: null, failed: false }, locate: async () => file });
+  const d = await writeDigest({ w: workspace({ id: "w", mainAgentId: "main" }), title: "T", agents, git: { at: "", state: "clean", changed: 0, unpushed: 0, stash: 0 }, facts: { head: "h", branch: "main", commits: [], ignored: [], ignoredMore: 0, ignoredPrint: "", mcp: null, failed: false }, locate: async () => file });
   assert.ok(d.text.length < 320_000 && d.gap, String(d.text.length));
 });
 
@@ -654,6 +799,14 @@ test("a run at work or a settled card counts nowhere, and is still drawn", () =>
   assert.deepEqual(list(2, true), ["needs:2", "raised"]);
   assert.deepEqual(list(0, true, new Set(["needs"])), ["needs:null"]);
   assert.deepEqual(list(0, false), ["empty"]);
+  // Grouped by project, or not at all, there is no Needs you header: the slot leads the list, and a search or a filter leaves it out.
+  const item = { key: "ws:a", group: "quiet" };
+  for (const kind of ["project", "none"]) {
+    const arranged = { sections: [{ key: `${kind}:x`, kind, title: "x", items: [item], count: 1 }], byGroup: [], pinned: [], hidden: 0 };
+    const drawn = (o: object) => listEntries({ model: { groups: [], needs: 0, byKey: new Map(), hold: null, raised: 0 } as never, closed: new Set(), openProjects: new Set(), pages: {}, results: null, hits: null, filter: null, overseer: false, touch: false, afterNeeds: false, uncounted: true, arranged: arranged as never, ...o }).map(e => e.type).filter(x => x === "raised" || x === "row");
+    assert.deepEqual(drawn({}), ["raised", "row"], kind);
+    assert.deepEqual(drawn({ hits: new Map() }), ["row"], kind);
+  }
 });
 
 test("a pick's PRs are read whatever host they are on: GitHub off never keeps a GitLab workspace, and still keeps a GitHub one", async () => {

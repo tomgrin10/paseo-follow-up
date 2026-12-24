@@ -37,19 +37,51 @@ const MESSAGE_CHARS = 24_000;
 const SYSTEM_CHARS = 400;
 const IGNORED_MAX = 60;
 
-/** Calls `line` for each line of a file, `long` with the first bytes of one too long to hold. True when all of it was read. */
-export async function streamLines(path: string, on: { line: (text: string) => void; long: (head: string) => void }, limits = { line: LINE_BYTES, file: CHAT_BYTES }): Promise<boolean> {
-  let parts: Buffer[] = [], held = 0, over = false, read = 0;
+/**
+ * Whether a record too long to hold carries words of its own beside its tool output: a text block, or a plain string, as
+ * `message.content`. One record can hold both. Read byte by byte, keeping no more than a key: depth 1 is the record,
+ * 2 its message, 3 the content list, 4 a block. Not knowing (a record cut short) counts as words.
+ */
+class SpokenScan {
+  private depth = 0; private inString = false; private escaped = false; private text: number[] = []; private last = "";
+  private isKey = false; private path: string[] = []; private spoke = false;
+  feed(b: Buffer): void {
+    for (const c of b) {
+      if (this.inString) {
+        if (this.escaped) this.escaped = false; else if (c === 92) this.escaped = true;
+        else if (c === 34) { this.inString = false; this.last = String.fromCharCode(...this.text); if (!this.isKey) this.value(); continue; }
+        if (this.depth <= 4 && this.text.length < 16) this.text.push(c);
+      } else if (c === 34) { this.inString = true; this.text = []; }
+      else if (c === 58) this.path[this.depth] = this.last;
+      else if (c === 123 || c === 91) { this.depth++; this.isKey = c === 123; if (this.depth <= 4) this.path[this.depth] = ""; this.kinds[this.depth] = c; }
+      else if (c === 125 || c === 93) { this.depth--; this.isKey = false; }
+      else if (c === 44) this.isKey = this.kinds[this.depth] === 123;
+      if (c === 58 && !this.inString) this.isKey = false;
+    }
+  }
+  private kinds: number[] = [];
+  private value(): void {
+    if (this.path[1] !== "message" || this.path[2] !== "content") return;
+    if (this.depth === 2 || this.depth === 4 && this.path[4] === "type" && this.last === "text") this.spoke = true;
+  }
+  /** Only after the whole record was fed. */
+  get spoken(): boolean { return this.spoke || this.depth !== 0 || this.inString; }
+}
+
+/** Calls `line` for each line of a file, `long` with the first bytes of one too long to hold and whether it carries words. True when all of it was read. */
+export async function streamLines(path: string, on: { line: (text: string) => void; long: (head: string, spoken: boolean) => void }, limits = { line: LINE_BYTES, file: CHAT_BYTES }): Promise<boolean> {
+  let parts: Buffer[] = [], held = 0, over: SpokenScan | null = null, read = 0;
   const push = (b: Buffer) => {
-    if (over || !b.length) return;
+    if (!b.length) return;
+    if (over) { over.feed(b); return; }
     // A chunk is a view on the stream's own buffer: copy what is kept past this loop.
     if (held + b.length <= limits.line) { parts.push(Buffer.from(b)); held += b.length; return; }
-    over = true;
+    over = new SpokenScan(); for (const p of [...parts, b]) over.feed(p);
     parts = [Buffer.from(Buffer.concat([...parts, b]).subarray(0, 4_096))];
   };
   const end = () => {
-    if (over) on.long(parts[0]!.toString("utf8")); else if (held) on.line(Buffer.concat(parts, held).toString("utf8"));
-    parts = []; held = 0; over = false;
+    if (over) on.long(parts[0]!.toString("utf8"), over.spoken); else if (held) on.line(Buffer.concat(parts, held).toString("utf8"));
+    parts = []; held = 0; over = null;
   };
   for await (const chunk of createReadStream(path, { highWaterMark: 1 << 18 }) as AsyncIterable<Buffer>) {
     if (read + chunk.length > limits.file) return false;
@@ -69,6 +101,8 @@ export type Chat = { said: Said[]; /** What isn't in `said`, one line each; `gap
 const TOOL_LINE = /"tool_result"|"tool_use_id"|"function_call_output"|"type":"(?:attachment|file-history-snapshot|progress|system|queue-operation|event_msg|turn_context|session_meta|compacted)"/;
 const ASKS = /^(?:AskUserQuestion|ExitPlanMode|request_user_input)$/;
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+const isJson = (line: string) => { try { JSON.parse(line); return true; } catch { return false; } };
 
 /** One agent's chat as text: the developer's messages, the agent's, and what each asked through a tool. */
 export async function readChat(path: string, budget: number, limits?: { line: number; file: number }): Promise<Chat> {
@@ -92,17 +126,21 @@ export async function readChat(path: string, budget: number, limits?: { line: nu
     said.push({ who, at, text: kept, developer }); size += kept.length; evict();
   };
   const whole = await streamLines(path, {
-    long: head => { if (TOOL_LINE.test(head)) longTools++; else long++; },
+    // Routine only when it is known to hold nothing but tool output, and not the answer to a question the agent asked.
+    long: (head, spoken) => { if (TOOL_LINE.test(head) && !spoken && ![...asks].some(id => head.includes(id))) longTools++; else long++; },
     line: line => {
       const at = /"timestamp":"([^"]{10,40})"/.exec(line)?.[1] ?? null;
       if (at && !startedAt) startedAt = at;
       const start = line.slice(0, 1);
       if (start !== "{" || !line.trimEnd().endsWith("}")) { if (line.trim()) broken++; return; }
+      const items = parseLine(line);
+      // It also gives nothing for a record with nothing to show, which is no gap; a record that isn't JSON is one.
+      if (!items.length && !isJson(line)) { broken++; return; }
       if (/AskUserQuestion|ExitPlanMode|request_user_input/.test(line) || [...asks].some(id => line.includes(id))) for (const a of askParts(line)) {
         if (a.answer === undefined) { asks.add(a.id); add("Agent, asking the developer", at, a.text, false); }
         else if (asks.delete(a.id)) add("Developer, answering", at, a.answer, true);
       }
-      for (const i of parseLine(line)) {
+      for (const i of items) {
         if (i.type === "tool_call") { tools++; continue; }
         if (i.type === "assistant_message") { add("Agent", at, i.text ?? "", false); continue; }
         const s = messageSender(i.text ?? "");
@@ -145,13 +183,15 @@ function askParts(line: string): AskPart[] {
 
 export type GitFacts = {
   head: string | null; branch: string | null; commits: string[]; ignored: string[]; ignoredMore: number;
+  /** Of every ignored file, listed above or not: archiving deletes them with the worktree. */
+  ignoredPrint: string;
   /** `.mcp.json` differs from its committed copy: the diff, and the file itself to put back if the workspace stays. */
   mcp: { diff: string; content: string; path: string } | null;
   failed: boolean;
 };
-export async function gitFacts(cwds: readonly string[], opts: { ignored?: boolean; git?: GitRun } = {}): Promise<GitFacts> {
+export async function gitFacts(cwds: readonly string[], opts: { git?: GitRun } = {}): Promise<GitFacts> {
   const git = opts.git ?? runGit;
-  const none: GitFacts = { head: null, branch: null, commits: [], ignored: [], ignoredMore: 0, mcp: null, failed: false };
+  const none: GitFacts = { head: null, branch: null, commits: [], ignored: [], ignoredMore: 0, ignoredPrint: "", mcp: null, failed: false };
   let cwd: string | null = null;
   for (const c of cwds) if (await stat(c).then(s => s.isDirectory(), () => false)) { cwd = c; break; }
   if (!cwd) return { ...none, failed: true };
@@ -162,10 +202,9 @@ export async function gitFacts(cwds: readonly string[], opts: { ignored?: boolea
     const status = await git(top, ["status", "--porcelain=v1", "-z", "--untracked-files=normal", "--", MCP_CONFIG]);
     const path = join(top, MCP_CONFIG);
     const mcp = status ? { diff: status.startsWith("??") ? "(not in git)" : await git(top, ["diff", "HEAD", "--", MCP_CONFIG]), content: await readFile(path, "utf8").catch(() => ""), path } : null;
-    if (!opts.ignored) return { ...none, head, branch, mcp };
     const commits = (await git(top, ["log", "-15", "--format=%h %cs %s"])).split("\n").filter(Boolean);
     const all = (await git(top, ["status", "--porcelain=v1", "-z", "--ignored", "--untracked-files=normal"])).split("\0").filter(l => l.startsWith("!! ")).map(l => l.slice(3)).filter(l => !/(?:^|\/)node_modules\/$/.test(l));
-    return { head, branch, commits, ignored: all.slice(0, IGNORED_MAX), ignoredMore: Math.max(0, all.length - IGNORED_MAX), mcp, failed: false };
+    return { head, branch, commits, ignored: all.slice(0, IGNORED_MAX), ignoredMore: Math.max(0, all.length - IGNORED_MAX), ignoredPrint: print([...all].sort()), mcp, failed: false };
   } catch { return { ...none, failed: true }; }
 }
 /** Git's own lines around a diff of this one file, and one JSON token: a key, a value, a word or punctuation. */
@@ -213,7 +252,7 @@ export async function seenNow(w: Workspace, agents: readonly Agent[], git: Finis
   return {
     chats: print(chats), prs: print(w.prs.map(p => [p.key, prState(p), p.snapshot?.mergedAt ?? null]).sort()),
     tasks: print(w.obligations.map(o => [o.id, o.status, o.title]).sort()), questions: print((w.questions ?? []).map(q => [q.id, !!q.answer, !!q.closed]).sort()),
-    git: print([facts.head, git.state, git.changed, git.unpushed, git.stash, !!git.noGit]), mcp: print(facts.mcp ? [facts.mcp.diff, facts.mcp.content] : null),
+    git: print([facts.head, git.state, git.changed, git.unpushed, git.stash, !!git.noGit]), ignored: facts.ignoredPrint, mcp: print(facts.mcp ? [facts.mcp.diff, facts.mcp.content] : null),
   };
 }
 const childOf = (a: Agent) => a.parentAgentId ?? a.labels?.["paseo.parent-agent-id"] ?? null;

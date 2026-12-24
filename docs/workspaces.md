@@ -1048,7 +1048,8 @@ on the developer's clock, the one the morning brief and Compass use.
 
 **Its budget** (invariant 203). A digest can be about 60,000 tokens, half of what all background AI work may use in an
 hour. So a weekly run has a share of its own, half the hour's tokens and half its calls (`REVIEW_SHARE`), beside the
-hour's ceiling: the next digest is made only when the review is under its share and the hour has room, and Summaries and
+hour's ceiling: the next digest is made only when the review is under its share and the hour has room, its job starts only when it
+fits in what is left of the share (at about four characters a token; one larger than the whole share runs alone), and Summaries and
 AI priority get the rest. While it waits the card says so. What is still to read is in `archive-review.json`, so a
 restart carries on. Twelve hours after it started (`REVIEW_END_MS`, on the clock) a weekly run ends with the verdicts it
 has: the card says how many wait for the next review, which reads them first. If it read none, it says so and why.

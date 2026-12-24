@@ -40,11 +40,11 @@ export const unread = (why: string): Judged => ({ verdict: "cant_prove", line: p
 // ---------- what a verdict saw ----------
 
 /** A workspace as the verdict saw it, taken before its chats are read: one short print per part. */
-export const seenSchema = lazySchema(() => z.object({ chats: z.string().max(200), prs: z.string().max(200), tasks: z.string().max(200), questions: z.string().max(200), git: z.string().max(200), mcp: z.string().max(200) }));
-export type Seen = { chats: string; prs: string; tasks: string; questions: string; git: string; mcp: string };
+export const seenSchema = lazySchema(() => z.object({ chats: z.string().max(200), prs: z.string().max(200), tasks: z.string().max(200), questions: z.string().max(200), git: z.string().max(200), ignored: z.string().max(200), mcp: z.string().max(200) }));
+export type Seen = { chats: string; prs: string; tasks: string; questions: string; git: string; ignored: string; mcp: string };
 const CHANGED: Record<keyof Seen, string> = {
   chats: "Messages arrived since this review", prs: "A PR changed since this review", tasks: "A task changed since this review",
-  questions: "A question changed since this review", git: "Git changed since this review", mcp: ".mcp.json changed since this review",
+  questions: "A question changed since this review", git: "Git changed since this review", ignored: "Files git ignores changed since this review", mcp: ".mcp.json changed since this review",
 };
 /** The first thing that differs, as the row's line; null when nothing does. */
 export function changedSince(was: Seen, now: Seen): string | null {

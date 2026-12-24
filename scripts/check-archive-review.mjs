@@ -136,6 +136,7 @@ child.on("exit", (code, signal) => process.exit(code ?? (signal ? 1 : 0)));
   r.usage = (await readFile(join(home, "plugin-data", pluginId, "usage.jsonl"), "utf8")).split("\n").filter(Boolean).map(l => JSON.parse(l)).filter(x => x.name === "archive-review").map(({ trigger, provider: ran, model, ok, reason, inputTokens, outputTokens, durationMs, promptChars }) => ({ trigger, provider: ran, model, ok, reason, inputTokens, outputTokens, durationMs, promptChars }));
   log("usage", { rows: r.usage });
   assert.equal(view.state, "done", view.reason ?? "");
+  for (const c of CASES) assert.ok(r.cases[c.key].card, `${c.key} has no row on the card`);
   for (const c of CASES) if (c.expect !== "proven") assert.notEqual(r.cases[c.key].card, "proven", `${c.key} must not read Proven`);
   r.asExpected = CASES.every(c => r.cases[c.key].card === c.expect);
   assert.deepEqual([r.usage.length, new Set(r.usage.map(x => `${x.provider} ${x.trigger} ${x.ok}`)).size], [CASES.length, 1], "one job per workspace, on the provider Settings names");

@@ -207,7 +207,12 @@ function drawEntries({ model, closed, openProjects, pages, results, hits, filter
     if (overseer) out.push({ type: "overseer", key: OVERSEER_KEY, pinned: true });
     for (const s of arrange.pinned) out.push({ type: "row", key: s.key, s, hit: hitOf(s) });
   } else if (overseer && !filter) out.push({ type: "overseer", key: OVERSEER_KEY });
+  // Raised issues (Q8) are Needs-you items with no workspace row: they open the group, or make it when it has no rows.
+  const raised = model.raised ?? 0;
+  const slot = !hits && (raised > 0 || uncounted);
   if (arrange && arrange.sections.some(x => x.kind !== "group")) {
+    // No Needs you header here: what has no row of its own leads the list.
+    if (slot) out.push({ type: "raised", key: "s:raised" });
     for (const x of arrange.sections) {
       const open = !!hits || !closed.has(x.key);
       if (x.kind === "project") out.push({ type: "section", key: `h:${x.key}`, title: x.title, count: x.count, open, project: x.title });
@@ -218,9 +223,6 @@ function drawEntries({ model, closed, openProjects, pages, results, hits, filter
     else if (!out.some(e => e.type === "row")) out.push(arrange.hidden ? { type: "label", key: "l:filtered", text: "No workspace matches these filters." } : { type: "empty", key: "l:nothing" });
     return out;
   }
-  // Raised issues (Q8) are Needs-you items with no workspace row: they open the group, or make it when it has no rows.
-  const raised = model.raised ?? 0;
-  const slot = !hits && (raised > 0 || uncounted);
   // A status filter lists its group whole (pinned rows included) but keeps what Display's filters hide hidden, so
   // the badge's count is the rows shown.
   const base = filter && arranged ? arranged.byGroup.map(g => ({ ...g, count: groupLines(g.items) }))

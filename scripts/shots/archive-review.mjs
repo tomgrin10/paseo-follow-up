@@ -134,6 +134,8 @@ async function shots({ shoot, call, seeded, home }) {
   await put(f => { f.rows = []; });
   await call("follow.set-agent-setting", { role: "dispatch", entry: { provider: "copilot", same: false } });
   log(`archive-review: ${(await call("follow.archive-review-act", { action: "start" })).text}`);
+  // The reply can come before the workspaces are found; the refusal is then on the run.
+  await until("the refusal", async () => /can't do the archive review/.test((await read()).run?.reason ?? ""), { tries: 60, every: 500 }).catch(() => undefined);
   if (!/can't do the archive review/.test((await read()).run.reason ?? "")) failures.push("archive-review: a review ran on a provider with tools");
   for (const [view, size] of VIEWS) for (const theme of ["light", "dark"]) await shoot(`archive-review-blocked-${view}-${theme}`, size, theme, async page => {
     const root = await open(page, view, size); await see(root.getByText(/can't do the archive review/)).waitFor();
