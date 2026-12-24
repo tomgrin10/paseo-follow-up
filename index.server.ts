@@ -1239,7 +1239,7 @@ export default function contribute(host: PluginServerContext) {
    * a-new-worker-starts-once-the-old-one-exits: set while the previous worker still holds the lock (Store.lock waits
    * for it). Not an error: RPCs answer with it at once instead of waiting, and the worker starts when the lock frees.
    */
-  let waiting: string | null = null;
+  let waiting: string | null = null, lockHeld = false;
   let hookError: string | null = null;
   /**
    * 1.3.0-beta.2: tracking is invisible. Once, back up state.json, then follow every known workspace with auto-send on.
@@ -1329,7 +1329,7 @@ export default function contribute(host: PluginServerContext) {
     await fleet.load();
     // The store releases its own claim (invariant 380); stop never reads a release start-up may not have handed back yet.
     await store.lock({ onWait: pid => { waiting = `Waiting for the previous Follow-up worker to exit${pid ? ` (pid ${pid})` : ""}.`; } });
-    waiting = null; toolsInstance.hold();
+    waiting = null; lockHeld = true; toolsInstance.hold();
     // Before anything ticks: which repositories are No review (agentMerges), so the first tick after a restart is already quiet.
     await prWorkflow.read();
     // And whose repositories are the developer's own (the default's "No review in your own repos"): gh's local
@@ -2356,7 +2356,7 @@ export default function contribute(host: PluginServerContext) {
     if (stopped) inbound.stop(); else void inbound.start();
     return inbound;
   });
-  const telegram = new TelegramChannel({ directory: join(directory, "telegram"), secretsDirectory: join(paseoHome, "secrets"), log: telegramLog,
+  const telegram = new TelegramChannel({ mine: () => lockHeld, directory: join(directory, "telegram"), secretsDirectory: join(paseoHome, "secrets"), log: telegramLog,
     onMessage: async m => (await telegramInbound()).message(m), onPress: async p => (await telegramInbound()).press(p) });
   /** Who says something on a line, for the Assistant when the developer replies to it (everything-goes-to-the-assistant). Null, or its own id: the Assistant. */
   const lineAuthor = async (agentId: string | null, title?: string | null): Promise<ChannelAuthor> => {
@@ -2487,7 +2487,7 @@ export default function contribute(host: PluginServerContext) {
   let slackKept: import("./server/slack").SlackChannel | null = null;
   let slackMade: Promise<import("./server/slack").SlackChannel> | null = null;
   const slackChannel = (): Promise<import("./server/slack").SlackChannel> => slackMade ??= import("./server/slack").then(({ SlackChannel, gitFirstName }) => slackKept = new SlackChannel({
-    directory: join(directory, "slack"), secretsDirectory: join(paseoHome, "secrets"), log: telegramLog,
+    mine: () => lockHeld, directory: join(directory, "slack"), secretsDirectory: join(paseoHome, "secrets"), log: telegramLog,
     onMessage: async m => (await slackInbound()).message(m), onPress: async p => (await slackInbound()).press(p),
     ffmpeg: () => slackFfmpegReady(), suggestName: gitFirstName,
     onPaired: async m => (await slackInbound()).greet(m),

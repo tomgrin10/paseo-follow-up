@@ -1,11 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fakeServer, hangingHost, HUNG_TOOLS, type Registered } from "./support/hanging-host";
+import { tempDir } from "./support/store-temp-dir";
 import { until } from "./support/until";
+
+type Common = { directory: string; secretsDirectory: string; mine: () => boolean };
 
 /**
  * a-line-waits-for-the-lock. A send on a chat line builds the line's inbound side, which goes on with its saved
@@ -14,7 +17,7 @@ import { until } from "./support/until";
  * on starts the line only later. Settings still reads the status. The real worker runs here on a folder another
  * process holds.
  */
-test("while the previous worker holds the lock a line answers its status, and nothing starts or changes it", { timeout: 60_000 }, async t => {
+test("while the previous worker holds the lock a line answers its status, and nothing starts or changes it", { timeout: 120_000 }, async t => {
   const host = await hangingHost(); t.after(() => host.close());
   // Only the lock matters: the CLIs, Paseo and both chat services fail at once, and nothing real is ever asked.
   const nowhere = "http://127.0.0.1:9";
@@ -45,7 +48,7 @@ test("while the previous worker holds the lock a line answers its status, and no
   const stop = contribute(server as never) as unknown as () => Promise<void>; t.after(() => stop());
   const call = async (name: string, input: unknown) => { const h = handlers.get(name) as Registered; return h.run(await h.input.parseAsync(input), { paseo: {} }); };
   const listed = async () => ((await Promise.race([call("follow.list", {}), new Promise(r => setImmediate(() => r({})))])) as { error?: string | null }).error ?? "";
-  await until(async () => /previous Follow-up worker/.test(await listed()), "the worker waits for the lock");
+  await until(async () => /previous Follow-up worker/.test(await listed()), "the worker waits for the lock", 60_000);
 
   for (const [name, input] of [
     ["telegram-send", { text: "Hello", key: "one" }], ["slack-send", { text: "Hello", key: "one" }],
@@ -57,6 +60,34 @@ test("while the previous worker holds the lock a line answers its status, and no
   assert.deepEqual(started(), [0, 0, 0, 0], "no line was started and no inbound side built");
   for (const [file, text] of Object.entries(saved)) assert.equal(await readFile(join(host.directory, file), "utf8"), text, `${file} is as the previous worker left it`);
 
+  // The previous worker goes on after that status read: someone pairs, a message is consumed, settings and the member change.
+  const pairing = JSON.parse(saved["telegram/pairing.json"]) as { paired: object[] };
+  const put = (file: string, value: unknown) => writeFile(join(host.directory, file), JSON.stringify(value));
+  await put("telegram/pairing.json", { ...pairing, paired: [...pairing.paired, { userId: 3, chatId: 3, name: "Bob", at: 2 }], consumed: [41] });
+  await put("telegram/settings.json", { version: 1, redaction: { enable_redaction: true, rules: [] }, reactions: false, questions: false });
+  await put("slack/line.json", { ...JSON.parse(saved["slack/line.json"]) as object, user: "U0ANOTHER" });
+
   holder.kill("SIGKILL"); await once(holder, "exit");
   await until(() => started().every(n => n > 0), "both lines start and go on with their saved work once this worker has the lock", 30_000);
+  // Each of these saves its whole file again.
+  const file = async (name: string) => JSON.parse(await readFile(join(host.directory, name), "utf8"));
+  await call("follow.telegram-act", { action: "pair" }); await call("follow.telegram-act", { action: "questions", enable_questions: true }); await call("follow.slack-act", { action: "name", name: "Example" });
+  const now = await file("telegram/pairing.json"), options = await file("telegram/settings.json"), line = await file("slack/line.json");
+  assert.deepEqual([now.paired.map((p: { name: string }) => p.name), now.consumed, !!now.code], [["Alice", "Bob"], [41], true], "Telegram's pairing");
+  assert.deepEqual([options.redaction.enable_redaction, options.reactions, options.questions], [true, false, true], "Telegram's settings");
+  assert.deepEqual([line.user, line.name], ["U0ANOTHER", "Example"], "Slack's line");
+});
+
+for (const { line, file, make } of [
+  { line: "Telegram", file: "pairing.json", make: async (o: Common) => new (await import("../server/telegram")).TelegramChannel(o) },
+  { line: "Slack", file: "line.json", make: async (o: Common) => new (await import("../server/slack")).SlackChannel(o) },
+]) test(`${line}: a status read that began before the lock and lands after it isn't kept`, async t => {
+  const directory = await tempDir(t, "follow-line-lock-"), path = join(directory, file); let held = false;
+  const channel = await make({ directory, secretsDirectory: directory, mine: () => held });
+  const text = (count: number) => JSON.stringify({ version: 1, dropped: { count, lastAt: 1 } });
+  // A pipe holds the read open: its text is the older one, and it ends only once the lock is held.
+  execFileSync("mkfifo", [path]); const early = channel.status(); const pipe = await open(path, "w");
+  await pipe.write(text(1)); await writeFile(`${path}.new`, text(2)); await rename(`${path}.new`, path);
+  held = true; await pipe.close();
+  assert.equal((await early).dropped, 1); assert.equal((await channel.status()).dropped, 2);
 });

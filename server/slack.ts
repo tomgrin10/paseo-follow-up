@@ -88,6 +88,8 @@ export type SlackChannelOptions = {
   directory: string;
   /** Paseo's secrets folder: connect reads only files under it. */
   secretsDirectory: string;
+  /** Whether this worker holds the lock (left out: yes). What is read before that isn't kept: the previous worker may still save. */
+  mine?: () => boolean;
   base?: string;
   fetch?: typeof globalThis.fetch;
   open?: (url: string) => SocketLike;
@@ -555,11 +557,13 @@ export class SlackChannel {
   }
   private async read(): Promise<Line> {
     if (this.line) return this.line;
+    const keep = this.o.mine?.() ?? true; let read: Line = { ...EMPTY }; // as the read starts: one that lands after the lock may still be old
     try {
       const l = JSON.parse(await readFile(join(this.o.directory, LINE_FILE), "utf8")) as Line;
-      this.line = l?.version === 1 ? { ...EMPTY, ...l, dropped: l.dropped ?? EMPTY.dropped } : { ...EMPTY };
-    } catch { this.line = { ...EMPTY }; }
-    return this.line;
+      if (l?.version === 1) read = { ...EMPTY, ...l, dropped: l.dropped ?? EMPTY.dropped };
+    } catch { /* none yet */ }
+    if (keep) this.line = read;
+    return read;
   }
   private async save(l: Line): Promise<void> {
     await writeFileAtomic(join(this.o.directory, LINE_FILE), JSON.stringify(l), { mkdir: true });
