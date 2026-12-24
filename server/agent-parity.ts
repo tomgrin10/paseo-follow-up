@@ -290,7 +290,7 @@ export const RPC_TOOLS: readonly RpcTool[] = [
   // PR sheet: what the merge controls see (Send to Paseo, Graphite in Chrome)
   { name: "pr_controls", rpc: "follow.pr-control-status", kind: "read", input: z.strictObject({ workspaceId: id, prKey: prKeySchema() }) },
   { name: "browser_status", rpc: "follow.browser-status", kind: "read", input: none },
-  // Setup's Send to Paseo card and Settings -> Connections -> On pull requests (shared/send-to-paseo.ts)
+  // Setup's Send to Paseo card and Settings -> Connections -> Send to Paseo (shared/send-to-paseo.ts)
   { name: "send_to_paseo_status", rpc: "follow.send-to-paseo", kind: "read", input: z.strictObject({ fresh: z.boolean().optional() }) },
   { name: "set_up_send_to_paseo", rpc: "follow.set-up-send-to-paseo", kind: "planned", before: { rpc: "follow.send-to-paseo", input: () => ({}) },
     input: z.strictObject({ action: z.enum(["install", "turn-on"]).optional(), ...confirm }) },
@@ -305,7 +305,7 @@ export const RPC_TOOLS: readonly RpcTool[] = [
   { name: "slack_act", rpc: "follow.slack-act", kind: "planned", before: { rpc: "follow.slack-status" },
     input: z.strictObject({ action: z.enum(["connect", "user", "name", "code", "disconnect"]).optional(), app_token_file: z.string().trim().min(1).max(4096).optional(), bot_token_file: z.string().trim().min(1).max(4096).optional(), user: z.string().trim().min(1).max(40).optional(), name: z.string().max(200).optional(), ...confirm }) },
   { name: "slack_send", rpc: "follow.slack-send", kind: "write", input: slackSendInputSchema },
-  // Works well with: setup's last step and Settings -> General (shared/works-well.ts)
+  // Works well with: setup's last step and Settings -> Connections (shared/works-well.ts)
   { name: "recommended_plugins", rpc: "follow.works-well", kind: "read", input: z.strictObject({ fresh: z.boolean().optional() }) },
   { name: "install_recommended", rpc: "follow.install-recommended", kind: "planned", before: { rpc: "follow.works-well", input: () => ({}) },
     input: z.strictObject({ pluginId: z.enum(WORKS_WELL_IDS).optional(), ...confirm }) },

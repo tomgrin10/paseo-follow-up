@@ -161,12 +161,24 @@
   - **0.15.** `useSettings` is missing there, so nothing syncs and view state stays in localStorage, else memory.
   - **Manual check (the harness can't drive the phone):** on the phone app, pick a settings category and fold a
     section, close the app fully, reopen it: the same category and folds come back.
-- **Six pages (2.11):** General (setup, language, the two keys, updates, What Follow-up changes), Connections (GitHub's
-  sign-in, Slack, Telegram, Sources with the plan and the MCP endpoint, Send to Paseo, Works well with), Agents (which
+- **Six pages (2.11):** General (setup, language, the two keys, updates, What Follow-up changes), Connections (one
+  list, below), Agents (which
   workspaces and sending fixes, then With your agents, then Follow-up's own agents and What Follow-up used), Pull
   requests (the page, issue triage, how they ship, reviewer lists, stats), Dispatch, Display. Ids stay where a page only
   changed its name, so saved pages and links land there: Connections is `brief`, Pull requests `reviewers`, Dispatch
   `new`. Following's page is gone: its id opens Agents (`categoryOf`, `shared/settings-nav.ts`).
+- **Connections is one list** (`client/connections.tsx`). Connected holds what works: GitHub, Slack, Telegram, the
+  people and places that set the developer's priorities, the built-in inputs, then the servers Ask could read. Add holds
+  what isn't there yet. A service is one component drawn in both with `place`, which draws nothing where it doesn't
+  belong, so a row moves up by itself once it works, and never while its steps are followed. Each row says what is so in
+  one line and opens in place for its own options; Slack is one row with two switches (messaging the Assistant, and
+  reading messages). Under Add, what the connect card offers (`ConnectRows`) and Another source: the Assistant does it,
+  or the form and the MCP endpoint open there. What decides your order is the switch for reading sources, the week's plan,
+  when it is all read, and one fold for the rest. With sources off that is one row and nothing about them is read.
+- **Rows** (`client/settings-rows.tsx`): `RowsCard`, `Row`, `OpenRow` (opens in place, kept per device by its `id`),
+  `SubRow` (one option of it) and `MoreRow` (the fold that names what is inside and counts what was changed). Settings
+  search reads them as folds and settings (`scripts/settings-index.mjs`): a row whose title is data goes in `UNREAD_OK`,
+  an option under it names its fold (`fold`), and `unlisted` keeps one thing's own row out of the index.
 - **Every setting has one place** (`every-setting-has-one-place`): `tests/support/settings-places.ts` names, for each
   field an agent can set, the row that sets it, or why it has none, and for each row no agent field sets, why.
   `tests/settings-places.test.ts` reads both sides from the product, so a new setting without a place fails.
@@ -403,8 +415,8 @@ First, pick where it lives:
   - Skip, on every screen size, keeps the defaults and writes nothing. Finish saves the Updates choice through
     `follow.set-updates` only when no mode is saved yet (`finishSavesUpdates`, invariant 436); until one is saved, updates only tell (1260).
   Models, AI priority, shipping, reviewer lists, cards and the pill are Settings only.
-- **Works well with** (`works-well-with-is-optional`, invariant 917): setup's last step (`works`) and Settings →
-  General show one list, `WorksWellList` (`client/works-well.tsx`), of the Paseo plugins Follow-up recommends:
+- **Works well with** (`works-well-with-is-optional`, invariant 917): setup's last step (`works`, `WorksWellList` in
+  `client/works-well.tsx`) and Settings → Connections (`WorksWellRows`) show the Paseo plugins Follow-up recommends:
   Navigator (`paseo-switcher`), Smart Session (`smart-session`) and MCP Proxy (`paseo-mcp-proxy`, by lerenn, not offered before Paseo 0.17, nor while the version in Paseo's list can't be installed: `server/listed-plugin.ts`), `WORKS_WELL` in `shared/works-well.ts`. One card per
   plugin that isn't installed: its icon and name, what it adds with Follow-up (worded from its own README), its state
   (`absent`, `installing`, `installed`, `unknown`: an unreadable plugin list is never absent) and Install, which is
@@ -412,7 +424,7 @@ First, pick where it lives:
   where this Paseo can't, the `paseo plugin install <source>` command. No state line for a plain absent card. A plugin already installed when the list opened never shows;
   one installed from it reads Installed until the page closes (`worksWellCards`). The step is in the list only while
   one plugin isn't installed (`setupSteps`), so setup counts 1 of 5, or 1 of 4 when all are there; a saved `works`
-  step whose page left resumes on Send to Paseo (`stepOn`). Settings' section goes the same way. The worker reads
+  step whose page left resumes on Send to Paseo (`stepOn`). Settings keeps a row for each, which says Installed once it is. The worker reads
   Paseo's shared plugin list (`server/works-well.ts`, 10 s cache, answers within 300 ms) only when the list is on
   screen, every 2 s only while an install it started runs; nothing is in Needs you, Home or a notice. Agents:
   `recommended_plugins` and the planned `install_recommended`, whose confirm becomes an Approve/Decline row

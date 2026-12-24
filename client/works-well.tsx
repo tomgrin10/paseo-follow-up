@@ -14,8 +14,8 @@ import { raised } from "./theme";
 import { OpenRow, Row, SubBody } from "./settings-rows";
 
 /**
- * Works well with (`works-well-with-is-optional`, shared/works-well.ts): one list, the same on setup's last step and in
- * Settings → General. A card per recommended plugin that isn't installed: its icon and name, what it adds with
+ * Works well with (`works-well-with-is-optional`, shared/works-well.ts): the list on setup's last step, and the rows in
+ * Settings → Connections. A card per recommended plugin that isn't installed: its icon and name, what it adds with
  * Follow-up, its state, and Install (Paseo's own plugin install) or the command. A plugin already installed when the
  * list opened never shows; one installed from here reads Installed until the page closes.
  *
@@ -119,7 +119,7 @@ export function WorksWellRows({ theme, compact }: { theme: Theme; compact: boole
   const look = { theme, compact };
   return <>{state.data?.plugins.map(p => {
     const info = recommendedById(p.id), said = worksWellLine(p, tr), busy = p.state === "installing" || install.isPending && install.variables === p.id;
-    const head = { ...look, title: p.name, mark: <Icon name={info?.icon ?? "Puzzle"} size={15} color={c.foreground} />, line: said?.text ?? (info ? tr(info.lineKey) : p.line), tone: said?.tone === "success" ? "ok" as const : said?.tone === "warning" ? "warn" as const : null };
+    const head = { ...look, title: p.name, mark: <Icon name={info?.icon ?? "Puzzle"} size={15} color={c.foreground} />, line: said?.text ?? (info ? [tr(info.lineKey), info.by && tr("onboarding.worksWell.by", { name: info.by })].filter(Boolean).join(" · ") : p.line), tone: said?.tone === "success" ? "ok" as const : said?.tone === "warning" ? "warn" as const : null };
     if (p.state !== "absent" || !info) return <Row key={p.id} {...head} controls={busy && <Spinner color={c.foregroundMuted} size={14} />} />;
     const source = <Button {...look} kind="ghost" icon="ExternalLink" title={tr("onboarding.worksWell.source")} accessibilityLabel={tr("onboarding.worksWell.sourceLabel", { name: p.name })} onPress={() => { void openLink(info.url).catch(() => undefined); }} />;
     return state.data!.canInstall ? <Row key={p.id} {...head} wide controls={<>{source}<Button {...look} icon="Download" title={tr("onboarding.worksWell.install")} loading={busy} accessibilityLabel={`${tr("onboarding.worksWell.install")} ${p.name}`} accessibilityHint={tr("onboarding.worksWell.installHint", { name: p.name })} onPress={() => install.mutate(p.id)} /></>} />

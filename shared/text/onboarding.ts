@@ -3,9 +3,9 @@ import { texts } from "./define";
 
 export default texts(() => ({
   onboarding: {
-    // Works well with (shared/works-well.ts, client/works-well.tsx): setup's last step and Settings -> General.
+    // Works well with (shared/works-well.ts, client/works-well.tsx): setup's last step and Settings -> Connections.
     worksWell: {
-      title: ["Works well with", "Heading of setup's last step and of its section in Settings → General: other Paseo plugins Follow-up recommends."],
+      title: ["Works well with", "Heading of setup's last step and of its section in Settings → Connections: other Paseo plugins Follow-up recommends."],
       lead: ["Optional: Paseo plugins that make Follow-up nicer to use. Follow-up works the same without them.", "Line under the Works well with heading."],
       navigatorLine: ["Back and forward between Follow-up's pages, pull requests and workspaces, from arrows at the top of the sidebar, your mouse's side buttons or the keyboard.", "What the Navigator plugin adds when used with Follow-up."],
       smartSessionLine: ["Long-running main agents save their task state and compact at a safe point, so they keep their place. Its Session Guard pauses them at your plan's limit and resumes them after the reset.", "What the Smart Session plugin adds when used with Follow-up. Session Guard is a feature name in that plugin."],

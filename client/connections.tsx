@@ -41,7 +41,7 @@ export function ConnectionsCategory({ theme, compact }: { theme: Theme; compact:
   const add = () => { if (!on) feature.set(true); setAdding(true); openFold(ANOTHER); };
   const first = !rows.length && !picked && !slack?.on;
   return <>
-    <SettingsSection title={tr("settings.connections.connected")}>
+    <SettingsSection title={tr("settings.connections.connected")} info={tr("settings.hints.connections")}>
       <RowsCard theme={theme}>
         <GithubSignIn {...look} place="connected">
           {reviews && <SubRow {...look} fold="brief.github" label={tr("settings.connections.reviews")} hint={reviews.on && reviews.detail ? reviews.detail : tr("settings.connections.reviewsHint")}>
@@ -57,7 +57,7 @@ export function ConnectionsCategory({ theme, compact }: { theme: Theme; compact:
       </RowsCard>
     </SettingsSection>
     <SettingsSection title={tr("settings.connections.add")}>
-      <RowsCard theme={theme}>
+      <RowsCard theme={theme} testID="follow-up-connect-tools">
         <GithubSignIn {...look} place="add" />
         <SlackSettings {...look} place="add" reads={slack && settings ? { on: slack.on, line: null, bad: false, rows: <SlackReadRows {...look} row={slack} view={settings} sources={sources} /> }
           : on ? { on: false, line: null, bad: false, rows: <ConnectRows {...look} only="slack" onConnected={connected} frame={x => <SubBody {...look}>{x}</SubBody>} /> } : null} />

@@ -112,7 +112,8 @@ function SlackCard({ theme, compact, place, host, lead, reads }: { theme: Theme;
   const id = lead ? `brief.slack:${host!.hostId}` : "brief.slack";
   const said = [on && s?.connected ? slackStatusLine(s, tr) : null, reads?.line].filter(Boolean).join(" · ");
   const spinning = !!s?.connected && !refused && !s.transport.failures && s.transport.state !== "connected";
-  const setUp = () => { openFold(id); if (!on) feature.set(true); };
+  // With messages to read there too, the row opens on its two choices and turns neither on.
+  const setUp = () => { openFold(id); if (!on && !reads) feature.set(true); };
   return <OpenRow theme={theme} compact={compact} id={id} testID="slack-row" title={lead ? tr("telegram.host.title", { app: name, host: host!.label }) : name}
     mark={<Icon icon={BRAND_ICONS.slack} size={15} color={c.foreground} />} line={offline ? tr("telegram.host.offline", { app: name, host: host!.label }) : said || tr("settings.connections.slackGives")}
     tone={offline ? "warn" : !said ? null : refused || reads?.bad || lost || s?.transport.failures ? "warn" : spinning ? null : "ok"}

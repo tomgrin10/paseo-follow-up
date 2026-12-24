@@ -20,7 +20,7 @@ export default {
  * (readDay today, so no read replaces it). Fictional people and keys only.
  */
 async function compassSuggestShots({ shoot, call, home, seeded }) {
-  const { BASE, DESKTOP, PHONE, VIEW, briefSinceQueue, openHome, openSettingsAt } = kit;
+  const { BASE, DESKTOP, PHONE, VIEW, briefSinceQueue, openHome, openSettingsAt, openSettingsRow } = kit;
   const data = join(home, "plugin-data", "follow-up");
   const now = BASE + VIEW;
   const iso = t => new Date(t).toISOString();
@@ -84,9 +84,9 @@ async function compassSuggestShots({ shoot, call, home, seeded }) {
   // Settings → Connections → When: the morning read, then During the day and Issues nobody's on.
   await each("when", async (page, phone, viewport) => {
     await openSettingsAt(page, "brief", viewport);
-    const h = page.getByText("During the day", { exact: true }).first();
+    const h = page.getByText("Read again while I work", { exact: true }).first();
     await h.waitFor({ timeout: 30_000 });
-    await page.getByText("When", { exact: true }).first().evaluate(e => e.scrollIntoView({ block: "start" }));
+    await page.getByText("What decides your order", { exact: true }).first().evaluate(e => e.scrollIntoView({ block: "start" }));
     if (phone) return undefined;
     const back = await page.getByText(/Back to plugins/).first().boundingBox().catch(() => null);
     const x = back ? Math.max(0, Math.floor(back.x) - 32) : 400;
