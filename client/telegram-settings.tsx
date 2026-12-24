@@ -40,7 +40,7 @@ export function telegramStatusLine(s: TelegramStatus, tr: Kit["tr"], rival: stri
 }
 
 /**
- * Settings → Agents → Telegram (docs/channels.md#settings-and-tools). Nothing runs until a bot is connected, so there is
+ * Settings → Connections → Telegram (docs/channels.md#settings-and-tools). Nothing runs until a bot is connected, so there is
  * no switch: one row, which opens three steps (make a bot, paste its token, press Start in its chat), then one line with
  * everything else under Details. The words for a refused token come with the worker's answer.
  */

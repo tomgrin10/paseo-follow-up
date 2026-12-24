@@ -4,7 +4,7 @@ import { english, type Tr } from "../shared/i18n";
 import { SettingsSkeleton } from "./settings-skeleton";
 import { useText } from "./i18n";
 import { FeatureSwitch, useFeatureOn } from "./features";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { usePagedList } from "./paged-list";
 import { PAGE } from "../shared/paged";
 import { useViewSync, useViewVersion } from "./view-store";
@@ -16,7 +16,7 @@ import { useRoutedRpc as useRpc } from "./fleet";
 import { Icon, SettingsAction, SettingsCard, SettingsRow, SettingsSection, SettingsSelect, SettingsSwitch, useToast } from "@getpaseo/plugin/client/ui";
 import { ADDS } from "./setup-dialog";
 import { openLink } from "./open-link";
-import { GithubSignIn } from "./github-signin";
+import { GithubSignIn, GithubSignInLink } from "./github-signin";
 import { DATA_ACCESS_URL } from "../shared/github-setup";
 import { ScrollView } from "./keyboard";
 import { QUESTION_MODES, QUESTION_MODE_RULES, questionPreferences, type QuestionMode } from "../shared/questions";
@@ -30,7 +30,8 @@ import { DEFAULT_MAX_AUTO_SENDS, MAX_AUTO_SENDS_RANGE } from "../shared/send-dec
 import { Button, Switch, bottomInset, errorText, space, text, type Theme } from "./kit";
 import { applyFollowChange, autoSendWrites, mergeFollowWrites } from "../shared/onboarding";
 import { useOptimisticSetting } from "./optimistic-setting";
-import { AgentDisplaySwitches, DisplaySections, LanguageSection } from "./display";
+import { AgentDisplaySwitches, DisplaySections, KeyboardSection, LanguageSection } from "./display";
+import { SendToPaseoCard } from "./send-to-paseo";
 import { WorksWellSection } from "./works-well";
 import { ReviewerSettings } from "./reviewers";
 import { AgentSettings, OutsideRunsSettings, OwnerQuestionLine, WaitSettings, agentSettingsKey } from "./agents";
@@ -113,11 +114,11 @@ export function QuestionSettings({ theme }: Pick<PluginSurfaceProps, "theme">) {
 const followKey = ["follow-up", "follow-settings"];
 
 /**
- * Following: the three switches, Finished workspaces, then Projects and Workspaces as folds, then Advanced. Both lists are exceptions to "Follow every
+ * Which workspaces, leading Agents (it was the Following page before 2.11): the three switches, Finished workspaces, then Projects and Workspaces as folds, then Advanced. Both lists are exceptions to "Follow every
  * workspace"; every workspace followed is in the second, so nothing short goes under it. Workspaces replaces the old 100-option select: search, exceptions first,
  * one row open at a time, 25 rows and "Show more".
  */
-function FollowingCategory({ theme, compact }: { theme: Theme; compact: boolean }) {
+function FollowingSections({ theme, compact }: { theme: Theme; compact: boolean }) {
   const tr = useText();
   const c = theme.colors; const t = text(c, compact);
   const read = useRpc(followSettingsRpc); const write = useRpc(setFollowSettingsRpc); const cache = useQueryClient(); const toast = useToast();
@@ -173,7 +174,7 @@ function AlsoForFollowed({ theme, compact, value, workspaces, busy, apply, done 
 
 /**
  * Following → Advanced (Q177): how long Auto-send keeps going without a message from the developer, and how many repairs
- * go out on their own at once. Last in Following so most developers never meet it. Both are the Following settings' own
+ * go out on their own at once. Last of what is followed, so most developers never meet it. Both are the follow settings' own
  * fields (follow.set-follow-settings, set_follow_settings), so agents set them the same way.
  */
 function AdvancedSection({ data, busy, set }: { data: { activeWindowDays?: number; maxAutoSends?: number }; busy: boolean; set: (input: { activeWindowDays?: number; maxAutoSends?: number }) => void }) {
@@ -292,22 +293,43 @@ function WorkspacesFold({ theme, compact, all, autoDefault, busy, set }: { theme
 function AgentsCategory({ theme, compact, openUsage }: { theme: Theme; compact: boolean; openUsage?: () => void }) {
   const tr = useText();
   return <>
+    <FollowingSections theme={theme} compact={compact} />
     <QuestionSettings theme={theme} />
     <OutsideRunsSettings theme={theme} />
     <AgentSettings theme={theme} compact={compact} />
-    <SlackSettings theme={theme} compact={compact} />
-    <TelegramSettings theme={theme} compact={compact} />
     {openUsage && <SettingsSection title={tr("settings.agents.usage")}>
       <SettingsCard><SettingsAction label={tr("settings.agents.whatFollowUpUsed")} hint={tr("settings.agents.theModelUsageFollowUpSOwn")} actionLabel={tr("settings.agents.open")} onPress={openUsage} /></SettingsCard>
     </SettingsSection>}
   </>;
 }
 
-/** Pull requests (2.9): the PR page's switch, how PRs ship, who reviews them, and stats; all of it was in Following and Reviewers. */
-function PullRequestsCategory({ theme, compact }: { theme: Theme; compact: boolean }) {
+/**
+ * Connections (the id is `brief`, Sources before 2.11): everything Follow-up is connected to, in one place. Each section
+ * reads its own state, so Sources off, or its read failing, never hides GitHub, Slack, Telegram or the extension.
+ */
+function ConnectionsCategory({ theme, compact, sources }: { theme: Theme; compact: boolean; /** Sources' own line: when it reads, and what it found. */ sources: ReactNode }) {
   const tr = useText();
   return <>
     <GithubSignIn theme={theme} compact={compact} />
+    <SlackSettings theme={theme} compact={compact} />
+    <TelegramSettings theme={theme} compact={compact} />
+    {sources}
+    <MorningBriefCategory theme={theme} compact={compact} />
+    <SettingsSection title={tr("settings.display.onPullRequests")} info={tr("settings.display.optionalSendToPaseoIsAPaseo")}>
+      <SettingsCard>
+        <View style={{ padding: compact ? 14 : 16 }}><SendToPaseoCard theme={theme} compact={compact} quiet /></View>
+      </SettingsCard>
+    </SettingsSection>
+    {/* Works well with (shared/works-well.ts): setup's last step, here for people who finished setup; gone once installed. */}
+    <WorksWellSection theme={theme} compact={compact} />
+  </>;
+}
+
+/** Pull requests (2.9): the PR page's switch, how PRs ship, who reviews them, and stats. Signing in to GitHub is in Connections. */
+function PullRequestsCategory({ theme, compact, openConnections }: { theme: Theme; compact: boolean; openConnections: () => void }) {
+  const tr = useText();
+  return <>
+    <GithubSignInLink open={openConnections} />
     <PrsSettings theme={theme} compact={compact} />
     <IssueTriageSettings theme={theme} compact={compact} />
     <ShippingSettings theme={theme} compact={compact} />
@@ -326,9 +348,8 @@ function GeneralCategory({ theme, compact, setup, openReport, hostLabel }: { the
     {setup && <SettingsSection title={tr("settings.general.setup")}>
       <SettingsCard><SettingsAction label={setup.entry.label} hint={setup.entry.hint} actionLabel={setup.entry.action} onPress={setup.open} /></SettingsCard>
     </SettingsSection>}
-    {/* Works well with (shared/works-well.ts): setup's last step, here for people who finished setup; gone once installed. */}
-    <WorksWellSection theme={theme} compact={compact} />
     <LanguageSection theme={theme} />
+    <KeyboardSection theme={theme} />
     <UpdatesSections theme={theme} compact={compact} hostLabel={hostLabel} />
     {/* What it changes and how to undo it (setup-says-what-it-changes, invariant 436): the welcome page's words, here for good. */}
     <SettingsSection title={tr("settings.general.whatFollowUpChanges")} info={tr("settings.hints.undoLine")}>
@@ -400,7 +421,7 @@ function agentsSummary(agents: AgentSettingsView, changed: number, tr: Tr = engl
 }
 
 /** Each category's one line, from data already loaded (never fetched for it). */
-function useSummaries(): Partial<Record<SettingsCategory, string | null>> {
+function useSummaries(): Partial<Record<SettingsCategory, string | null>> & { follow: string | null } {
   const tr = useText();
   // skipToken: subscribe to what's cached (re-rendering when it arrives) without ever fetching for the summary.
   const follow = useQuery({ queryKey: followKey, queryFn: skipToken }).data as Parameters<typeof followingSummary>[0] | undefined;
@@ -413,12 +434,14 @@ function useSummaries(): Partial<Record<SettingsCategory, string | null>> {
   const sources = useQuery({ queryKey: briefSourcesKey, queryFn: skipToken }).data as SourcesView | undefined;
   const newActions = useQuery({ queryKey: newActionsKey, queryFn: skipToken }).data as { actions: DispatchAction[] } | undefined;
   const newSettings = useQuery({ queryKey: newSettingsKey, queryFn: skipToken }).data as NewSettingsView | undefined;
+  const following = follow ? followingSummary(follow) : null;
   return {
+    // Agents' own line on its page: what is followed. Its list line adds the agents'.
+    follow: following,
     general: updates ? generalSummary(updates) : null,
-    following: follow ? followingSummary(follow) : null,
     // Pull requests (the reviewers id): the tab's blurb says what's there; reviewer lists alone would mislead.
     reviewers: null,
-    agents: agents ? agentsSummary(agents, changed, tr) : null,
+    agents: [following, agents ? agentsSummary(agents, changed, tr) : null].filter(Boolean).join(" · ") || null,
     // Compass off: the line says so, not when it would sweep.
     brief: !compassOn ? tr("settings.categories.off") : brief ? briefSummary(brief, Date.now(), sources?.line) : null,
     new: newWorkSummary(newActions?.actions ?? null, newSettings ?? null),
@@ -426,7 +449,7 @@ function useSummaries(): Partial<Record<SettingsCategory, string | null>> {
 }
 
 /**
- * Follow-up's settings, in seven categories. Desktop: tabs under the host's own settings nav, the last one remembered
+ * Follow-up's settings, in six categories. Desktop: tabs under the host's own settings nav, the last one remembered
  * on this device. Phone: the category list, drilling in with a back row. Only the open category mounts, so only its
  * data loads.
  */
@@ -450,26 +473,27 @@ export function FollowSettings({ theme, layout, host, openSetup, openReport, ope
   // drills in or out, that follows storage too (the phone's document loads after the first paint).
   const [chosen, setDrilled] = useState<boolean | null>(null);
   const drilled = chosen ?? hasSavedCategory();
-  const summaries = useSummaries();
+  const summaries = useSummaries(); const compassOn = useFeatureOn("compass");
   const pick = (id: SettingsCategory) => writeCategory(id);
   // "Set up Follow-up again" leads General, the first category: what it says depends on where setup stands.
   const onboarding = useOnboarding();
   const entry = setupEntry(onboarding.data);
   const setup = openSetup ? { entry, open: () => openSetup(entry.resume) } : undefined;
+  // settings-link-lands-on-its-category: under Paseo's tabs a link opens the other page's screen; on 0.15 it picks the tab.
+  const go = (id: SettingsCategory) => openSettings ? openSettings(id) : pick(id);
   const content = category === "general" ? <GeneralCategory theme={theme} compact={compact} setup={setup} openReport={openReport} hostLabel={host ? host.label.trim() || host.id : undefined} />
-    : category === "following" ? <FollowingCategory theme={theme} compact={compact} />
     // Pull requests (the id is Reviewers' from before 2.9): the PR page, how PRs ship, reviewer lists and stats.
-    : category === "reviewers" ? <PullRequestsCategory theme={theme} compact={compact} />
+    : category === "reviewers" ? <PullRequestsCategory theme={theme} compact={compact} openConnections={() => go("brief")} />
     : category === "agents" ? <AgentsCategory theme={theme} compact={compact} openUsage={openUsage} />
-    : category === "brief" ? <MorningBriefCategory theme={theme} compact={compact} />
-    // settings-link-lands-on-its-category: under Paseo's tabs the link opens the Agents screen; on 0.15 it picks the tab.
-    : category === "new" ? <NewWorkCategory theme={theme} compact={compact} openAgents={() => openSettings ? openSettings("agents") : pick("agents")} />
+    : category === "brief" ? <ConnectionsCategory theme={theme} compact={compact} sources={compassOn && summaries.brief ? <Text style={[t.meta, { paddingHorizontal: 5, maxWidth: 680 }]}>{summaries.brief}</Text> : null} />
+    : category === "new" ? <NewWorkCategory theme={theme} compact={compact} openAgents={() => go("agents")} />
     : <DisplaySections theme={theme} compact={compact} />;
   // Phones: the shared gutter and the bottom inset (the gesture bar), like every other Follow-up surface.
   const page = { padding: compact ? space(true).gutter : 24, gap: 18, maxWidth: 720, width: "100%" as const, alignSelf: "center" as const, paddingBottom: 40 };
-  const line = summaries[category];
-  // General's status card and the Agents card header say it already; their lines are for the phone list.
-  const lead = line && category !== "general" && category !== "agents" ? <Text style={[t.meta, !only && !compact ? { marginTop: -6 } : null]}>{line}</Text> : null;
+  // Agents' card header says its half already; that half, and General's line, are for the phone list.
+  const line = category === "agents" ? summaries.follow : summaries[category];
+  // Connections' line is about Sources alone, so it sits right above them.
+  const lead = line && category !== "general" && category !== "brief" ? <Text style={[t.meta, !only && !compact ? { marginTop: -6 } : null]}>{line}</Text> : null;
   // One category under Paseo's own tabs: no tabs, list or back row of Follow-up's own, and no column or gutter of its
   // own either. Paseo's plugin page scrolls and sets the width, so the category lines up with its tabs. The line sits
   // on the section titles' inset at a readable measure, and a section's worth of space parts the last card from

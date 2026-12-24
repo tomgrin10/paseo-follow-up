@@ -10,7 +10,7 @@
    and the pill still show everything. The composer pill (`enable_composer_pill`) registers nothing with Paseo, and a
    Display value read before the button layer subscribed decides from the first registration (2026-12-03: it started
    on, so a kept document saying off could flash the pill). The switches live where what they touch lives: Settings →
-   Chats & display → In your chats (the pill, Cards in chats, Ask agents to state what they need, Agent cards,
+   Display → In your chats (the pill, Cards in chats, Ask agents to state what they need, Agent cards,
    Questions you ask in chat), Where it shows (sidebar item, header button, Needs-you inbox), and Settings → Agents for
    jobs that spend model usage on their own, each with its cost in plain words (`ROLE_COST`). Every one is a Display
    field, so agents set it with `set_display`, and every field defaults on, so upgrades keep today's behaviour.

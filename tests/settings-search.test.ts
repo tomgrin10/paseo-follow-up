@@ -106,7 +106,7 @@ test("a query reaches across categories, grouped in the tabs' order with the bes
   const cats = new Set(hits.map(h => h.entry.category));
   assert.ok(cats.size >= 1);
   const groups = groupSettingHits(searchSettings("review", ENGLISH_SETTINGS));
-  assert.ok(groups.length >= 2, "review is in Following and Reviewers");
+  assert.ok(groups.length >= 2, "review is on more than one page");
   assert.equal(groups[0].hits[0].entry.id, searchSettings("review", ENGLISH_SETTINGS)[0].entry.id);
   for (const g of groups) assert.ok(g.hits.every(h => h.entry.category === g.category));
 });
@@ -180,10 +180,10 @@ test("on web a pick is revealed on the screen that shows it: the row scrolls to 
   const colors = { accent: "#3b82f6", surface0: "#ffffff", foreground: "#111111" } as never;
   const switched: string[] = [];
   pickSetting(entry, id => switched.push(id), () => undefined);
-  assert.deepEqual(switched, ["following"]);
+  assert.deepEqual(switched, ["agents"]);
   // Another category's screen leaves the pick alone; the screen that shows it reveals it.
   assert.equal(revealPending("display", doc as never, colors), undefined);
-  const stop = revealPending("following", doc as never, colors);
+  const stop = revealPending("agents", doc as never, colors);
   await until(() => !!shownRow.marked, "the shown row's mark");
   stop?.();
   assert.ok(queried.every(q => q === `[data-testid="${ROOT_ID}"]`));
@@ -193,7 +193,7 @@ test("on web a pick is revealed on the screen that shows it: the row scrolls to 
   assert.match(String(shownRow.marked!.keys[0].backgroundColor), /^rgba?\(|^#/);
   assert.ok(Number(shownRow.marked!.opts.duration) >= 2000, "long enough to see");
   // Done: a second reveal finds nothing pending.
-  assert.equal(revealPending("following", doc as never, colors), undefined);
+  assert.equal(revealPending("agents", doc as never, colors), undefined);
 });
 
 test("a revealed row stays pinned while cards above it load (invariant 427): any growth above re-centres it, until the developer scrolls", () => {
@@ -231,9 +231,9 @@ test("a revealed row stays pinned while cards above it load (invariant 427): any
 test("find_action lists the settings a query names, from the same index", () => {
   const callable = callableTools(false, false, false, true, true);
   const found = findActions({ query: "repairs at once" }, callable) as { settings?: { setting: string }[] };
-  assert.equal(found.settings?.[0]?.setting, "Settings → Following → Advanced → Repairs at once");
+  assert.equal(found.settings?.[0]?.setting, "Settings → Agents → Advanced → Repairs at once");
   assert.deepEqual(settingsForAgent("repairs at once")[0], found.settings?.[0]);
-  assert.equal(settingPath(top("repairs at once")!), "Following → Advanced → Repairs at once");
+  assert.equal(settingPath(top("repairs at once")!), "Agents → Advanced → Repairs at once");
 });
 
 

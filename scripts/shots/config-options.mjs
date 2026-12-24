@@ -13,7 +13,7 @@ export default {
 };
 
 /**
- * More config options (`--only config-options`, off-means-fully-off): Settings → Chats & display (In your chats, Where it
+ * More config options (`--only config-options`, off-means-fully-off): Settings → Display (In your chats, Where it
  * shows) and Settings → Agents (Summaries with its switch and cost), all on and then off; Billing retries' chat with
  * the panel docked beside it (desktop) and alone (phone) with the pill and the chat's cards on, then Cards in chats and
  * the pill off; the panel's Spec, agent and recovery card with and without its Summary row; Home's row menu with and

@@ -68,9 +68,11 @@ test("off still leaves Dispatch reachable: Home's + New, ⌘K and the key open i
   assert.ok(!/enable_new_sidebar_row/.test(index), "nothing in the entry gates ⌘K or the key on the row's switch");
   const home = await readFile(join(root, "client/home.tsx"), "utf8");
   assert.ok(!/enable_new_sidebar_row/.test(home), "Home's + New never reads the row's switch");
-  assert.match(NEW_ROW.hint("⌘⇧N"), /Home, under ⌘⇧N and in ⌘K/);
-  assert.equal(NEW_ROW.hint(null, null), "A row at the top of the sidebar that opens Dispatch. Off: Dispatch stays on Home.", "a phone names no keys");
-  for (const f of ["client/new-settings.tsx"]) assert.match(readFileSync(new URL(`../${f}`, import.meta.url), "utf8"), /hint=\{compact \? NEW_ROW\.hint\(null, null\) : NEW_ROW\.hint\(/, `${f}: no keys on a phone`);
+  // One switch, in Display's In the sidebar, with the tip about Paseo's own row beside it; Dispatch's page points there.
+  const display = await readFile(join(root, "client/display.tsx"), "utf8"), page = await readFile(join(root, "client/new-settings.tsx"), "utf8");
+  assert.match(display, /<SidebarSetup [^\n]*\n[^\n]*enable_new_sidebar_row !== false && <Text[^\n]*NEW_ROW\.paseo/);
+  assert.match(NEW_ROW.paseo, /Paseo Settings → Sidebar → Header/);
+  assert.match(page, /ROW_POINTER/); assert.doesNotMatch(page, /enable_new_sidebar_row|useNewRowSetting/);
 });
 
 /**

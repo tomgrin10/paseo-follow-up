@@ -154,7 +154,7 @@ export function followUpActivity(i: ActivityInput): ActivityPage {
     if (!isOn(id) || !j || !failing(j)) continue;
     attention.push({ key: `job:${id}`, tone: "failing", since: firstFailure(j), what: `${JOB_LABEL[id]} failing: ${j.failure ?? "no answer"}`,
       doing: j.nextAt && j.nextAt > now ? `Retrying at ${clock(j.nextAt)}` : "Retrying on the next pass",
-      action: id === "compass" || id === "morning" ? { kind: "sources", label: "Open Settings → Sources" } : { kind: "retry", label: "Retry", job: id } });
+      action: id === "compass" || id === "morning" ? { kind: "sources", label: "Open Settings → Connections" } : { kind: "retry", label: "Retry", job: id } });
   }
   // By impact, not by tone: a pause of all background work, then a GitHub limit used up, then one job failing.
   const rank = (a: Attention) => a.key === "machine" ? 0 : a.key.startsWith("github:") ? 1 : 2;

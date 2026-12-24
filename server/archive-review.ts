@@ -179,7 +179,7 @@ export class ArchiveReview {
     if (!s) await this.turnedOff();
     this.d.onChange();
   }
-  /** The settings' sync wrote Settings -> Following: like `settingChanged`, but only when this setting is what moved. */
+  /** The settings' sync wrote Settings -> Agents: like `settingChanged`, but only when this setting is what moved. */
   async synced(): Promise<void> {
     const s = await this.d.setting(), { armed } = await this.store.read();
     if (s ? armed?.day !== s.day || armed.hour !== s.hour : armed || this.wasOn) await this.settingChanged();

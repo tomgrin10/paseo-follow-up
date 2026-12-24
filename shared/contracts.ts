@@ -218,9 +218,9 @@ export const setProjectTrackingRpc = defineRpc({ name: "follow.set-project-track
 /** Following (1.3.0-beta.2): the two global switches and the per-workspace exceptions, for Settings only. */
 const followSettingsSchema = lazySchema(() => z.object({
   enable_follow_every: z.boolean(), enable_auto_sends_default: z.boolean(),
-  /** Days without a user message before a followed workspace goes dormant and its repairs wait for Send (Settings -> Following -> Advanced). */
+  /** Days without a user message before a followed workspace goes dormant and its repairs wait for Send (Settings -> Agents -> Advanced). */
   activeWindowDays: z.number().int().optional(),
-  /** Invariant 133: the most Auto-send turns running at once, machine-wide (Settings -> Following -> Advanced). */
+  /** Invariant 133: the most Auto-send turns running at once, machine-wide (Settings -> Agents -> Advanced). */
   maxAutoSends: z.number().int().optional(),
   /** The weekly archive review's day and hour (shared/archive-review.ts), on the developer's own clock; null: Off. */
   archive_review: archiveReviewSettingSchema.nullable().optional(),
@@ -621,7 +621,7 @@ export const setOnboardingRpc = defineRpc({ name: "follow.set-onboarding", input
 /** Run on demand while the flow is open, cached a minute; `fresh` is Check again. Never polled. */
 export const onboardingChecksRpc = defineRpc({ name: "follow.onboarding-checks", input: lazySchema(() => z.object({ fresh: z.boolean().optional() })), output: checksSchema });
 /**
- * GitHub's sign-in in Settings → Pull requests (docs/prs.md#signing-in-from-settings): read how this computer's login
+ * GitHub's sign-in in Settings → Connections (docs/prs.md#signing-in-from-settings): read how this computer's login
  * stands, check it again, start gh's one-time-code sign-in, or stop it. The person's own press: no agent tool reaches
  * it, and the code is in this answer alone.
  */
@@ -845,7 +845,7 @@ export const dailyMessageRpc = defineRpc({ name: "follow.daily-message", input: 
 export const dailyMessageSeenRpc = defineRpc({ name: "follow.daily-message-seen", input: lazySchema(() => z.strictObject({})), output: lazySchema(() => z.object({ seenAt: z.string() })) });
 export const regenerateDayRpc = defineRpc({ name: "follow.regenerate-day", input: lazySchema(() => z.strictObject({})), output: lazySchema(() => z.object({ state: z.enum(["started", "running", "recent"]), at: z.string().nullable() })) });
 export const sweepQueueRpc = defineRpc({ name: "follow.sweep-queue", input: lazySchema(() => z.strictObject({ wait: z.boolean().optional() })), output: lazySchema(() => z.unknown()) });
-// Settings -> Morning brief (shared/morning-brief.ts, server/morning-brief.ts): the queue's settings, the plan link and
+// Settings -> Connections (shared/morning-brief.ts, server/morning-brief.ts): the queue's settings, the plan link and
 // its finder, and the pickers' chat search.
 export const briefSettingsRpc = defineRpc({ name: "follow.brief-settings", input: lazySchema(() => z.strictObject({})), output: lazySchema(() => z.unknown()) });
 export const setBriefSettingsRpc = defineRpc({ name: "follow.set-brief-settings", input: queueChangeSchema, output: lazySchema(() => z.unknown()) });

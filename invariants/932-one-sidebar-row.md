@@ -9,7 +9,7 @@
    item instead of four. Every count the four rows and the buttons show comes from one function, `sidebarBadges`, and
    the Needs-you count still shows once (invariant 333). The open screen's button is lit (`oneRowLit`, one thing at a
    time); each button's name is its accessible label, its desktop hover title and, on a long-press, the row's name for
-   a moment; a phone gets 44 pt targets. Settings → Chats & display → In the sidebar has the switch beside the rows' and
+   a moment; a phone gets 44 pt targets. Settings → Display → In the sidebar has the switch beside the rows' and
    draws it in the card's picture; agents use set_display. No new words: the buttons use the rows' own names and icons.
    2026-12-16, the developer: four rows are a lot, especially on the phone; one row, Follow-up opening Home, with
    inline buttons for the rest. 2026-12-20, the developer: "the sidebar on one row thing is not on by default to my

@@ -37,7 +37,7 @@ export const briefSourcesKey = ["follow-up", "brief-sources"];
 const MODE_LABEL: Record<PlanMode, string> = { compass: "From a source", link: "A link", off: "Off" };
 
 /**
- * Settings → Compass (docs/compass.md#settings, one-place-for-priority-inputs): the one place for what sets the
+ * Settings → Connections (docs/compass.md#settings, one-place-for-priority-inputs): the one place for what sets the
  * developer's priorities. What sets your priorities lists every input AI priority reads (the Compass sources, then the
  * Linear queue, DMs and mentions, the calendar, mail, review requests and Ask servers, each with its role); then this
  * week's plan, How to read your Compass, When, and Connections. Every change goes through the RPCs the agent tools run

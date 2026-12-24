@@ -1,5 +1,5 @@
 1304. **GitHub's sign-in finishes in Settings, and never replaces a login that works** (`github-sign-in-finishes-in-settings`).
-   While this computer has no GitHub login that works, Settings → Pull requests signs it in: one press, GitHub's one-time
+   While this computer has no GitHub login that works, Settings → Connections signs it in: one press, GitHub's one-time
    code with Copy, GitHub's own page, and a tick when GitHub answers. Nothing runs before the press. It is offered only
    when there is no login, or GitHub itself refused every one of them (a 401); no answer is not a refusal, and with a
    `GH_TOKEN` set it only says what to do. gh does the signing in: it asks for its least access, keeps the token, keeps its other accounts and leaves git's

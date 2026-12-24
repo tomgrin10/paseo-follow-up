@@ -3,8 +3,7 @@ import { useText } from "./i18n";
 import { FeatureBody, FeatureSwitch } from "./features";
 import { useState } from "react";
 import { PagedRows } from "./paged-list";
-import { NEW_ROW } from "../shared/new-name";
-import { useNewRowSetting } from "./new-entry";
+import { ROW_POINTER } from "../shared/sidebar-rows";
 import { View } from "react-native";
 import { useRoutedRpc as useRpc } from "./fleet";
 import { Icon, SettingsAction, SettingsCard, SettingsRow, SettingsSection, SettingsSelect, SettingsSwitch, useToast } from "@getpaseo/plugin/client/ui";
@@ -44,27 +43,13 @@ export function NewWorkCategory({ theme, compact, openAgents }: { theme: Theme; 
     <ActionsSection theme={theme} compact={compact} />
     <WhereSection theme={theme} compact={compact} />
     <BasesSection theme={theme} compact={compact} />
-    <SidebarSection theme={theme} compact={compact} />
+    <Text style={[t.meta, { paddingHorizontal: 4 }]}>{ROW_POINTER}</Text>
     </FeatureBody>
     <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 8, rowGap: 4, paddingHorizontal: 4 }}>
       <Text style={t.meta}>{tr("settings.dispatch.agentIsSetInAgents", { dispatchPossessive: NEW_OF, dispatch: NEW_WORK })}</Text>
       {openAgents && <Button theme={theme} compact={compact} kind="ghost" icon="ArrowRight" title={tr("settings.dispatch.openAgents")} accessibilityLabel={tr("settings.dispatch.openSettingsAgents")} onPress={openAgents} />}
     </View>
   </>;
-}
-
-/** The sidebar's New row, on or off (new-row-is-optional), and, while on, the tip about Paseo's own New workspace. */
-function SidebarSection({ theme, compact }: { theme: Theme; compact: boolean }) {
-  const tr = useText();
-  const t = text(theme.colors, compact);
-  const row = useNewRowSetting();
-  return <SettingsSection title={tr("settings.dispatch.sidebar")}>
-    <SettingsCard>
-      <SettingsSwitch label={NEW_ROW.label} hint={compact ? NEW_ROW.hint(null, null) : NEW_ROW.hint(row.key, isMac() ? "⌘K" : tr("settings.dispatch.ctrlK"))} value={row.value ?? true} disabled={row.value === null || row.saving} onValueChange={row.set} />
-    </SettingsCard>
-    {row.value !== false && <Text style={[t.meta, { paddingHorizontal: 4 }]}>{NEW_ROW.paseo}</Text>}
-    <Text style={[t.meta, { paddingHorizontal: 4 }]}>{NEW_ROW.allRows}</Text>
-  </SettingsSection>;
 }
 
 function useActions() {

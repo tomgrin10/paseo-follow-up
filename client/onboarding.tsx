@@ -42,7 +42,7 @@ const followKey = ["follow-up", "follow-settings"];
 export { useOnboarding } from "./onboarding-read";
 
 export type SetupDeps = {
-  /** Opens Follow-up's settings, on a category when given (agents, reviewers, following). */
+  /** Opens Follow-up's settings, on a category when given (agents, brief, reviewers). */
   openSettings(category?: string): void;
   /** Opens Follow-up's Home (the done page's Go to Home). */
   openHome?(): void;
@@ -65,7 +65,7 @@ export const TITLES: Record<OnboardingStep, string> = {
 const LEADS: Record<Exclude<OnboardingStep, "intro">, string> = {
   connect: "Follow-up uses what's already on the computer running Paseo. Nothing here installs anything for you.",
   choose: "Each choice saves at once, and each says what it costs. Settings has them all, with the rest.",
-  sidebar: "What Follow-up adds to Paseo's sidebar. Each switch saves at once; Settings → Chats & display has the same.",
+  sidebar: "What Follow-up adds to Paseo's sidebar. Each switch saves at once; Settings → Display has the same.",
   send: "Optional: see Follow-up on your pull requests in Chrome.",
   works: "",
 };

@@ -21,7 +21,7 @@
   through `followUpRowOn`, and `set_display` still takes `showSidebar` for a release.
 - **One sidebar row** is the Display field `sidebar_rows` (`"one"` or `"four"`; unset is one row, the default since
   2.9.1; one of yours in settings sync): Follow-up's row with the other rows as buttons ([client.md](client.md#one-row)).
-  Settings → Chats & display → In the sidebar's One row switch writes it; while Follow-up's row is off the
+  Settings → Display → In the sidebar's One row switch writes it; while Follow-up's row is off the
   sidebar shows the rows that are on and the choice waits for that row (`oneRowOn`, `oneRowChosen`);
   `set_display` sets it with `{ values: { sidebar_rows: "four" } }`, and still takes 2.9.0's
   `enable_one_sidebar_row` (true one, false four) for a release. 2.9.0's key had a schema default of false, which
@@ -40,7 +40,7 @@
   `set_display` with `{ values: { home_sort: "recent" } }` sets both, as before; `sidebar_sort` sets the sidebar's.
 - **Each list's Active filter** (invariant 294) is per surface like the sort: Home's is the Display field `home_active`,
   the sidebar view's `sidebar_active` (`any`, `1`, `7` or `30` days; absent reads `any`). Each surface's Display menu
-  Active, and Settings → Chats & display's two rows, write only that surface's key; neither is ever seeded from the
+  Active, and Settings → Display's two rows, write only that surface's key; neither is ever seeded from the
   other. It hides only Waiting and Quiet rows last active before the window (`activeAt`: the newest agent turn, message
   to an agent or Paseo workspace activity, never Follow-up's own `updatedAt`); Needs you, Older, Sending, Working, Later
   and pinned rows always show (`keepsAnyway`), so badges and phone counts never move. The line above the list says how
@@ -68,14 +68,14 @@
 - **Opening a workspace** is the Display field `open_workspace_on`: `view` (the default when absent) or `chat`. A row in
   Follow-up's sidebar list and Home's Open open the workspace's view as a main-area tab (`follow-up-view`) or its
   main agent's chat; Cmd/Ctrl-click opens the other one (`rowOpens`, `shared/display.ts`). Enter on a Home row still
-  opens the chat (invariant 57). Settings → Chats & display → Opening from the sidebar and Home picks it; `set_display` sets it with
+  opens the chat (invariant 57). Settings → Display → Opening from the sidebar and Home picks it; `set_display` sets it with
   `{ values: { open_workspace_on: "chat" } }`.
 - **What the header button opens** is the Display field `header_button_opens` (invariant 352): `view` (the default
   when absent) opens the workspace view as a tab in the main area, and `side` docks it in the side panel beside the
   chat. A second press goes back to the tab that was in front, else the view's neighbour in its pane (`view`), or hides the side panel (`side`), as Paseo's own
   side panel button does (`pressHeader`, `shared/header-press.ts`, on Paseo 0.19's workspace layout; older Paseo opens
   on every press). Follow-up's list as Paseo's sidebar view isn't a choice: Paseo lets a plugin register a sidebar view
-  but not switch to it. Settings → Chats & display → Where it shows, under Workspace header button (greyed out while
+  but not switch to it. Settings → Display → Where it shows, under Workspace header button (greyed out while
   the button is off); `set_display` sets it with `{ values: { header_button_opens: "side" } }`.
 - **How the Pull requests pane lists files** is the Display field `prs_files_view` (invariant 434): `list` (the default
   when absent) or `tree`. The pane's List / Tree switch writes it; `set_display` sets it with
@@ -95,13 +95,13 @@
   `set_display` sets it with `{ values: { language: "en" } }`, refusing a language Follow-up doesn't ship.
 - **New workspace view (beta)** is the Display field `enable_workspace_view_beta` (default off): the workspace view as
   an index and a reader ([client](client.md#the-new-workspace-view-beta), invariant 220). Off draws the view as before.
-  Settings → Chats & display → Opening from the sidebar and Home; `set_display` sets it. The 2.7 betas' keys
+  Settings → Display → Opening from the sidebar and Home; `set_display` sets it. The 2.7 betas' keys
   (`enable_new_workspace_view`, `use_previous_workspace_view`) are never read, so an update starts with it off.
 - **Show Follow-up beside the chat** is the Display field `enable_dock_beside_chat` (default on): every chat Follow-up
   opens (a sidebar row on the chat setting, Home's Enter and Open, Open chat in the workspace view's More and its tab)
   docks the workspace view in the side panel beside it; off opens the chat alone (`rowOpenSteps`' `dock`,
-  `dockBesideChat` in `client/open-steps.ts`). Settings → Chats & display → Opening from the sidebar and Home, under the select.
-- **Agent cards and Questions you ask in chat** (Settings → Chats & display → In your chats; until 2.7 a card under Agents → Questions) are the switches that take a 2.6 feature away from agents
+  `dockBesideChat` in `client/open-steps.ts`). Settings → Display → Opening from the sidebar and Home, under the select.
+- **Agent cards and Questions you ask in chat** (Settings → Display → In your chats; until 2.7 a card under Agents → Questions) are the switches that take a 2.6 feature away from agents
   (`settings-turn-features-off-for-agents`, invariant 193): `enable_cards` (cards in the workspace view, `show_card`)
   and `enable_chat_questions` (a question asked in an agent's chat lands in Your questions, `note_question`), both on by
   default. Off, the tool is never listed or callable (`featuresOff` in `shared/agent-text.mjs`, read by `toolList`,
@@ -116,23 +116,23 @@
   Summary job on any path, nothing drawn (the line under the title shows the goal, as before a sentence exists), no
   Rewrite summary, and `workspace_about` is taken from agents (`FEATURE_TOOLS`). The row says what it costs
   (`ROLE_COST`): up to 6 short calls an hour and 60 a day.
-- **Cards in chats** is the Display field `enable_chat_cards` (default on), Settings → Chats & display → In your chats:
+- **Cards in chats** is the Display field `enable_chat_cards` (default on), Settings → Display → In your chats:
   the card at the end of an agent's turn (`BriefTimeline`'s append) and Follow-up's chat transformers (repairs,
   answers, Done, created agents, tool rows; `chatCardsOn` in `client/display-store.ts`). Off, the worker appends nothing and
   chats show Paseo's own rows; a card a later feature adds to chats asks `chatCardsOn` too. `set_display` sets it.
-- **Settings → Chats & display is grouped by what a switch touches** (2.7): In your chats (Composer pill, Cards in
+- **Settings → Display is grouped by what a switch touches** (2.7): In your chats (Composer pill, Cards in
   chats, Ask agents to state what they need, Agent cards, Questions you ask in chat), In the sidebar (2.8: the Follow-up, Catch up and Dispatch rows in one card,
   [client.md](client.md#sidebar-rows)), Where it shows (Workspace header button, Needs-you inbox, Flag merged and closed PRs), Opening from the sidebar and Home, Keyboard.
   Jobs that spend model usage on their own are Settings → Agents, each with its switch and cost; Auto-send is Settings
-  → Following.
+  → Agents.
 - **Search from anywhere** is the Display field `search_shortcut`: `mod-shift-k` (⌘⇧K on a Mac, Ctrl+Shift+K elsewhere; the
-  default when absent or saved as the retired `mod-slash`), `mod-shift-h` or `none`. Settings → Chats & display → Keyboard picks it (web
+  default when absent or saved as the retired `mod-slash`), `mod-shift-h` or `none`. Settings → General → Keyboard picks it (web
   and desktop only); `set_display` sets it with `{ values: { search_shortcut: "none" } }`. No choice is a key Paseo
   binds (`PASEO_BOUND`, `shared/search-key.ts`; invariant `every-shortcut-is-configurable-and-never-paseo-s`).
 - **Dispatch from anywhere** is the Display field `new_shortcut`: `mod-shift-n`, `mod-shift-o` or `none`. Unset means the
   host's default: ⌘⇧N (Ctrl+Shift+N) in Paseo's desktop app, ⌘⇧O (Ctrl+Shift+O) in a browser tab, where Chrome keeps
   Ctrl/Cmd+Shift+N for a new incognito window. A pick wins everywhere. It opens Dispatch ([dispatch.md](dispatch.md#the-dialog)).
-- **On Paseo 0.20+** both keys are Paseo actions: Settings → Chats & display → Keyboard shows each key as Paseo's badge
+- **On Paseo 0.20+** both keys are Paseo actions: Settings → General → Keyboard shows each key as Paseo's badge
   and says to change it in Paseo's Settings → Shortcuts; a key set to None keeps the picker, since Paseo lists an
   action there only once it has a key. The two Display fields stay (agents still set
   them) and are each action's default key; a key changed in Paseo wins (AGENTS.md invariant 33,
@@ -161,10 +161,15 @@
   - **0.15.** `useSettings` is missing there, so nothing syncs and view state stays in localStorage, else memory.
   - **Manual check (the harness can't drive the phone):** on the phone app, pick a settings category and fold a
     section, close the app fully, reopen it: the same category and folds come back.
-- **Categories (2.9):** General (setup, What Follow-up changes, updates), Following (which workspaces, sending
-  fixes), Pull requests (how they ship, reviewer lists, the PR page, stats; its id stays `reviewers`, so older links
-  land there), Agents (With your agents: the question mode, the nudge, trust bypass, Wait for background jobs; then
-  Follow-up's own agents and What Follow-up used), New work, Chats & display, Sources.
+- **Six pages (2.11):** General (setup, language, the two keys, updates, What Follow-up changes), Connections (GitHub's
+  sign-in, Slack, Telegram, Sources with the plan and the MCP endpoint, Send to Paseo, Works well with), Agents (which
+  workspaces and sending fixes, then With your agents, then Follow-up's own agents and What Follow-up used), Pull
+  requests (the page, issue triage, how they ship, reviewer lists, stats), Dispatch, Display. Ids stay where a page only
+  changed its name, so saved pages and links land there: Connections is `brief`, Pull requests `reviewers`, Dispatch
+  `new`. Following's page is gone: its id opens Agents (`categoryOf`, `shared/settings-nav.ts`).
+- **Every setting has one place** (`every-setting-has-one-place`): `tests/support/settings-places.ts` names, for each
+  field an agent can set, the row that sets it, or why it has none, and for each row no agent field sets, why.
+  `tests/settings-places.test.ts` reads both sides from the product, so a new setting without a place fails.
 - **Settings name their host** (invariant 453, `settings-name-their-host`). Settings are per host: each host's copy of
   Follow-up keeps its own, and Paseo opens them under Settings → Hosts → <host> → Plugins. When two hosts or more on
   the page have Follow-up, every settings screen starts with "Settings for <host>" and a link per other host ("Open
@@ -197,7 +202,7 @@ follow the Display feed, so a switch flipped anywhere takes effect live without 
 | Feature | Switch | Off stops |
 | --- | --- | --- |
 | Dispatch | Display `enable_dispatch`, top of Settings → Dispatch | `dispatch:run` (start, preview, sources; a queued dispatch waits and goes once it's on), `dispatch:home` (Home's rows), ⌘K's item, its key, the sidebar row, Home's + Dispatch and the dialog's host, `openNew`, the toast following a dispatch (`dispatch:toast`: it stops reading and goes), Start… on suggestions, the queue and the Since lines; tools `dispatch`, `dispatch_sources` |
-| Sources (id `compass`) | Display `enable_compass`, top of Settings → Sources; a fresh install starts off (written once) and turning a source on turns it on ([morning-brief.md](morning-brief.md#setup-by-conversation)); while off, onboarding's row is setup's Set up link | `compass:read` (the morning and daytime reads, the queue sweep, the inputs' daily check, Read now, the plan's read, Retry/Check/Preview, Settings asking the source host on open), `compass:inputs` (every input AI priority reads), `compass:show` (notes, suggestions, Nobody's-on-it rows, reason lines, the Since block, the Assistant's Compass block), `compass:note`, the panel's Why it matters; tools `compass_find`, `read_compass`, `compass_note`, `why_suggested`, `brief_chat_search` (`regenerate_day` and its old name `sweep_queue` stay: Regenerate with Compass off reads nothing and calls no model) |
+| Sources (id `compass`) | Display `enable_compass`, top of Settings → Connections; a fresh install starts off (written once) and turning a source on turns it on ([morning-brief.md](morning-brief.md#setup-by-conversation)); while off, onboarding's row is setup's Set up link | `compass:read` (the morning and daytime reads, the queue sweep, the inputs' daily check, Read now, the plan's read, Retry/Check/Preview, Settings asking the source host on open), `compass:inputs` (every input AI priority reads), `compass:show` (notes, suggestions, Nobody's-on-it rows, reason lines, the Since block, the Assistant's Compass block), `compass:note`, the panel's Why it matters; tools `compass_find`, `read_compass`, `compass_note`, `why_suggested`, `brief_chat_search` (`regenerate_day` and its old name `sweep_queue` stay: Regenerate with Compass off reads nothing and calls no model) |
 | Assistant | Display `enable_overseer`, its row in Settings → Agents | `overseer:run` |
 | AI priority | Display `enable_ranker` (unset: the install's default) | `ranker:run` |
 | Summaries | Display `enable_summaries` | `summaries:run` (invariant 242); tool `workspace_about` |
@@ -324,7 +329,7 @@ category, not only the open tab (invariant 268, `every-setting-is-findable`).
   workspaces only.
 - **Renders**: `scripts/screenshots.mjs --only settings-search` (through `harness-slot`, `HARNESS_PASEO=newest` or
   0.15.4) shoots the field empty and focused with `/`, a query reaching several categories, a typo, no match, and a
-  pick from General landing in Following with the row in view, desktop and 390 px, light and dark, plus Escape
+  pick from General landing in Agents with the row in view, desktop and 390 px, light and dark, plus Escape
   restoring the tab; it writes `settings-search.json` and fails on any failed check.
 
 ## Adding a setting
@@ -360,7 +365,7 @@ First, pick where it lives:
   change is never undone by the first's reply, and a refusal shows a toast and reads the server's copy again. Several
   workspaces' exceptions go in one `follow.set-follow-settings` call (`workspaces`, `mergeFollowWrites`), never one
   call each. The worker applies the change to the file inside its write (`store.mutate`), so two changes in flight both
-  land. Settings → Following, Projects and Developer, Updates, the Wait switch, setup's Choose page, Sources and Shipping
+  land. Settings → Agents, Projects and Developer, Updates, the Wait switch, setup's Choose page, Sources and Shipping
   PRs (their `apply`s: `client/settings-shown.ts`) use it; `tests/click-guard.test.ts` lists the controls that still
   wait, and fails a new one.
 

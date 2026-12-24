@@ -404,7 +404,7 @@ export default function contribute(host: PluginClientContext) {
   const pressSearch = searchPress(client, { screenId: OVERVIEW, focus: extras.searchFocus, filter: extras.filterStep });
   if (actions) removers.push(followDisplayKeys(searchKey, newKey));
   // ⌘K "Follow-up: Search" opens Home and focuses its search; its title names the search-from-anywhere key
-  // (Settings → Display), re-listed when that key changes. The key itself is one global listener.
+  // (Settings → General), re-listed when that key changes. The key itself is one global listener.
   let removeSearch: (() => unknown) | null = null;
   const syncSearch = () => {
     void removeSearch?.();

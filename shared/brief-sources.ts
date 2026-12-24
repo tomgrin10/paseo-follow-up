@@ -515,7 +515,7 @@ export function briefSources(input: {
 }
 
 /**
- * A built-in input as Settings -> Compass lists it among the sources (one-place-for-priority-inputs): its name in the
+ * A built-in input as Settings -> Connections lists it among the sources (one-place-for-priority-inputs): its name in the
  * developer's words and the role it plays. The queue and review requests set priorities; the chat window, the
  * calendar, mail, Paseo and Ask servers are Background, read into AI priority with no notes.
  */

@@ -82,7 +82,7 @@ after it is consumed too (beta.9 forwarded it to the Assistant).
 
 ### Settings and tools
 
-Settings → Agents → Telegram (`client/telegram-settings.tsx`, text in `shared/text/telegram.ts`) sets the line up on one
+Settings → Connections → Telegram (`client/telegram-settings.tsx`, text in `shared/text/telegram.ts`) sets the line up on one
 card, without a chat or a Save button. Until then it is one row, **Set up**: nothing runs before a bot is connected, so
 there is no switch. Its steps:
 
@@ -627,7 +627,7 @@ On Android, a shortcut can open the DM with one tap (tried on one phone, 2026-12
 1. Install the [HTTP Shortcuts](https://play.google.com/store/apps/details?id=ch.rmy.android.http_shortcuts) app (Google
    Play calls it HTTP Request Shortcuts).
 2. In it, create a new shortcut of the type **Scripting Shortcut**.
-3. Its whole script is one line, which Settings → Agents → Slack → Details has ready to copy, with your own ids in it, once
+3. Its whole script is one line, which Settings → Connections → Slack → Details has ready to copy, with your own ids in it, once
    you have sent the app a message: `openUrl('slack://channel?team=<TEAM_ID>&id=<DM_CHANNEL_ID>', 'com.Slack');`
 4. Save it, then long-press the shortcut and place it on the home screen.
 
@@ -638,7 +638,7 @@ Android, Mac and Windows, and show `slack://channel` with a channel's id; they d
 
 ### Settings
 
-Settings → Agents → Slack (`client/slack-settings.tsx`, text in `shared/text/slack.ts`) sets the line up on one card,
+Settings → Connections → Slack (`client/slack-settings.tsx`, text in `shared/text/slack.ts`) sets the line up on one card,
 without a chat or a Save button:
 
 1. **Make the app:** the name and the **Create your Slack app** button; the manifest is under **Copy the manifest instead**.

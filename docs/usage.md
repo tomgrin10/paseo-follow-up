@@ -20,7 +20,7 @@ model is pure (`followUpActivity`, `shared/activity-page.ts`) and `follow.plugin
 - A failure shown elsewhere links to its story (`ActivityLink`, `client/activity-link.tsx`):
   - Home's hold line (auto-sends paused): "Why →", at Right now;
   - the Pull requests page's "GitHub limit low" or "Couldn't read GitHub" line: "See GitHub use →", at GitHub;
-  - a failed source in Settings → Sources: "History →", at Running and coming up;
+  - a failed source in Settings → Connections: "History →", at Running and coming up;
   - the Updates notice after a rolled-back install: "Details →", at Running and coming up.
 - Links into it: Home's view `activity` with `section` (`now`, `jobs`, `did`, `cost`, `ai`, `github`, `machine`) and
   `period`. The old `?view=usage` opens it at AI and `?view=log` at What it did, for today.
@@ -42,7 +42,7 @@ fresh install (no workspace followed, nothing run), or the worst problem and sin
 3. one job failing ("Update check failing since 09:00").
 
 Right now lists every problem in that order, each with what Follow-up does about it and its one action: Retry
-(`follow.retry-job`) for a failing job, See GitHub use for a limit, Open Settings → Sources for Compass and the morning
+(`follow.retry-job`) for a failing job, See GitHub use for a limit, Open Settings → Connections for Compass and the morning
 round. The four tiles under the headline are the page's index: Right now ("1 failing · 2 held", since when; healthy:
 "7 on · 3 off", counted from the same lists as the jobs), AI, GitHub and Machine.
 

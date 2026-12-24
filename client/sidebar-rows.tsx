@@ -29,7 +29,7 @@ import { hoverTitle } from "./hover-title";
 
 /**
  * Follow-up's sidebar rows (invariants 332 and 333): Follow-up (Home), Catch up and Dispatch, each its own Display
- * switch, all three in one card under Settings → Chats & display → In the sidebar. Paseo owns their order and a
+ * switch, all three in one card under Settings → Display → In the sidebar. Paseo owns their order and a
  * per-device hide (its Settings → Sidebar), which it lists by title with one shared icon, so each title names Follow-up
  * (`ownedTitle`) and each row draws an icon of its own (`ROW_ICONS`). The Needs-you count sits on one row: Catch up
  * while its row is on, Follow-up's otherwise (`countRow`).
@@ -97,7 +97,7 @@ export function contributeCatchUpRow(client: Pick<PluginClientContext, "addSideb
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Settings → Chats & display → In the sidebar: one card, a live picture of the sidebar beside a switch per row.
+// Settings → Display → In the sidebar: one card, a live picture of the sidebar beside a switch per row.
 
 type RowKey = "home" | "catchUp" | "dispatch" | "prs" | "oneRow";
 type Field = (typeof SIDEBAR_CARD_ROWS)[number]["field"];
@@ -208,7 +208,7 @@ function SidebarPicture({ theme, compact }: { theme: Theme; compact: boolean }) 
 }
 
 /**
- * What Follow-up adds to Paseo's sidebar, one component for Settings → Chats & display → In the sidebar and setup's In
+ * What Follow-up adds to Paseo's sidebar, one component for Settings → Display → In the sidebar and setup's In
  * your sidebar page (setup-does-it-in-place, invariant 451): the rows card, where Paseo reorders them, and, on a Paseo
  * with sidebar views while Follow-up isn't the sidebar yet (invariant 289), how to make it the whole sidebar: one click
  * on Paseo 0.21+ (`client.sidebarView.select`, invariant 801; agents: use_sidebar_view), else the place and its picture.

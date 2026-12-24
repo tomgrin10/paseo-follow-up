@@ -2,7 +2,7 @@ import { z } from "zod";
 import { lazySchema } from "./lazy-schema";
 
 /**
- * Signing in to GitHub from Settings → Pull requests (docs/prs.md#signing-in-from-settings). The worker runs the GitHub
+ * Signing in to GitHub from Settings → Connections (docs/prs.md#signing-in-from-settings). The worker runs the GitHub
  * CLI's own sign-in; the page shows its one-time code and ticks itself when GitHub answers. The token stays in gh.
  */
 

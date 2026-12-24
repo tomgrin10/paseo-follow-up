@@ -40,7 +40,7 @@ type View_ = {
   lastRead: { at: string; trigger: string; ok: boolean; notes: number; error: string | null } | null;
   today: { extractions: number; cap: number };
   running: boolean;
-  /** This week's plan (Settings → Compass reads every priority input in one view). */
+  /** This week's plan (Settings → Connections reads every priority input in one view). */
   plan?: PlanView;
 };
 type Found = { id: string; name: string; place: Place; detail?: string };
@@ -58,7 +58,7 @@ const whoWhere = (s: CompassSource) => s.who.kind === "person" && s.places.lengt
 const day = (d: string) => dateText(new Date(`${d}T12:00:00`), [], { weekday: "short", month: "short", day: "numeric" });
 const whoName = (w: Who) => w.kind === "person" ? w.person.name : w.kind === "people" ? w.people.map(p => p.name).join(", ") : w.kind === "me" ? "You" : "Everyone";
 
-/** Settings → Compass's one read: the sources, their notes, the plan and the inputs (`follow.compass`, as `compass` reads it). */
+/** Settings → Connections's one read: the sources, their notes, the plan and the inputs (`follow.compass`, as `compass` reads it). */
 export function useCompassView<T = View_>() {
   const read = useRoutedRpc(compassRpc);
   return useQuery({ queryKey: compassKey, queryFn: async () => await read({}) as T, refetchInterval: q => (q.state.data as View_ | undefined)?.running ? 2_000 : 30_000 });
@@ -69,7 +69,7 @@ function useCompassChange() {
 }
 
 /**
- * Settings → Compass → What sets your priorities (docs/compass.md, one-place-for-priority-inputs): every input AI
+ * Settings → Connections → What sets your priorities (docs/compass.md, one-place-for-priority-inputs): every input AI
  * priority reads, in one list. First the Compass sources, the people and places the developer picked (one editor for
  * every source; presets only fill its fields), then `after`: the built-in inputs (the Linear queue, DMs and mentions,
  * the calendar, mail, review requests) and the mcpproxy servers Ask could read. Every change goes through the RPC
@@ -121,7 +121,7 @@ export function CompassSection({ theme, compact, after }: { theme: Theme; compac
   </SettingsSection>;
 }
 
-/** Settings → Compass → How to read your Compass: the words every source is read with, and the glossary. */
+/** Settings → Connections → How to read your Compass: the words every source is read with, and the glossary. */
 export function CompassReading({ theme, compact }: { theme: Theme; compact: boolean }) {
   const tr = useText();
   const query = useCompassView(); const change = useCompassChange();

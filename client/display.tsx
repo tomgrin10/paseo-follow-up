@@ -6,7 +6,6 @@ import { useQuery } from "@tanstack/react-query";
 import { displayFeed, inboxListRpc, trustBypassRpc } from "../shared/contracts";
 import { SettingsSkeleton } from "./settings-skeleton";
 import { openFeed } from "./feeds";
-import { SendToPaseoCard } from "./send-to-paseo";
 import { SettingsAction, SettingsCard, SettingsRow, SettingsSection, SettingsSelect, SettingsSwitch } from "@getpaseo/plugin/client/ui";
 import { useKeyBadge } from "./key-badge";
 import { NEW_ACTION, SEARCH_ACTION } from "./anywhere-actions";
@@ -20,7 +19,7 @@ import { sidebarVisibility } from "./sidebar-visibility";
 import { SidebarSetup } from "./sidebar-rows";
 import { AgentsPillSetup } from "./agent-tree";
 import { appVisible, onVisible } from "./visibility";
-import { NEW_NAME } from "../shared/new-name";
+import { NEW_NAME, NEW_ROW } from "../shared/new-name";
 import { useOnboarding } from "./onboarding-read";
 import { isLanguageChoice, languageOptions, languageRowShown, localesNow, SAME_AS_PASEO } from "../shared/i18n";
 import { useAppLocale, useText } from "./i18n";
@@ -106,7 +105,37 @@ export function LanguageSection({ theme }: Pick<PluginSurfaceProps, "theme">) {
   </SettingsSection>;
 }
 
-/** The Chats & display tab: In your chats, Where it shows, Opening and Keyboard (what each switch touches). */
+/** Settings → General → Keyboard: Follow-up's two keys. A phone app has no keyboard, so nothing shows there. */
+export function KeyboardSection({ theme }: Pick<PluginSurfaceProps, "theme">) {
+  const tr = useText();
+  const settings = useSettings(displayPreferences);
+  // keys-are-paseo-actions-on-0-20: on Paseo 0.20+ the keys are Paseo's actions, changed in its Settings → Shortcuts.
+  const searchBadge = useKeyBadge(SEARCH_ACTION);
+  const newBadge = useKeyBadge(NEW_ACTION);
+  const paseoKeys = !!searchBadge;
+  // A key Paseo owns: its action has a binding, which a None pick doesn't register.
+  const searchOwned = paseoKeys && settings.status === "ready" && searchShortcutOf(settings.values.search_shortcut) !== "none";
+  const newOwned = !!newBadge && settings.status === "ready" && newShortcutPreset(settings.values.new_shortcut, isDesktopApp()) !== "none";
+  if (Platform.OS !== "web" || settings.status !== "ready") return null;
+  const save = (patch: Partial<Display>) => void settings.save({ ...settings.values, ...patch }, settings.revision);
+  return <SettingsSection title={tr("settings.display.keyboard")} info={tr("settings.display.followUpSKeyNeverTakesOne")}>
+    <SettingsCard>
+      {/* keys-are-paseo-actions-on-0-20: a key Paseo owns shows as its badge; one set to None keeps the picker, since
+          Paseo 0.20.0's Settings → Shortcuts lists an action only once it has a key. */}
+      {searchOwned ? <PaseoKeyRow label={tr("settings.display.searchFromAnywhere")} hint={`${tr("settings.hints.searchShortcut")} ${tr("settings.display.changeTheKeyInPaseoSSettings")}`} badge={searchBadge} />
+        : <SettingsSelect label={tr("settings.display.searchFromAnywhere")} hint={!paseoKeys ? tr("settings.hints.searchShortcut") : `${tr("settings.hints.searchShortcut")} ${tr("settings.display.pickAKeyHereThenChangeIt")}`}
+        value={searchShortcutOf(settings.values.search_shortcut)} options={searchShortcutOptions(isMac())} disabled={settings.saving}
+        onValueChange={(search_shortcut: SearchShortcut) => save({ search_shortcut })} />}
+      {newOwned ? <PaseoKeyRow label={tr("settings.display.fromAnywhere", { dispatch: NEW_NAME })} hint={tr("settings.display.opensFromAnyScreenEvenMidMessage", { dispatch: NEW_NAME, shortcutHint: tr("settings.display.changeTheKeyInPaseoSSettings") })} badge={newBadge} />
+        : <SettingsSelect label={tr("settings.display.fromAnywhere", { dispatch: NEW_NAME })} hint={!paseoKeys ? newShortcutHint(isDesktopApp(), isMac()) : `${newShortcutHint(isDesktopApp(), isMac())} ${tr("settings.display.pickAKeyHereThenChangeIt")}`}
+        value={newShortcutPreset(settings.values.new_shortcut, isDesktopApp())} options={newShortcutOptions(isMac())} disabled={settings.saving}
+        onValueChange={(new_shortcut: NewShortcut) => save({ new_shortcut })} />}
+    </SettingsCard>
+    {settings.saveError && <Text accessibilityRole="alert" style={{ color: theme.colors.statusDanger }}>{settings.saveError}</Text>}
+  </SettingsSection>;
+}
+
+/** The Display page: In your chats, In the sidebar, Where it shows, Opening, Lists (what each switch touches). */
 export function DisplaySections({ theme, compact = false }: Pick<PluginSurfaceProps, "theme"> & { compact?: boolean }) {
   const tr = useText();
   const settings = useSettings(displayPreferences);
@@ -117,13 +146,6 @@ export function DisplaySections({ theme, compact = false }: Pick<PluginSurfacePr
     if (values !== undefined) publishDisplay(values);
   }, [values]);
 
-  // keys-are-paseo-actions-on-0-20: on Paseo 0.20+ the keys are Paseo's actions, changed in its Settings → Shortcuts.
-  const searchBadge = useKeyBadge(SEARCH_ACTION);
-  const newBadge = useKeyBadge(NEW_ACTION);
-  const paseoKeys = !!searchBadge;
-  // A key Paseo owns: its action has a binding, which a None pick doesn't register.
-  const searchOwned = paseoKeys && settings.status === "ready" && searchShortcutOf(settings.values.search_shortcut) !== "none";
-  const newOwned = !!newBadge && settings.status === "ready" && newShortcutPreset(settings.values.new_shortcut, isDesktopApp()) !== "none";
   if (settings.status === "loading") return <SettingsSkeleton rows={3} c={theme.colors} label={tr("settings.display.loadingDisplaySettings")} />;
   if (settings.status !== "ready") return (
     <View style={{ gap: 12 }}>
@@ -153,6 +175,7 @@ export function DisplaySections({ theme, compact = false }: Pick<PluginSurfacePr
     </SettingsSection>
     <SettingsSection title={tr("settings.display.inTheSidebar")} info={tr("app.sidebarRows.info")}>
       <SidebarSetup theme={theme} compact={compact} />
+      {settings.values.enable_new_sidebar_row !== false && <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12, lineHeight: 17, paddingHorizontal: 4 }}>{NEW_ROW.paseo}</Text>}
     </SettingsSection>
     <SettingsSection title={tr("settings.display.whereItShows")} info={tr("settings.display.commandKCtrlKOnWindowsAnd")}>
       <SettingsCard>
@@ -188,25 +211,6 @@ export function DisplaySections({ theme, compact = false }: Pick<PluginSurfacePr
       </SettingsCard>
       {settings.saveError && <Text accessibilityRole="alert" style={{ color: theme.colors.statusDanger }}>{settings.saveError}</Text>}
     </SettingsSection>
-    <SettingsSection title={tr("settings.display.onPullRequests")} info={tr("settings.display.optionalSendToPaseoIsAPaseo")}>
-      <SettingsCard>
-        <View style={{ padding: compact ? 14 : 16 }}><SendToPaseoCard theme={theme} compact={compact} quiet /></View>
-      </SettingsCard>
-    </SettingsSection>
-    {Platform.OS === "web" && <SettingsSection title={tr("settings.display.keyboard")} info={tr("settings.display.followUpSKeyNeverTakesOne")}>
-      <SettingsCard>
-        {/* keys-are-paseo-actions-on-0-20: a key Paseo owns shows as its badge; one set to None keeps the picker, since
-            Paseo 0.20.0's Settings → Shortcuts lists an action only once it has a key. */}
-        {searchOwned ? <PaseoKeyRow label={tr("settings.display.searchFromAnywhere")} hint={`${tr("settings.hints.searchShortcut")} ${tr("settings.display.changeTheKeyInPaseoSSettings")}`} badge={searchBadge} />
-          : <SettingsSelect label={tr("settings.display.searchFromAnywhere")} hint={!paseoKeys ? tr("settings.hints.searchShortcut") : `${tr("settings.hints.searchShortcut")} ${tr("settings.display.pickAKeyHereThenChangeIt")}`}
-          value={searchShortcutOf(settings.values.search_shortcut)} options={searchShortcutOptions(isMac())} disabled={settings.saving}
-          onValueChange={(search_shortcut: SearchShortcut) => save({ search_shortcut })} />}
-        {newOwned ? <PaseoKeyRow label={tr("settings.display.fromAnywhere", { dispatch: NEW_NAME })} hint={tr("settings.display.opensFromAnyScreenEvenMidMessage", { dispatch: NEW_NAME, shortcutHint: tr("settings.display.changeTheKeyInPaseoSSettings") })} badge={newBadge} />
-          : <SettingsSelect label={tr("settings.display.fromAnywhere", { dispatch: NEW_NAME })} hint={!paseoKeys ? newShortcutHint(isDesktopApp(), isMac()) : `${newShortcutHint(isDesktopApp(), isMac())} ${tr("settings.display.pickAKeyHereThenChangeIt")}`}
-          value={newShortcutPreset(settings.values.new_shortcut, isDesktopApp())} options={newShortcutOptions(isMac())} disabled={settings.saving}
-          onValueChange={(new_shortcut: NewShortcut) => save({ new_shortcut })} />}
-      </SettingsCard>
-    </SettingsSection>}
     </>
   );
 }

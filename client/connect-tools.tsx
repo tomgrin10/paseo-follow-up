@@ -1,5 +1,5 @@
 // The one card that connects the developer's tools (docs/morning-brief.md#setup-by-conversation), the same in the
-// Assistant's chat and in Settings → Sources. Connect opens claude.ai in the browser they use; the row turns green by
+// Assistant's chat and in Settings → Connections. Connect opens claude.ai in the browser they use; the row turns green by
 // itself once a test read answers, so nothing here asks for "I signed in". The one
 // thing it can ask for is the address of a sign-in's last page that couldn't load (connect-through-mcp-proxy).
 import { useEffect, useRef, useState, type ReactNode } from "react";

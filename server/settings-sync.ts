@@ -304,7 +304,7 @@ export class KnownProjects {
   }
 }
 
-/** Settings → Following's own fields in `state.json`, and per-project tracking keyed by repository. */
+/** Settings → Agents's own fields in `state.json`, and per-project tracking keyed by repository. */
 export function followAdapter(store: { snapshot(): Promise<Record<string, any>>; mutate(work: (s: Record<string, any>) => void): Promise<unknown> }, projects: ProjectRepos, after?: () => void | Promise<void>): SyncAdapter {
   const plain = ["enable_follow_every", "enable_auto_sends_default", "activeWindowDays", "maxAutoSends", "archive_review"] as const;
   return {

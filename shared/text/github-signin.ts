@@ -1,9 +1,9 @@
-/** GitHub's sign-in in Settings → Pull requests (client/github-signin.tsx, docs/prs.md#signing-in-from-settings). */
+/** GitHub's sign-in in Settings → Connections (client/github-signin.tsx, docs/prs.md#signing-in-from-settings). */
 import { texts } from "./define";
 
 export default texts(() => ({
   githubSignIn: {
-    section: ["GitHub", "Settings → Pull requests. Heading of the section that signs this computer in to GitHub; shown only while it isn't."],
+    section: ["GitHub", "Settings → Connections. Heading of the section that signs this computer in to GitHub; shown only while it isn't."],
     signedOut: ["Sign in to GitHub", "The section's one row while nobody is signed in to GitHub on this computer."],
     signedOutHint: ["For pull requests, checks and reviews in Follow-up. It takes a minute, with a one-time code.", "Under Sign in to GitHub."],
     refused: ["GitHub refused this computer's sign-in", "The section's one row when the kept login expired or was revoked."],
@@ -40,6 +40,9 @@ export default texts(() => ({
     failedHint: ["The GitHub CLI said: {{why}}", "Under The sign-in didn't finish; {{why}} is the CLI's own message."],
     failedQuiet: ["The GitHub CLI stopped without saying why. Updating it may help.", "Under The sign-in didn't finish, when the CLI gave no message."],
     again: ["Try again", "Button: starts the sign-in once more, and by a failed read."],
+    off: ["GitHub isn't signed in on this computer", "Settings → Pull requests: the one row while no GitHub login works; it leads to Settings → Connections."],
+    offHint: ["Pull requests aren't read until it is.", "Under GitHub isn't signed in on this computer."],
+    openConnections: ["Open Connections", "Button on that row: opens Settings → Connections, where the sign-in is."],
     readFailed: ["Couldn't read GitHub's sign-in", "When the section itself couldn't load; the reason is under it."],
   },
 }));

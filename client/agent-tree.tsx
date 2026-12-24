@@ -49,7 +49,7 @@ export const useReplaceOffer = (): Offer => useSyncExternalStore(offer.subscribe
 export const setReplaceOffer = (next: Offer) => offer.set(next);
 
 /**
- * Settings → Chats & display → In your chats: the one place the stand-in is offered for good (`agentsPillOfferShown`),
+ * Settings → Display → In your chats: the one place the stand-in is offered for good (`agentsPillOfferShown`),
  * shown only on a Paseo that takes it and until the developer picked it. Paseo keeps the switch in its own settings and
  * gives plugins no way to set it, so the row names the place in Paseo's words.
  */

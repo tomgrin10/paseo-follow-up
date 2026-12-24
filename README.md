@@ -50,7 +50,7 @@ sidebar, with your pinned workspaces on top and status counts you tap to filter.
 idle for longer than a day, week or month, unless they need you. Filter to one project, or with several hosts to one
 host, and every list, count and Catch up shows only its work, with one quiet line saying how many need you elsewhere.
 Mark a workspace important and its rows lead Needs you. Follow-up takes one sidebar row, with buttons for Catch up,
-Dispatch, Pull requests and Settings (turn One row off in Settings → Chats & display for four rows), and on Paseo 0.21
+Dispatch, Pull requests and Settings (turn One row off in Settings → Display for four rows), and on Paseo 0.21
 Use Follow-up's view makes it the whole sidebar in one click.
 
 Running Paseo on more than one machine? Follow-up acts as one across them. Home, Catch up, the sidebar and every count
@@ -68,7 +68,7 @@ naming any host it couldn't count and why. Agents get the same through their too
 Each workspace's Follow-up panel, beside its chat, shows what needs you, its PRs and tasks, and the repairs it sent.
 A new workspace view is in beta: one list of everything in the workspace, what needs you first, and the item you pick
 open whole beside it; on a phone, Needs you sits under a row of tiles. Turn on New workspace view (beta) in
-Settings → Chats & display.
+Settings → Display.
 
 Dispatch starts new work from a Linear issue, a link or a sentence: Follow-up makes the workspace, starts the agent and
 tracks it. Pick an action and Dispatch closes at once, with a toast to open the workspace or undo.
@@ -149,7 +149,7 @@ send you pictures. Telegram bot chats are cloud chats, not end-to-end encrypted:
 the Assistant's words go there as written, from every workspace. Only the bot token is always cut out; anything else
 an agent writes, a secret included, goes as written unless a redaction rule rewrites it. Rules are off by default.
 
-Or, in beta and off by default, in a Slack DM through your own Slack app: turn it on in Settings → Agents → Slack. It
+Or, in beta and off by default, in a Slack DM through your own Slack app: turn it on in Settings → Connections → Slack. It
 answers only you. [Slack setup and details](docs/channels.md#slack), and how to put
 [the chat on your phone's home screen](docs/channels.md#the-chat-on-your-phones-home-screen).
 
@@ -190,12 +190,12 @@ I built it for myself, to keep up with my own agents, and it made me a lot more 
 - Wake a resting agent just to read it. It reads the transcript on disk instead.
 
 Everything it adds can be turned off, and off means off: Settings → General → What Follow-up changes lists it all;
-Settings → Chats & display has what it adds to your chats (the pill, its cards in chats, agent cards, questions you ask
+Settings → Display has what it adds to your chats (the pill, its cards in chats, agent cards, questions you ask
 in chat) and where it shows; Settings → Agents → With your agents has the nudge to say what an agent needs and prompt
 approvals for agents in Bypass or Full access (off on a new install), and Follow-up's own agents, the jobs that use your
 model usage on their own (Summaries, AI priority, which starts off on a new install), each with what it costs; Settings →
-Following has sending fixes to agents. Big features have one switch at the
-top of their settings tab: Dispatch and Sources off stop everything they run and show, and keep their settings for later.
+Agents has sending fixes to agents. Big features have one switch at the
+top of their settings: Dispatch and Sources off stop everything they run and show, and keep their settings for later.
 The search field on top of every settings screen finds any setting by its words, even typed on the wrong
 keyboard layout.
 
@@ -257,7 +257,7 @@ Add the [Send to Paseo](https://chromewebstore.google.com/detail/send-to-paseo/b
 Chrome extension and a pull request on GitHub or Graphite shows the workspace that owns it and what it needs, like
 "Needs you · Merge ready". **Open** jumps to its agent in Paseo, or send that agent an instruction from the same popup.
 Follow-up can also switch Graphite's **Merge when ready** through it, after you confirm in Chrome. Setup has a page for it,
-and Settings → Chats & display has the same: one click installs the plugin, then add the extension and pair it, and each
+and Settings → Display has the same: one click installs the plugin, then add the extension and pair it, and each
 step says whether it's done and what's next. This optional setup installs and starts the `send-to-paseo` package from npm, only after you
 click Install or approve an agent's request.
 

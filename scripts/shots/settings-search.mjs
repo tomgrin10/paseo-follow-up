@@ -55,7 +55,7 @@ async function settingsSearchShots({ shoot, out }) {
   for (const theme of ["light", "dark"]) for (const [size, vp] of [["desktop", DESKTOP], ["phone", PHONE]]) {
     await shoot(`ss-empty-${size}-${theme}`, vp, theme, async page => {
       await page.setViewportSize(vp);
-      await openSettingsAt(page, "following", vp);
+      await openSettingsAt(page, "agents", vp);
       await field(page).waitFor({ timeout: 60_000 }); await page.waitForTimeout(600);
       if (size === "desktop") {
         // Keyboard first: / from the page puts the cursor in the field.
@@ -69,7 +69,7 @@ async function settingsSearchShots({ shoot, out }) {
       await search(page, "general", vp, "review");
       const heads = await page.getByRole("heading").filter({ visible: true }).allTextContents();
       // Reviewer lists and review comments live in Pull requests since e8232b0a0 (was Reviewers).
-      check(`${size} ${theme} "review" reaches Following and Pull requests`, heads.some(h => /Following/i.test(h)) && heads.some(h => /Pull requests/i.test(h)), { heads });
+      check(`${size} ${theme} "review" reaches Agents and Pull requests`, heads.some(h => /Agents/i.test(h)) && heads.some(h => /Pull requests/i.test(h)), { heads });
       check(`${size} ${theme} many: no horizontal page scroll`, !await overflow(page));
       return clip(page, vp);
     });
@@ -84,7 +84,7 @@ async function settingsSearchShots({ shoot, out }) {
       return clip(page, vp);
     });
     await shoot(`ss-picked-${size}-${theme}`, vp, theme, async page => {
-      // From General, pick a setting in Following's folded Advanced section: its tab opens and the row is marked.
+      // From General, pick a setting in Agents' folded Advanced section: its tab opens and the row is marked.
       await search(page, "general", vp, "repairs at once");
       if (size === "desktop") await page.keyboard.press("Enter"); else await page.getByRole("button", { name: /^Repairs at once/ }).filter({ visible: true }).first().click();
       const row = page.getByText("Repairs at once", { exact: true }).filter({ visible: true }).first();
@@ -97,7 +97,7 @@ async function settingsSearchShots({ shoot, out }) {
       const mark = await page.evaluate(() => document.getAnimations().map(a => { const el = a.effect?.target; return { text: (el?.textContent ?? "").slice(0, 60), time: Math.round(a.currentTime ?? 0), h: Math.round(el?.getBoundingClientRect().height ?? 0) }; }));
       check(`${size} ${theme} the picked row is marked`, mark.some(m => m.text.startsWith("Repairs at once")), { mark });
       const path = new URL(page.url()).pathname;
-      check(`${size} ${theme} a pick opens Following with the row in view`, (nativeSettingsTabs ? path.endsWith("/plugins/follow-up/following") : true) && inView, { path, inView });
+      check(`${size} ${theme} a pick opens Agents with the row in view`, (nativeSettingsTabs ? path.endsWith("/plugins/follow-up/agents") : true) && inView, { path, inView });
       return clip(page, vp);
     });
   }

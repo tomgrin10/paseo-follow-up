@@ -1,5 +1,5 @@
 // --only connect-mcp-proxy --mcp-proxy <checkout>: connecting through the MCP Proxy plugin on the connect card
-// (docs/morning-brief.md#setup-by-conversation), in the Assistant's chat and in Settings → Sources, desktop and phone:
+// (docs/morning-brief.md#setup-by-conversation), in the Assistant's chat and in Settings → Connections, desktop and phone:
 // not installable yet, the option, its install, ready, signing in, connected, and without Claude. The checkout is a real
 // MCP Proxy with the RPC Follow-up reads it by (its node_modules installed); it signs in at a stand-in tracker
 // (scripts/fake-oauth-mcp.mjs). Besides the pictures it proves both ways to sign in: in a Paseo browser tab, and in the

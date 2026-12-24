@@ -1,5 +1,5 @@
 // --only github-signin: Settings → Pull requests → GitHub (docs/prs.md#signing-in-from-settings), every state: signed
-// out (and the Pull requests card's button that leads here), asking for a code, the code, done, ran out, cancelled on
+// out (and the Pull requests card's button and the Pull requests page's row that lead here), asking for a code, the code, done, ran out, cancelled on
 // GitHub, no connection, gh stopped, a refused login, no gh. gh and GitHub are stand-ins here (the account, code and
 // tokens are invented) and no login of this computer is read. 1440 light and dark, and the phone.
 // --only github-signin-variable: the same section when GitHub refuses a GH_TOKEN Paseo was started with.
@@ -89,7 +89,7 @@ async function signInShots({ shoot, call, out, seeded, billing }) {
   };
   /** The section in one state: `shows` is its test id; `act`, what a person presses first. */
   const state = (name, shows, { marks = [id("github-signin")], act, before } = {}) => each(name, marks, async (page, vp) => {
-    await openSettingsAt(page, "reviewers", vp);
+    await openSettingsAt(page, "connections", vp);
     await id("github-signin")(page).waitFor({ timeout: 60_000 });
     if (act) await act(page);
     await id(shows)(page).waitFor({ timeout: 30_000 });
@@ -119,6 +119,9 @@ async function signInShots({ shoot, call, out, seeded, billing }) {
       await button(page).waitFor({ timeout: 60_000 }); await button(page).scrollIntoViewIfNeeded();
     });
     if (await gh.runs()) fail("github-signin: gh signed in before anyone pressed the button");
+    // The Pull requests page says it too, with the way to Connections.
+    const off = page => visible(page.getByText("GitHub isn't signed in on this computer", { exact: true }));
+    await each("pull-requests-page", [off, page => visible(page.getByText("Open Connections", { exact: true }))], async (page, vp) => { await openSettingsAt(page, "prs", vp); await off(page).waitFor({ timeout: 60_000 }); });
     await gh.set("next", "silent");
     const press = page => page.getByTestId("github-action").filter({ visible: true }).first().click();
     await state("starting", "github-starting", { act: press, before: () => ask("cancel") });

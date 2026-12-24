@@ -12,7 +12,7 @@ export default {
 
 /**
  * What the header button opens (`--only header-button`, invariant 352), desktop 1440 light and dark, on Paseo 0.19
- * (HARNESS_PASEO=newest, agent-pins.json's newestPaseo): Settings → Chats & display → Where it shows with Header button opens and its
+ * (HARNESS_PASEO=newest, agent-pins.json's newestPaseo): Settings → Display → Where it shows with Header button opens and its
  * choices open; then from a chat, each choice after one press and after a second press. Workspace view: the tab in
  * front, then the chat again. Side panel: the chat with Follow-up docked beside it, then the side panel hidden. Each
  * fails when a press shows the wrong place, and on sideways scroll. Fictional only (example/app).

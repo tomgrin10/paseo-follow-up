@@ -13,12 +13,12 @@ export default {
   run: ({ shoot, call, seeded }) => featureSwitchShots({ shoot, call, seeded }),
 };
 
-/** enable_cards' switch in Settings → Chats & display ("Agent cards" before e8232b0a0). */
+/** enable_cards' switch in Settings → Display ("Agent cards" before e8232b0a0). */
 const CARDS_SWITCH = "Screenshots and reports from agents";
 
 /**
- * The 2.6 feature switches (`--only feature-switches`, settings-turn-features-off-for-agents): Settings → Chats & display →
- * Screenshots and reports from agents (enable_cards) and Questions you ask in chat, and Settings → Chats & display → Show Follow-up beside the chat, desktop 1440 and 390, light and dark;
+ * The 2.6 feature switches (`--only feature-switches`, settings-turn-features-off-for-agents): Settings → Display →
+ * Screenshots and reports from agents (enable_cards) and Questions you ask in chat, and Settings → Display → Show Follow-up beside the chat, desktop 1440 and 390, light and dark;
  * then each feature off: a workspace with cards shows none in Home's pane (desktop and phone), and with the chat setting
  * and Show Follow-up beside the chat off a sidebar row opens the chat alone (desktop: a phone never docks). Each shot
  * fails on what the switch should have removed, and on sideways scroll.

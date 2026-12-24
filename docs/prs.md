@@ -220,8 +220,9 @@ signing in is picked up without a restart.
 
 ### Signing in from Settings
 
-Settings → Pull requests → GitHub (`client/github-signin.tsx`, `server/github-signin.ts`, invariant 1304) signs this
-computer in with GitHub's one-time code. It is drawn only while no login works; the Pull requests card and setup's
+Settings → Connections → GitHub (`client/github-signin.tsx`, `server/github-signin.ts`, invariant 1304) signs this
+computer in with GitHub's one-time code. It is drawn only while no login works; the
+Pull requests card, Settings' Pull requests page and setup's
 GitHub row link to it.
 
 - **When.** `follow.github-signin` `read` looks at the login: none (`signed-out`), every one refused with a 401
@@ -669,7 +670,7 @@ Agents call `rerun_checks` (tracked PRs) or `pr_batch` `rerun_checks` (the page)
 ## The Pull requests page
 
 Since 2.8 Follow-up has a page of its own for pull requests: screen `prs`, opened from its sidebar row ("Follow-up: Pull requests",
-`enable_prs_sidebar_row`, switched in Settings → Chats & display → In the sidebar), Home's header icon, ⌘K "Follow-up: Pull requests" and agents'
+`enable_prs_sidebar_row`, switched in Settings → Display → In the sidebar), Home's header icon, ⌘K "Follow-up: Pull requests" and agents'
 `pr_inbox`. One switch turns it off (`prs`, Settings → Pull requests; invariant 242): then the row, the icon
 and the ⌘K item go, ⌘K offers "Follow-up: PR stats" again and the worker reads nothing for it. It says "merge requests"
 where every repository is GitLab's (`changeNoun`, `shared/forge.ts`).
@@ -1185,7 +1186,7 @@ where every repository is GitLab's (`changeNoun`, `shared/forge.ts`).
   chunks of 20 (`nodes(ids:)`, in parallel, each retried once), so no request runs into GitHub's 10 s timeout. A chunk
   that fails keeps its PRs' rows from the last read and the error line says so; under the reserve no chunk is read and
   the rows stay until GitHub's reset. About a point per PR (63 for 59 PRs; the one search cost 138).
-- **One review-requested search** (invariant 373): the ranker, the daily message and Settings → Sources' Retry read
+- **One review-requested search** (invariant 373): the ranker, the daily message and Settings → Connections' Retry read
   the page's search (`PrInbox.reviewRequests`), never one of their own: its copy while under 10 minutes old
   (`BADGE_MS`), else that same search once, joined with one in flight; Retry reads fresh. With the feature off, that
   read is GitHub only and never wakes the page or its badge (the copy is marked partial,
@@ -1363,7 +1364,7 @@ task waits with "Deploy check not set up for owner/repo" without firing, errorin
 
 Send to Paseo is optional: a Paseo plugin (`send-to-paseo`, the local bridge) plus a Chrome extension. A developer who
 doesn't know it exists learns it in two places that draw the same card (`client/send-to-paseo.tsx`): setup's step ends
-with an optional "On the pull request" group, and Settings → Chats & display has an "On pull requests" section. The card
+with an optional "On the pull request" group, and Settings → Display has an "On pull requests" section. The card
 says what it gives in one line, shows Follow-up's own README picture of it (synthetic data, the theme's variant), and
 then two steps, each with its detected state (invariant 260, `send-to-paseo-setup-says-what-is-true`):
 
