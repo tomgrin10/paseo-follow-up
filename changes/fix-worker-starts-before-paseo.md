@@ -1,1 +1,0 @@
-- Workspaces you open while Paseo is still starting are followed once it is up. Before, the ones opened in its first seconds could be left out.
