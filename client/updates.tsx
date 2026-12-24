@@ -48,7 +48,7 @@ const toneColor = (tone: "success" | "warning" | "muted", c: Theme["colors"]) =>
 /** Home's top line: an update to install (Tell me mode) or a rollback. One slot; the rollback wins. */
 export function UpdateNotice({ theme, compact, openSettings }: { theme: Theme; compact: boolean; openSettings: (category?: SettingsCategory) => void }) {
   const c = theme.colors; const t = text(c);
-  const query = useUpdates(); const cache = useQueryClient(); const toast = useToast();
+  const query = useUpdates(); const cache = useQueryClient(); const toast = useToast(); const tr = useText();
   const dismiss = useRpc(dismissUpdateNoticeRpc); const install = useRpc(installUpdateRpc);
   const [confirm, setConfirm] = useState(false);
   const run = useMutation({ mutationFn: (fn: () => Promise<UpdatesView>) => fn(), onSuccess: v => cache.setQueryData(updatesKey, v), onError: e => toast.error(errorText(e)) });
@@ -56,8 +56,8 @@ export function UpdateNotice({ theme, compact, openSettings }: { theme: Theme; c
   if (!n) return null;
   const rolled = n.kind === "rolled-back";
   const listed = query.data?.catalog;
-  const title = rolled && listed ? `${n.version} had a problem, so Follow-up went back to ${n.from}` : rolled ? `Update to ${n.version} failed, rolled back` : `Follow-up ${n.version} is available`;
-  const detail = rolled ? listed?.parked ? "Nothing to do. This copy comes from npm until Paseo's plugin list has a newer version." : `You're on ${n.from} again. Nothing to do.` : `${listed ? `${REVIEWED_LINE} ` : ""}Installing reloads Follow-up for a few seconds.`;
+  const title = rolled && listed ? tr("settings.pluginList.wentBack", { version: n.version, from: n.from ?? "" }) : rolled ? `Update to ${n.version} failed, rolled back` : `Follow-up ${n.version} is available`;
+  const detail = rolled ? listed?.parked ? tr("settings.pluginList.onNpmForNow") : `You're on ${n.from} again. Nothing to do.` : `${listed ? `${REVIEWED_LINE} ` : ""}Installing reloads Follow-up for a few seconds.`;
   return <View accessibilityRole="summary" style={{ marginHorizontal: compact ? space(true).gutter : 24, marginTop: 8, marginBottom: 4, borderRadius: 8, borderWidth: 1,
     borderColor: rolled ? withAlpha(c.statusWarning, 0.6) : c.border, backgroundColor: c.surface1, paddingHorizontal: 12, paddingVertical: 10, gap: 8 }}>
     <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 10 }}>
@@ -215,19 +215,19 @@ function MoveLine({ view, theme, compact }: { view: UpdatesView; theme: Theme; c
  * happens. Its own row, not the channel: the channel is the same on every host, and this moves only this copy.
  */
 function NpmMove({ view, theme, compact }: { view: UpdatesView; theme: Theme; compact: boolean }) {
-  const c = theme.colors; const t = text(c);
+  const c = theme.colors; const t = text(c); const tr = useText();
   const install = useRpc(installUpdateRpc); const cache = useQueryClient(); const toast = useToast();
   const [confirm, setConfirm] = useState(false);
   const run = useMutation({ mutationFn: () => install({ npm: true }), onSuccess: v => { setConfirm(false); cache.setQueryData(updatesKey, v); }, onError: e => toast.error(errorText(e)) });
   if (!confirm) return <SettingsAction label={NPM_MOVE.label} hint={NPM_MOVE.hint} actionLabel={NPM_MOVE.action} onPress={() => setConfirm(true)} />;
   return <View testID="follow-up-npm-move" style={{ paddingHorizontal: 16, paddingVertical: 12, gap: 10, borderTopWidth: 1, borderTopColor: c.border }}>
     <View style={{ gap: 2 }}>
-      <Text style={t.label}>Move this copy to npm?</Text>
+      <Text style={t.label}>{tr("settings.pluginList.moveTitle")}</Text>
       <Text style={t.meta}>{npmMoveConfirm(view)}</Text>
     </View>
     <View style={{ flexDirection: compact ? "column" : "row", gap: 8 }}>
       <Button title={NPM_MOVE.action} kind="primary" theme={theme} compact={compact} loading={run.isPending} onPress={() => run.mutate()} />
-      <Button title="Cancel" kind="ghost" theme={theme} compact={compact} onPress={() => setConfirm(false)} />
+      <Button title={tr("settings.pluginList.cancel")} kind="ghost" theme={theme} compact={compact} onPress={() => setConfirm(false)} />
     </View>
   </View>;
 }

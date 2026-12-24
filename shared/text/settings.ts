@@ -249,6 +249,16 @@ export default texts(() => ({
       modeEvery: ["Keep every host up to date",
         "The update-mode row's label with two hosts or more."],
     },
+    pluginList: {
+      wentBack: ["{{version}} had a problem, so Follow-up went back to {{from}}",
+        "Home's top line on a copy from Paseo's plugin list, after a reviewed version failed. {{version}} failed, {{from}} runs again."],
+      onNpmForNow: ["Nothing to do. This copy comes from npm until Paseo's plugin list has a newer version.",
+        "Under wentBack, when the old version had to come from npm."],
+      moveTitle: ["Move this copy to npm?",
+        "Settings → General. Asked after pressing Move to npm, above what changes and the two buttons."],
+      cancel: ["Cancel",
+        "Settings → General. The button beside Move to npm that changes nothing."],
+    },
     questions: {
       "agentsAskDecisionsTheyCanTMake": ["Agents ask decisions they can't make themselves in Follow-up, with lettered options and a recommendation. The mode tells the agent what to do until you answer, and applies to questions asked from now on. Big questions, ones that would reach outside this computer or that most of the work depends on, always wait.",
         "Settings → Agents → With your agents. Help popover paragraph explaining the question modes and when an agent must wait for an answer."],
