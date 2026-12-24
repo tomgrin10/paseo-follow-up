@@ -1,4 +1,4 @@
-import type { QueueItem, NewQueueItem } from "../shared/queue";
+import { envelopeText, QUEUE_TEXT_MAX, textAgain, type QueueItem, type NewQueueItem } from "../shared/queue";
 import { endsOnStoppedPrompt } from "../shared/stopped-prompt";
 import { hasMessage, stoppedTurn, type TurnEntry } from "../shared/turn-rows";
 import { isTurnEndItem } from "./turn-end";
@@ -66,8 +66,7 @@ export class StoppedPrompts {
     for (const c of canceled) {
       const lost = this.lostWith(c, entries, s.own);
       if (lost.length) await this.o.lost(agentId, lost);
-      const item = this.resend(agentId, c, entries, s.own);
-      if (item) { await this.o.park(item); parked.push(item); }
+      for (const item of this.resend(agentId, c, entries, s.own)) { await this.o.park(item); parked.push(item); }
     }
     return parked;
   }
@@ -80,20 +79,24 @@ export class StoppedPrompts {
   private lostWith(c: Canceled, entries: readonly TurnEntry[], own: OwnSend | null): OwnSend["items"] {
     return own && this.isOurs(c, stoppedTurn(entries, c.turnId), entries, own) ? own.items.filter(i => !RESENDABLE.includes(i.kind)) : [];
   }
-  private resend(agentId: string, c: Canceled, entries: readonly TurnEntry[], own: OwnSend | null): NewQueueItem | null {
+  private resend(agentId: string, c: Canceled, entries: readonly TurnEntry[], own: OwnSend | null): NewQueueItem[] {
     const seen = stoppedTurn(entries, c.turnId);
-    const item = (text: string, images: number, by?: string, from?: string): NewQueueItem => ({
-      id: `stopped:${agentId}:${c.turnId}`.slice(0, 400), kind: "message", key: this.o.keyOf(agentId), ref: { agentId }, messageId: `stopped-${c.turnId}`.slice(0, 100),
-      text: images ? `${text}\n\n(${images === 1 ? "An image" : `${images} images`} sent with this message ${images === 1 ? "is" : "are"} no longer available.)` : text,
+    // By itself (`alone`): beside another part a /command would be read as words.
+    const item = (text: string, images: number, by?: string, from?: string, part = ""): NewQueueItem => ({
+      id: `stopped:${agentId}:${c.turnId}`.slice(0, 390) + part, kind: "message", key: this.o.keyOf(agentId), ref: { agentId, alone: "1" }, messageId: `stopped-${c.turnId}`.slice(0, 90) + part,
+      text: textAgain(text, images),
       ...(by ? { by } : {}), ...(from ? { from } : {}), priority: "now", state: "failed" });
     // Follow-up's own send knows whose words they were, so its record wins over the row's text.
     if (own && seen.state !== "other" && this.isOurs(c, seen, entries, own)) {
       const items = own.items.filter(i => RESENDABLE.includes(i.kind) && !isTurnEndItem(i.id));
-      if (!items.length) return null;
-      return item(items.map(i => i.text).join("\n\n"), items.reduce((n, i) => n + i.images.length, 0), items.find(i => i.by === "developer")?.by ?? items[0]!.by, items[0]!.from);
+      if (!items.length) return [];
+      const whole = envelopeText(items.map(i => i.text));
+      // Too long for one queued message: a row for each that went in it.
+      if (items.length > 1 && whole.length > QUEUE_TEXT_MAX) return items.map((i, n) => item(i.text, i.images.length, i.by, i.from, `-${n + 1}`));
+      return [item(whole, items.reduce((n, i) => n + i.images.length, 0), items.find(i => i.by === "developer")?.by ?? items[0]!.by, items[0]!.from)];
     }
-    if (seen.state !== "message") return null;
+    if (seen.state !== "message") return [];
     const { text, images, from } = seen.message;
-    return item(text, images, from ? `agent:${from}` : "developer", from);
+    return [item(text, images, from ? `agent:${from}` : "developer", from)];
   }
 }
