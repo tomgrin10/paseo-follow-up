@@ -320,6 +320,29 @@ Agents don't post their decisions on a line. The Assistant gets them and puts th
   itself, as below.
 - **Off is zero work.** Without a decision for a line the module is never loaded.
 
+The Assistant's message with its buttons (`buttons-under-the-assistants-message`, `ChannelDecisions.put` in
+`server/telegram-decisions.ts`), the same on Slack and Telegram:
+
+- **Sent.** `slack_send` and `telegram_send` take `decisions: [{ workspaceId, questionId }]` (up to 5, by workspace too,
+  as two workspaces can both have a Q1). The words are the Assistant's; a button per option goes under them. Only the
+  Assistant passes them: another agent is told to use `ask_question`. One that isn't open any more sends nothing, and the
+  error names it.
+- **Several in one message** are listed under the words by number and title, and their buttons carry the number
+  ("2B. Tonight"), each decision's in rows of their own.
+- **A press** records the developer's answer as the card does and starts no Assistant turn. The message then says "You
+  chose B. JSON." under the words; with several, on that decision's line, and the others keep their buttons. The same
+  decision put in two messages is settled in both.
+- **Answered or withdrawn first.** The message says so in one line and loses that decision's buttons; a press after it
+  isn't recorded. When the message couldn't be rewritten then, the press does it. An answer the Assistant recorded from
+  the developer's words reads "Answered: ...", one given in Paseo "Answered in Paseo: ...".
+- **A letter** counts only when it can mean one thing: a reply that is just an option's letter, to a message with one
+  decision. In a Slack thread, where a reply names no message, that message is also the last one sent there and its
+  decision the only one open there. Everything else, a bare letter in the chat included, goes to the Assistant.
+- **With it.** A question's text to copy goes just before as its own message, and its card's pictures too (Telegram);
+  what can't go is named under the words ("In Paseo: Two layouts"). So `images` and `decisions` don't go together.
+- **Once per key**, across a crash right after the send: the buttons' handles come from the key.
+- **Sent before this.** An entry of `decisions.json` without the message's key (`put`) works as below.
+
 One that goes to the line itself (`a-decision-asked-on-telegram-is-answered-there`, `server/telegram-decisions.ts`):
 
 - **One message, a button per option.** The title, the question and the lettered options, the agent's pick marked

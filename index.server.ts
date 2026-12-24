@@ -2410,7 +2410,7 @@ export default function contribute(host: PluginServerContext) {
       const r = await (await telegramInbound()).reply(route.chatId, text, key, await lineAuthor(agentId), route.replyTo ?? null, buttons, pictures); // a decision goes only to a chat someone is paired in
       return r.sent ? r.messageId : null;
     },
-    edit: async (chatId, messageId, text) => (await telegramInbound()).edit(chatId, messageId, text), // a sent decision: someone is paired
+    edit: async (chatId, messageId, text, buttons) => (await telegramInbound()).edit(chatId, messageId, text, buttons), // a sent decision: someone is paired
     // Exactly as the card's send: the developer's answer, through the message queue to the agent that asked.
     answer: async (workspaceId, questionId, choice, words) => { await engine.answer(workspaceId, questionId, choice, words, "send", DEVELOPER); },
     name: workspaceName,
@@ -2473,9 +2473,15 @@ export default function contribute(host: PluginServerContext) {
     if (action === "questions") { if (enable_questions === undefined) throw new Error("Questions needs enable_questions: true or false."); return telegram.setQuestions(enable_questions); }
     return action === "pair" ? telegram.pair() : action === "unpair" ? telegram.unpair(who) : telegram.disconnect();
   });
+  /** The decisions a message puts to the developer, as they are now (buttons-under-the-assistants-message). Only the Assistant's: another agent's decision reaches the line through it. */
+  const putDecisions = async (decisions: readonly { workspaceId: string; questionId: string }[], by: ChannelAuthor) => {
+    if (by.kind !== "assistant") throw new Error("Only the Assistant sends decisions here. Ask yours with ask_question: it reaches the developer, on this line too when they asked for the work there.");
+    const holders = questionHolders(await store.snapshot());
+    return decisions.map(d => ({ ...d, question: holders.find(w => w.id === d.workspaceId)?.questions?.find(q => q.id === d.questionId) ?? null }));
+  };
   // telegram_send (docs/channels.md#outbound): to a paired person (by name, else whoever wrote last, else the only
   // one), once per key. A reply to it goes to the Assistant, with what it answers.
-  handle(rpc.telegramSendRpc, async ({ text, key, to, images }, context) => {
+  handle(rpc.telegramSendRpc, async ({ text, key, to, images, decisions }, context) => {
     const paired = await telegram.chats();
     if (!paired.length) throw new Error("Nobody is paired on Telegram yet. telegram_act { action: \"pair\" } makes a code.");
     const named = to ? paired.find(u => u.name === to || String(u.userId) === to) : null;
@@ -2486,6 +2492,13 @@ export default function contribute(host: PluginServerContext) {
     if (chatId === null) throw new Error(`Several people are paired; pass to: ${paired.map(u => u.name).join(", ")}.`);
     const actor = actorOf(context);
     const by = await lineAuthor(actor.kind === "agent" ? actor.agentId : null, actor.kind === "agent" ? actor.title : null);
+    if (decisions) {
+      const items = await putDecisions(decisions, by), bot = await telegram.botId();
+      if (!bot) throw new Error("Telegram isn't connected.");
+      const put = await (await telegramDecisions()).put({ chatId, bot }, (await overseer?.state())?.agentId ?? "", text!, `${actorBy(actor)}:${key}:decisions`, items);
+      if (put && actor.kind === "agent") void owedKept?.spoke("telegram", String(chatId), null);
+      return put ? { sent: true, messageId: put.id, ...(put.duplicate ? { duplicate: put.duplicate } : {}) } : { sent: false, messageId: null, filtered: true as const };
+    }
     // Images (invariant 1077): a path in the sender's own folder (the Assistant has none: card pictures only), or a
     // card picture by its hash. One that can't be read is named in the note, never thrown.
     let pictures: OutPicture[] = [];
@@ -2572,7 +2585,8 @@ export default function contribute(host: PluginServerContext) {
       const r = await (await slackInbound()).reply(text, key, await lineAuthor(agentId), route.replyTo ?? null, buttons.flat(), plain);
       return r.sent ? r.ts : null;
     },
-    edit: async (dm, ts, text) => (await slackInbound()).edit(dm, ts, text),
+    edit: async (dm, ts, text, buttons) => (await slackInbound()).edit(dm, ts, text, buttons?.flat()),
+    newest: async root => (await slackInbound()).newest(root),
     answer: async (workspaceId, questionId, choice, words) => { await engine.answer(workspaceId, questionId, choice, words, "send", DEVELOPER); },
     name: workspaceName,
   }));
@@ -2676,12 +2690,19 @@ export default function contribute(host: PluginServerContext) {
   handle(rpc.slackTokenRpc, async ({ text, box }) => { const line = await slackOn(); const paste = text === null ? (await line.forget(box), null) : await line.paste(text, box); line.start(); return { paste, status: await line.status() }; });
   // slack_send (docs/channels.md#slack-conversation): in the thread of the developer's newest DM, or the one
   // `thread` names, once per key. A reply there goes to the Assistant, with what it answers.
-  handle(rpc.slackSendRpc, async ({ text, key, thread }, context) => {
+  handle(rpc.slackSendRpc, async ({ text, key, thread, decisions }, context) => {
     const line = await slackOn();
     if (!(await line.status()).connected) throw new Error("Slack isn't connected. slack_act { action: \"connect\" } sets it up.");
     const actor = actorOf(context), inbound = await slackInbound();
     if (thread && !await inbound.knows(thread)) throw new Error(`No Slack thread ${thread} on this line. thread is the id in the message's "Slack thread" line; leave it out for the thread of their newest message.`);
     const by = await lineAuthor(actor.kind === "agent" ? actor.agentId : null, actor.kind === "agent" ? actor.title : null);
+    if (decisions) {
+      const items = await putDecisions(decisions, by), app = await line.appKey(), last = await inbound.lastMessage();
+      if (!app || !last) throw new Error("The developer hasn't written to the Slack app yet: once they DM it, answers can go there.");
+      const put = await (await slackDecisions()).put({ chatId: last.dm, bot: app, replyTo: thread ?? last.root }, (await overseer?.state())?.agentId ?? "", text, `${actorBy(actor)}:${key}:decisions`, items);
+      if (put && actor.kind === "agent") void owedKept?.spoke("slack", last.dm, thread ?? null);
+      return put ? { sent: true, ts: put.id, ...(put.duplicate ? { duplicate: put.duplicate } : {}) } : { sent: false, ts: null, filtered: true as const };
+    }
     const result = await inbound.reply(text, `${actorBy(actor)}:${key}`, by, thread);
     if (result.sent && actor.kind === "agent" && by.kind === "assistant") void owedKept?.spoke("slack", await inbound.dm(), thread ?? null);
     return result;

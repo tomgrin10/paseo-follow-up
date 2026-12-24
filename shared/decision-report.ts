@@ -25,6 +25,9 @@ export type ReportedDecision = {
   hasText: boolean;
 };
 
+/** As telegram_send and slack_send take them (SENT_DECISIONS_MAX in shared/contracts.ts). */
+const SENT_MAX = 5;
+
 const oneLine = (text: string, max: number) => clipText(text.replace(/\s+/g, " ").trim(), max);
 
 /**
@@ -34,7 +37,7 @@ const oneLine = (text: string, max: number) => clipText(text.replace(/\s+/g, " "
 export function decisionReport({ line, items }: { line: ChannelId; items: readonly ReportedDecision[] }): string {
   const threads = [...new Set(items.map(i => i.thread))], one = threads.length === 1 ? threads[0]! : null;
   const origin = { channel: line, ...(one ? { thread: one } : {}) };
-  const many = items.length > 1;
+  const many = items.length > 1, buttons = (of: readonly ReportedDecision[]) => `decisions: ${JSON.stringify(of.map(i => ({ workspaceId: i.workspaceId, questionId: i.id })))}`;
   return [
     noticeHead("decision", origin),
     ...items.flatMap(i => [threadLine(i.id, i.thread), ...[
@@ -43,11 +46,15 @@ export function decisionReport({ line, items }: { line: ChannelId; items: readon
       ...i.options.map(o => `${o.letter}. ${oneLine(o.label, 200)}${o.consequence?.trim() ? `: ${oneLine(o.consequence, 600)}` : ""}${o.letter === i.recommend ? " (Recommended)" : ""}`),
       ...i.links.map(l => `${oneLine(l.label, 200)}: ${l.url}`),
       ...i.cards.map(c => `Card ${c.id}: ${oneLine(c.title, 200)}`),
-      ...(i.hasText ? ["It comes with a text to send or paste, on its card in Paseo."] : []),
+      ...(i.hasText ? ["It comes with a text to send or paste, which goes just before your message by itself."] : []),
       ...(i.link ? [`In Paseo: ${i.link}`] : []),
     ].map(l => THREAD_MARK + l)]),
     "",
-    `Put ${many ? "these" : "this"} to the developer in your own words, ${answerThere(origin)}${!one && threads.some(Boolean) ? ", each in its own thread" : ""}: what there is to decide, what it means for what they asked, and the options with their letters. ${many ? "Name each question by its id and workspace" : `Name the question (${items[0]!.id})`}. Don't decide for them.`,
-    "When they answer, record it with answer_question: that workspaceId and questionId, and choice, their option's letter, or words for an answer of their own.",
+    `Put ${many ? "these" : "this"} to the developer in your own words, ${answerThere(origin)}${!one && threads.some(Boolean) ? ", each in its own thread" : ""}: what there is to decide, what it means for what they asked, and the options with their letters. Don't decide for them.`,
+    ...(threads.length > 1
+      ? ["Pass each message its decisions, and Follow-up puts a button per option under it:", ...threads.map(t => `${t ? `thread ${t}, ` : ""}${buttons(items.filter(i => i.thread === t))}`)]
+      : [`Pass ${buttons(items)}, and Follow-up puts a button per option under your message.`]),
+    ...(items.length > SENT_MAX ? [`One message takes ${SENT_MAX} at most.`] : []),
+    "A press is recorded and reaches the agent by itself. When they answer in words, record it with answer_question: that workspaceId and questionId, and choice, their option's letter, or \"other\" with their words.",
   ].join("\n");
 }

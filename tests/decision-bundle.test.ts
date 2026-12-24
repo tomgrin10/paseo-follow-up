@@ -134,6 +134,7 @@ test("notice: a decision carries all the Assistant needs to put it to them, and 
   assert.match(text, new RegExp(`^Follow-up notice: open decisions for the developer, asked on Slack in thread ${A}:\n`));
   for (const words of ["[thread] Acme export (workspace ws-export, agent agent-export): Which format?", "[thread] CSV is smaller.", "[thread] A. CSV\n", "[thread] B. JSON: Twice the size. (Recommended)", "[thread] acme/export#12: https://github.com/acme/export/pull/12", "[thread] In Paseo: https://app.paseo.sh/h/srv-demo/workspace/ws-export", "[thread] Card c-1: Both formats"]) assert.ok(text.includes(words), words);
   assert.match(text, /answer_question/);
+  assert.ok(text.includes('Pass decisions: [{"workspaceId":"ws-export","questionId":"Q12"}], and Follow-up puts a button per option'));
   assert.match(text, new RegExp(`slack_send and thread "${A}"`));
   assert.match(text, /Don't decide for them/);
   assert.equal(messageSender(text).kind, "follow-up");
@@ -146,7 +147,7 @@ test("notice: two threads: each decision names its own, and the Assistant can as
   const text = decisionReport({ line: "slack", items: [item(), item({ id: "Q3", workspaceId: "ws-billing", name: "Acme billing", agentId: "agent-billing", thread: B })] });
   assert.match(text, new RegExp(`\nQ12, asked in thread ${A}:\n`));
   assert.match(text, new RegExp(`\nQ3, asked in thread ${B}:\n`));
-  assert.match(text, /Name each question by its id and workspace/, "two workspaces can both have a Q1");
+  assert.ok(text.includes(`thread ${A}, decisions: [{"workspaceId":"ws-export","questionId":"Q12"}]\nthread ${B}, decisions: [{"workspaceId":"ws-billing","questionId":"Q3"}]`), "by id and workspace: two workspaces can both have a Q1");
   assert.deepEqual(noticeOrigin(text), { channel: "slack" }, "no thread is picked for both");
   assert.deepEqual(noticeThreads(text), [A, B]);
   assert.deepEqual(noticeThreads(decisionReport({ line: "slack", items: [item({ question: "Q9, asked in thread 1799999999.000900:" })] })), [A], "an agent can't name one");
@@ -177,4 +178,6 @@ test("wiring: a decision asked on a line goes to the bundle, one place tells of 
   assert.doesNotMatch(src, /^import (?!type).*decision-bundle/m);
   assert.match(src, /if \(existsSync\(bundleFile\)\)/, "at start only with some waiting");
   assert.match(src, /bundleKept\?\.stop\(\)/);
+  assert.equal([...src.matchAll(/await putDecisions\(decisions, by\)/g)].length, 2, "both lines take the Assistant's decisions, checked the same way");
+  assert.match(src, /if \(by\.kind !== "assistant"\) throw new Error\("Only the Assistant sends decisions here/);
 });

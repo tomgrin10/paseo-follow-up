@@ -7,6 +7,8 @@
 // turn on something else, which Paseo stops for it here (this provider can't take a message mid-turn): only the answer.
 // First, with the Assistant fine (decisions-go-through-the-assistant): two agents it asked, each for a question of its own
 // (on Slack in its own thread), open a decision each. Neither is posted on the line; the Assistant gets one notice with both.
+// It puts them in its words (buttons-under-the-assistants-message): one is pressed, one answered with its letter, neither
+// wakes it, and each message says what was chosen. On Telegram both go in one message, and the press keeps the other's buttons.
 // Waiting behind a turn is check-lines.mjs's, with a provider that takes one. Waits run at a tenth of their length (FOLLOW_UP_QUEUE_TIME_SCALE). Every name, id and token is invented.
 //   HARNESS_PASEO=system ~/paseo-harness/tools/harness-slot node scripts/check-assistant-out.mjs [--pack <tgz>]
 //     [--only slack|telegram] [--just decisions] --out <dir>
@@ -21,7 +23,7 @@ import { harness, onShutdown, spawnDaemon, waitUntil } from "./harness.mjs";
 import { harnessEnv, harnessConfig } from "./harness-env.mjs";
 import { freePort } from "./free-port.mjs";
 import { linkRuntimeDeps } from "./plugin-deps.mjs";
-import { dmEvent, fakeSlack } from "../tests/support/fake-slack.ts";
+import { dmEvent, fakeSlack, pressPayload } from "../tests/support/fake-slack.ts";
 import { fakeTelegram } from "../tests/support/fake-telegram.ts";
 
 await harness();
@@ -36,7 +38,8 @@ let daemon, client;
 onShutdown(async () => { await client?.close().catch(() => {}); daemon?.kill("SIGTERM"); });
 const call = (method, input) => client.invokePluginRpc("follow-up", method, input);
 const assistantIs = state => fs.writeFile(control, JSON.stringify(state));
-const prompts = async () => (await fs.readFile(record, "utf8").catch(() => "")).split("\n").filter(Boolean).map(l => JSON.parse(l)).filter(r => r.kind === "prompt").map(r => r.text);
+const records = async () => (await fs.readFile(record, "utf8").catch(() => "")).split("\n").filter(Boolean).map(l => JSON.parse(l));
+const prompts = async () => (await records()).filter(r => r.kind === "prompt").map(r => r.text);
 const DANA = { id: 7001, is_bot: false, first_name: "Dana" };
 
 let messageId = 100;
@@ -48,7 +51,13 @@ const LINES = {
       slack.push("events_api", dmEvent(await waitUntil("slack: a code", async () => (await call("follow.slack-status", {})).code?.code, { baseMs: 60_000 })));
       await waitUntil("slack: paired", async () => (await call("follow.slack-status", {})).user, { baseMs: 60_000 });
     },
-    write(text) { const ts = `${1_700_000_500 + messageId++}.000100`; slack.push("events_api", dmEvent(text, { ts })); return ts; },
+    write(text, thread_ts) { const ts = `${1_700_000_500 + messageId++}.000100`; slack.push("events_api", dmEvent(text, { ts, ...(thread_ts ? { thread_ts } : {}) })); return ts; },
+    /** The message that starts with `text`, as it stands. */
+    shown(text) {
+      const body = slack.posts().findLast(p => String(p.body.text ?? "").startsWith(text))?.body;
+      return body && { ts: body.ts ?? null, text: body.text, thread: body.thread_ts ?? null, buttons: body.blocks.filter(b => b.type === "actions").flatMap(b => b.elements.map(e => ({ text: e.text.text, data: e.value }))) };
+    },
+    press: (m, value) => slack.push("interactive", pressPayload(value)),
     said: () => slack.posts().map(p => ({ thread: p.body.thread_ts ?? null, text: String(p.body.text ?? "") })),
     answer: (n, text) => `follow_run_action ${JSON.stringify({ action: "slack_send", args: { key: `answer-${n}`, text } })}`,
   },
@@ -61,6 +70,8 @@ const LINES = {
       await waitUntil("telegram: paired", async () => (await call("follow.telegram-status", {})).paired.length === 1, { baseMs: 60_000 });
     },
     write(text) { telegram.push({ message: { message_id: messageId++, date: 1_700_000_000, chat: { id: DANA.id, type: "private" }, from: DANA, text } }); return null; },
+    shown(text) { const m = telegram.sent.find(m => m.text.startsWith(text)); return m && { id: m.message_id, text: m.text, buttons: (m.options.reply_markup?.inline_keyboard ?? []).flat().map(b => ({ text: b.text, data: b.callback_data })) }; },
+    press: (m, data) => telegram.push({ callback_query: { id: `press-${messageId++}`, from: DANA, data, message: { message_id: m.id, date: 1_700_000_000, chat: { id: DANA.id, type: "private" }, text: m.text } } }),
     said: () => telegram.sent.map(m => ({ thread: null, text: m.text })),
     answer: (n, text) => `follow_telegram_send ${JSON.stringify({ key: `answer-${n}`, text })}`,
   },
@@ -109,6 +120,38 @@ async function decisions(name) {
   assert.equal(notices.length, 1, `${name}: one notice`);
   for (const [i, a] of agents.entries()) { assert.ok(notices[0].includes(`${a.name} (workspace ${a.workspaceId}, agent ${a.id}): ${titles[i]}`)); if (asked[i]) assert.match(notices[0], new RegExp(`\\nQ\\d+, asked in thread ${asked[i]}:\\n`)); }
   assert.deepEqual(r.all, [], `${name}: no agent posts there itself`);
+  await buttons(name, asked);
+}
+
+/** The Assistant puts both to the developer: a press and a letter (Telegram: two presses) each record an answer, and neither starts a turn of its. */
+async function buttons(name, asked) {
+  const line = LINES[name], theirs = async a => (await call("follow.get", { workspaceId: a.workspaceId })).workspace.questions.find(q => q.title === `Which ${a.what} on ${name}?`);
+  const ids = await Promise.all(agents.map(async a => ({ workspaceId: a.workspaceId, questionId: (await theirs(a)).id })));
+  const words = agents.map(a => `The ${a.what} on ${name}: keep it (A) or change it (B)?`);
+  const puts = asked[0] ? ids.map((d, i) => ({ text: words[i], decisions: [d], thread: asked[i] })) : [{ text: words.join(" "), decisions: ids }];
+  for (const [i, p] of puts.entries()) {
+    const args = { key: `decide-${name}-${i}`, ...p };
+    await client.sendMessage((await assistant()).id, `Please call ${name === "slack" ? `follow_run_action ${JSON.stringify({ action: "slack_send", args })}` : `follow_telegram_send ${JSON.stringify(args)}`}`);
+    await until(`${name}: message ${i + 1} is there`, () => line.shown(p.text));
+    await until(`${name}: the Assistant rests`, async () => (await assistant())?.status !== "running");
+  }
+  const heard = async () => (await records()).filter(r => r.kind === "prompt" && r.sessionId === own).map(r => r.text);
+  const own = (await records()).findLast(r => r.kind === "prompt" && r.text.includes(`decide-${name}-0`)).sessionId, before = (await heard()).length;
+  const press = (text, label) => { const m = line.shown(text), b = m.buttons.find(b => b.text.startsWith(label)); assert.ok(b, `${name}: a button ${label} in ${JSON.stringify(m)}`); line.press(m, b.data); };
+  const first = line.shown(puts[0].text), many = puts.length === 1;
+  press(puts[0].text, many ? "1B." : "B.");
+  const one = (await until(`${name}: the first is answered`, async () => (await theirs(agents[0]))?.answer && theirs(agents[0]))).answer;
+  const kept = (await until(`${name}: its message says so`, () => { const m = line.shown(puts[0].text); return /You chose .*B\. Change it/.test(m.text) && m; })).buttons.map(b => b.text);
+  if (many) press(puts[0].text, "2A."); else line.write("a", asked[1]);
+  const two = (await until(`${name}: the second is answered`, async () => (await theirs(agents[1]))?.answer && theirs(agents[1]))).answer;
+  await until(`${name}: its message says so`, () => /You chose .*A\. Keep it/.test(line.shown(puts.at(-1).text).text));
+  await new Promise(r => setTimeout(r, 8_000)); // longer than a message to the Assistant is collected
+  const r = { line: name, what: "buttons", first, kept, answers: [one, two].map(a => [a.choice, a.by]), last: puts.map(p => line.shown(p.text)), woke: (await heard()).slice(before) };
+  report.cases.push(r); log("buttons", r);
+  assert.deepEqual(r.answers, [["B", "developer"], ["A", "developer"]]);
+  assert.deepEqual(kept, many ? ["2A. Keep it", "2B. Change it (Recommended)"] : []);
+  assert.ok(r.last.every(m => !m.buttons.length), `${name}: no buttons left`);
+  assert.deepEqual(r.woke, [], `${name}: neither wakes the Assistant`);
 }
 
 /** What was sent to it for the message `answer-<k>`. */

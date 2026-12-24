@@ -42,15 +42,17 @@ export const slackText = {
   decisionCopy: (text: string) => text,
   decisionButton: (o: { letter: string; label: string }, recommend?: string | null) => optionLine(o, recommend).slice(0, 75),
   /** The decision's message once it's settled: the question stays, the way to answer becomes who answered what. */
-  decided: (decision: string, how: { by: "here" | "paseo"; letter: string | null; label: string | null; words?: string | null } | "closed") => {
+  decided: (decision: string, how: { by: "here" | "paseo" | "agent"; letter: string | null; label: string | null; words?: string | null } | "closed") => {
     const head = decision.slice(0, decision.lastIndexOf("\n") + 1);
     if (how === "closed") return `${head}Closed in Paseo.`;
+    const where = how.by === "agent" ? "Answered" : "Answered in Paseo"; // an agent: the Assistant recorded the developer's words
     const choice = how.letter ? `*${esc(how.letter)}. ${esc(how.label ?? "")}*` : how.words ? `_${esc(how.words)}_` : null;
     if (how.by === "here") return how.letter ? `${head}You chose ${choice}.` : `${head}You answered: ${choice}`;
-    return `${head}${choice ? `Answered in Paseo: ${choice}${how.letter ? "." : ""}` : "Answered in Paseo."}`;
+    return `${head}${choice ? `${where}: ${choice}${how.letter ? "." : ""}` : `${where}.`}`;
   },
   decisionSent: (letter: string, label: string) => `Sent: ${letter}. ${label}`.slice(0, 190),
   decisionAlready: "Already answered.",
+  decisionClosed: "That question is closed.",
   decisionWhich: (open: number) => `${open === 2 ? "Two" : open} decisions are open here. Tap the option you mean on the one you're answering.`,
   decisionChanged: "That question has changed since. Tap the option you mean on the new one.",
   decisionNoSuchOption: (letters: readonly string[]) => `That isn't one of its options (${letters.join(", ")}). Reply with one of them, or with your own answer.`,
