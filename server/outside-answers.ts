@@ -1,4 +1,4 @@
-import type { ImageRef } from "../shared/images";
+import { ourLine, wordsOrImages, type ImageRef } from "../shared/images";
 import { randomUUID } from "node:crypto";
 import type { Workspace } from "../shared/model";
 import { outsideAskId, outsideQuestions, parseOutsideId, runOpen, type OutsideAnswer, type OutsideQuestion, type OutsideRun } from "../shared/outside-run";
@@ -41,6 +41,7 @@ export function outsideAsk(w: Workspace, run: OutsideRun | null | undefined, que
 /**
  * Records the developer's answer to an outside ask and returns the queue item to send (null for a resend whose item
  * the queue already holds). Copy and Put in chat never come here (invariant 292). Throws a plain sentence on a refusal.
+ * `images`: the pictures that go with it; on a resend, those of the recorded answer that are still kept.
  */
 export function recordOutsideAnswer(w: Workspace, run: OutsideRun | null | undefined, questionId: string, choice: string, words: string | undefined, action: AnswerAction, actor: Actor, now: number, images: readonly ImageRef[] = []): NewQueueItem | null {
   const id = parseOutsideId(questionId);
@@ -57,7 +58,12 @@ export function recordOutsideAnswer(w: Workspace, run: OutsideRun | null | undef
     if (!prior || !d?.messageId || !(["queued", "retrying", "failed"].includes(d.state) || (d.state === "sent" && prior.comeback === d.messageId))) throw new Error(`${questionId} has nothing waiting to be resent.`);
     // Send again after "Progress still shows it open": a new delivery, which may come back once more.
     if (d.state !== "sent") return null;
-    choice = prior.answer.choice; words = prior.answer.words; images = prior.answer.images ?? [];
+    choice = prior.answer.choice; words = prior.answer.words;
+    // Our line stands for the pictures, so it never goes without one (an-image-alone-is-enough).
+    if (ourLine(words, prior.answer.images)) {
+      if (!images.length) throw new Error(`The picture in your ${questionId} answer is no longer kept, so nothing was sent. Tell the agent in its chat.`);
+      words = wordsOrImages(null, images.length, "answer");
+    }
   } else if (prior) throw new Error(`${questionId} is already answered.`);
   const text = progressAnswerText({ id: id.ownId, options: q.options }, { choice, words });
   if (!text) throw new Error(q.options.length ? `Pick one of ${q.options.map(o => o.letter).join(", ")}, or write your own answer.` : `${questionId} needs your answer in words.`);
@@ -68,7 +74,7 @@ export function recordOutsideAnswer(w: Workspace, run: OutsideRun | null | undef
       delivery: { state: "sending", to: null, messageId, at, reason: null } },
   };
   w.outsideAnswers = [...(w.outsideAnswers ?? []).filter(a => !(a.questionId === questionId && a.askedAt === q.askedAt)), record];
-  return { id: outsideItemId(w.id, questionId, messageId), kind: "answer", key: w.id, ref: { workspaceId: w.id, questionId, askedAt: q.askedAt }, messageId, text, by: answeredBy(record.answer), priority: "now", state: "queued", ...(action === "resend" ? { nextAt: at } : {}) };
+  return { id: outsideItemId(w.id, questionId, messageId), kind: "answer", key: w.id, ref: { workspaceId: w.id, questionId, askedAt: q.askedAt }, messageId, text, by: answeredBy(record.answer), ...(images.length ? { images: [...images] } : {}), priority: "now", state: "queued", ...(action === "resend" ? { nextAt: at } : {}) };
 }
 
 /**
