@@ -10,7 +10,7 @@ import { prKey, type PrInboxView } from "./pr-inbox";
 
 export type HostView = { hostId: string; view: PrInboxView };
 
-/** The merged view and, per PR key, the host its actions go to. */
+/** The merged view and, per PR key, the host its actions go to (each row carries it too, as `host`). */
 export type MergedInbox = { view: PrInboxView; owners: Readonly<Record<string, string>> };
 
 /**
@@ -46,7 +46,7 @@ export function mergeInboxViews(views: readonly HostView[], lead: string | null,
   const v = first.view;
   const view: PrInboxView = {
     ...v,
-    prs: [...rows.values()].map(r => r.pr),
+    prs: [...rows].map(([key, r]) => ({ ...r.pr, host: owners[key]! })),
     logins: [...new Set(ordered.flatMap(x => x.view.logins))],
     seen, outcomes,
     ...(Object.keys(reviews).length || v.reviews ? { reviews } : {}),
