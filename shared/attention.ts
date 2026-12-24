@@ -19,7 +19,8 @@ import { clockLabel } from "./task-trigger";
 import { pendingAt } from "./task-due";
 import { followUpObligations, recoveryBatch } from "./follow-up";
 import { orderedStacks, prLink, settledForDisplay, type PrLink } from "./presentation";
-import { downstackScan, forgeName, graphiteReady, forgeMerges, mergeBlockers, prActionBlocks, realPrError } from "./pr-actions";
+import { blockedByDesign, inQueue, labelQueue, prQueue, prQueueState } from "./merge-queue";
+import { downstackScan, forgeName, githubApproved, graphiteReady, forgeMerges, mergeBlockers, prActionBlocks, realPrError } from "./pr-actions";
 import { groupNeeds, waitingItems, waitsOnOthers } from "./needs-group";
 import { repliedAt } from "./item-reply";
 import { askedFor, askedFrom, noReviewers, reviewerLabel, reviewersAsk } from "./reviewers";
@@ -148,12 +149,19 @@ export function mergeReady(pr: Pr, w: Pick<Workspace, "prActions">, now = Date.n
   const s = pr.snapshot;
   const queued = QUEUED.includes(s?.graphiteMergeStatus ?? "");
   const recentlySubmitted = w.prActions.some(a => a.kind === "merge" && a.state === "submitted" && a.heads[pr.key] === s?.head && now - Date.parse(a.createdAt) < 30_000);
+  // A label queue, or a main only an app may push to: what keeps the PR out of the queue, whatever ships it.
+  if (blockedByDesign(prQueue(s))) return mergeBlockers(pr).length === 0 && !recentlySubmitted;
   // GitHub mode: the same verdict Needs you and the merge plan use, so the sheet never offers Merge on a draft, conflict or red check.
   if (forgeMerges(s)) return mergeBlockers(pr).length === 0 && !recentlySubmitted;
   return !realPrError(pr.error) && !!s?.complete && s.state === "OPEN" && s.reviewDecision === "APPROVED" && !s.draft && !s.conflict && !s.failedChecks?.length && !s.checksPending && !queued && !recentlySubmitted;
 }
-/** Whether the workflow that ships this PR says it can merge now: Graphite's readiness, or GitHub's own verdict. */
-export const workflowReady = (pr: Pr) => forgeMerges(pr.snapshot) ? mergeBlockers(pr).length === 0 : graphiteReady(pr.snapshot?.graphiteMergeStatus);
+/**
+ * Whether the workflow that ships this PR says it can merge now: Graphite's readiness, or GitHub's own verdict. A label
+ * queue takes a PR earlier than that, but the developer is asked only for one that would land now: approved, its
+ * required checks done.
+ */
+export const workflowReady = (pr: Pr) => blockedByDesign(prQueue(pr.snapshot)) ? mergeBlockers(pr).length === 0 && githubApproved({ reviewDecision: pr.snapshot?.reviewDecision ?? "" }) && !pr.snapshot?.checksPending
+  : forgeMerges(pr.snapshot) ? mergeBlockers(pr).length === 0 : graphiteReady(pr.snapshot?.graphiteMergeStatus);
 
 /** Why a pending batch cannot be sent right now, or null when Send is available. Mirrors the server's guards. */
 export function sendBlocker(w: Workspace, batch: Batch): string | null {
@@ -570,7 +578,7 @@ function computeAllNeeds(w: Workspace, now: number): NeedItem[] {
   // check cubic (invariant a-check-costs-linear-in-its-workspace; tests/pr-scale.test.ts).
   const own = new Map<string, boolean>();
   const canMerge = (p: Pr) => { let v = own.get(p.key); if (v === undefined) own.set(p.key, v = mergeReady(p, w, now) && workflowReady(p) && !blocking(p)); return v; };
-  const holding = downstackScan(w.prs, canMerge);
+  const holding = downstackScan(w.prs, p => canMerge(p) || queuedBelow(p));
   const stackReady = (pr: Pr) => { const by = holding(pr.key); return by === "unreadable" || by === null; };
   for (const pr of stackOrder(w.prs)) {
     // Only offer Merge here when the PR's workflow (Graphite, or GitHub itself) agrees; otherwise the PR sheet explains what is missing.
@@ -597,6 +605,8 @@ function computeAllNeeds(w: Workspace, now: number): NeedItem[] {
   return items.filter(i => i.kind !== "merge" || !covered.has(i.prKey));
 }
 
+/** Already in a label queue: the PRs above it join on their own, so it never holds their merge (invariant 1234). */
+const queuedBelow = (p: Pr): boolean => labelQueue(prQueue(p.snapshot)) && inQueue(prQueueState(p));
 /** Why a downstack PR holds a merge, in a few words, in the rows' words ("checks failed"). */
 function holdReason(p: Pr): string {
   const s = p.snapshot;
@@ -622,7 +632,7 @@ export function heldMerges(w: Workspace, now = Date.now()): { pr: Pr; by: Pr; li
   const blocking = (pr: Pr) => w.prActions.some(a => prActionBlocks(a, [pr.key]));
   const own = new Map<string, boolean>();
   const canMerge = (p: Pr) => { let v = own.get(p.key); if (v === undefined) own.set(p.key, v = mergeReady(p, w, now) && workflowReady(p) && !blocking(p)); return v; };
-  const holding = downstackScan(w.prs, canMerge);
+  const holding = downstackScan(w.prs, p => canMerge(p) || queuedBelow(p));
   const out: { pr: Pr; by: Pr; line: string }[] = [];
   for (const pr of stackOrder(w.prs)) {
     if (!developerMerges(pr) || !canMerge(pr)) continue;

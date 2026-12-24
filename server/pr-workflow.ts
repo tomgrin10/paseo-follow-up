@@ -228,7 +228,7 @@ export class PrWorkflowStore {
 
   /** The developer's merge queue setting for a repository (invariant 829); null: detect. */
   queueSetting(repo: string): MergeQueueSetting | null { return this.current().repos[repoKey(repo)]?.mergeQueue ?? null; }
-  async view(repos: Iterable<string>, fresh = false, github: (repo: string) => RepoWorkflowView["github"] = () => null, canMerge: (repo: string) => boolean | null = () => null, queue: (repo: string) => RepoQueue | null = () => null): Promise<PrWorkflowView> {
+  async view(repos: Iterable<string>, fresh = false, github: (repo: string) => RepoWorkflowView["github"] = () => null, canMerge: (repo: string) => boolean | null = () => null, queue: (repo: string) => RepoQueue | null = () => null, likely: (repo: string) => string[] = () => []): Promise<PrWorkflowView> {
     const config = await this.read();
     void this.refreshLogins();
     const machine = await this.machineState(fresh);
@@ -242,6 +242,7 @@ export class PrWorkflowStore {
         reason: d.reason, path: d.path, mergeMethod: workflow.mergeMethod, reviewFix: workflow.reviewFix, reviewComments: workflow.reviewComments, review: workflow.review,
         deploy: config.repos[repo]?.deploy ?? null, github: github(repo), canMerge: canMerge(repo),
         queueSetting: config.repos[repo]?.mergeQueue ?? null, queue: settingsQueue(config.repos[repo]?.mergeQueue ?? null, queue(repo), !!github(repo)?.mergeQueue, effective === "graphite"),
+        ...(likely(repo).length ? { queueLabels: likely(repo) } : {}),
       });
     }
     // A workflow's count: the known repositories on it, picked or by the rule.
@@ -260,7 +261,7 @@ export class PrWorkflowStore {
 export function settingsQueue(setting: MergeQueueSetting | null, found: RepoQueue | null, githubSays: boolean, graphite: boolean): RepoQueue | null {
   const detected = found && found.from !== "setting" ? found : null;
   const githubQueue = githubSays || detected?.kind === "github";
-  if (setting) return resolveQueue({ setting, githubQueue, graphite: false });
+  if (setting) return resolveQueue({ setting, githubQueue, graphite: false, found: detected });
   if (githubQueue) return resolveQueue({ githubQueue, graphite: false });
   if (detected?.kind === "graphite" && !graphite) return NO_QUEUE;
   return detected;

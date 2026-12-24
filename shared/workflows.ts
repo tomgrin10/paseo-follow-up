@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { repoKey } from "./reviewers";
-import { mergeQueueSettingSchema, repoQueueSchema } from "./merge-queue";
+import { LIKELY_LABELS_MAX, mergeQueueSettingSchema, repoQueueSchema } from "./merge-queue";
 import { forgeOf, repoSchema } from "./forge";
 import {
   BUILTIN_REVIEW_FIX, commandName, deployConfigSchema, isOwnRepo, MERGE_METHOD_SHORT, mergeMethodSchema, PR_WORKFLOW_LABELS, prWorkflowSchema,
@@ -291,6 +291,8 @@ export const repoWorkflowViewSchema = lazySchema(() => z.object({
    */
   queue: repoQueueSchema.nullable().default(null),
   queueSetting: mergeQueueSettingSchema.nullable().default(null),
+  /** Labels that may be its queue's, by what GitHub says of them, for the developer to pick from (never added by Follow-up). */
+  queueLabels: z.array(z.string()).max(LIKELY_LABELS_MAX).optional(),
 }));
 export type RepoWorkflowView = z.infer<typeof repoWorkflowViewSchema>;
 export const prWorkflowViewSchema = lazySchema(() => z.object({
@@ -340,7 +342,7 @@ export const setPrWorkflowInputSchema = lazySchema(() => z.strictObject({
   default: prWorkflowSettingSchema.optional(),
   /** The repository's deploy check; null removes it. */
   deploy: deployConfigSchema.nullable().optional(),
-  /** The repository's merge queue (invariant 829): none, github, or graphite with its label; null: detect again. */
+  /** The repository's merge queue (invariant 829): none, github, graphite with its label, or a label (with the queue's own check); null: detect again. */
   mergeQueue: mergeQueueSettingSchema.nullable().optional(),
 }));
 export type SetPrWorkflowInput = z.infer<typeof setPrWorkflowInputSchema>;
