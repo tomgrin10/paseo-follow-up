@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdir, readFile, rmdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ChannelDecisions, DECISIONS_FILE, type DecisionQuestion } from "../server/telegram-decisions";
-import { messageBlocks } from "../server/slack-inbound";
+import { messageBlocks, SlackInbound } from "../server/slack-inbound";
 import { slackText } from "../server/slack-text";
 import { SENT_DECISIONS_MAX, slackSendInputSchema, telegramSendInputSchema } from "../shared/contracts";
 import type { OutPicture } from "../server/telegram-pictures";
@@ -289,4 +289,10 @@ test("with a full record, a message is kept with every decision it asks", async 
   assert.match(edits.at(-1)!.text, /1\. Which export format\?\n2\. Resend the invoices: /, "drawn from both");
   for (let i = 0; i < 2; i++) await d.forward(chat, "agent-1", `ws-late-${i}`, { ...EXPORT, id: `Q${i + 900}` });
   assert.equal((JSON.parse(await readFile(join(directory, DECISIONS_FILE), "utf8")).open as { put?: string }[]).filter(x => x.put).length, 0, "and goes with all of them");
+});
+
+test("slack: a rewrite while the line isn't connected is a failed one, so the message is told how it ended later", async t => {
+  const inbound = new SlackInbound({ directory: await tempDir(t, "slack-in-"), app: async () => APP, withApi: async () => null, deliver: async () => undefined });
+  t.after(() => inbound.stop());
+  await assert.rejects(inbound.edit(DM, A, "You chose A."), /Slack isn't connected/);
 });
