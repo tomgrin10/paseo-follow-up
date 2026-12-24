@@ -81,6 +81,11 @@ export const inboxPrSchema = lazySchema(() => z.object({
   workspace: z.string().optional(),
   /** That workspace's name, so the page's search finds a PR by it (invariant 379). */
   workspaceTitle: z.string().max(200).optional(),
+  /**
+   * The host its actions and Open workspace go to, set by the client where it merges several hosts (invariant 938),
+   * never by a worker: on the row, so a cached or kept list still knows it. Absent with one host.
+   */
+  host: z.string().optional(),
   /** The stack name its agent registered (register_pr's `stack`): the stack's name on the page (invariant 1003). */
   stackName: z.string().max(120).optional(),
   /**
