@@ -88,7 +88,7 @@ background ones are held. `tests/store-agent-lane.test.ts`.
 
 **An ack never waits on the disk** (`an-ack-never-waits-on-the-disk`). No client RPC's reply waits on an fsync, and no
 read queues behind a write in flight. The settings files the developer saves (`reviewers.json`, `agents.json`,
-`pr-workflow.json`) and `inbox.json` keep their value in memory, validated and authoritative (a validation error still
+`pr-workflow.json`), `hosts-seen.json` and `inbox.json` keep their value in memory, validated and authoritative (a validation error still
 rejects before the reply), and save through `WriteBehind` (`server/write-behind.ts`): outside the store's mutation
 queue, as `Store.flush` writes `state.json`, one write at a time of the newest value, temp file, fsync, rename. A
 failed write keeps the value, logs, and retries with backoff (1 s doubling to 30 s); from the third failed attempt

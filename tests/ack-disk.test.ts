@@ -4,12 +4,14 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { HostsSeenStore, hostsSeenNow } from "../server/hosts-seen";
 import { InboxStore } from "../server/inbox";
 import { Store } from "../server/store";
 import { ReviewerConfigStore } from "../server/reviewer-config";
 import { AgentSettingsStore } from "../server/agent-settings";
 import { stopWorker } from "../server/teardown";
 import { SURFACE_AFTER, WriteBehind, WriteHealth } from "../server/write-behind";
+import type { HostsSeen } from "../shared/hosts-seen";
 import { emptyReviewerConfig, reviewerConfig, setReviewerConfig } from "../shared/reviewers";
 import { slowFsync } from "./support/slow-disk";
 import { until } from "./support/until";
@@ -69,6 +71,41 @@ test("an-ack-never-waits-on-the-disk: save-reviewers' save returns before the fs
   await store.flush();
   assert.deepEqual(JSON.parse(await readFile(join(d, "reviewers.json"), "utf8")).repos, { "example/app": [{ login: "ana", name: "Ana" }] });
   assert.equal((await stat(join(d, "reviewers.json"))).mode & 0o777, 0o600, "owner-only, as before");
+});
+
+const seenAt = (version: string): HostsSeen => ({ at: 1, target: version, hosts: [{ id: "a", label: "dev-box", here: true, online: true, assistant: false, followUp: true, version, seenAt: 1, state: "Up to date", behind: false }] });
+
+test("an-ack-never-waits-on-the-disk: the Hosts card's hand-over returns before the write, is readable at once, and two land in order", async t => {
+  const d = await dir(t); HostsSeenStore.reset(); t.after(() => HostsSeenStore.reset());
+  const disk = await slowFsync(SLOW_MS); t.after(() => disk.undo());
+  const store = testStore(HostsSeenStore, d); await store.load();
+  const landed = async () => (JSON.parse(await readFile(join(d, "hosts-seen.json"), "utf8")) as HostsSeen).target;
+  const first = await timed(() => store.set(seenAt("2.9.0")));
+  assert.ok(first.ms < FAST_MS, `set waited ${Math.round(first.ms)} ms on the disk`);
+  assert.equal(existsSync(join(d, "hosts-seen.json")), false, "the reply came before the write");
+  assert.equal(hostsSeenNow()?.target, "2.9.0", "readable at once");
+  await until(() => disk.syncs() >= 1); // the first write is in its fsync now
+  const second = await timed(() => store.set(seenAt("2.9.1")));
+  assert.ok(second.ms < FAST_MS, `set waited ${Math.round(second.ms)} ms on the write in flight`);
+  assert.equal((await store.read())?.target, "2.9.1");
+  await store.flush();
+  assert.equal(await landed(), "2.9.1", "the newer one lands last");
+  assert.equal(store.persist.writes, 2, "one write each, one after the other");
+});
+
+test("an-ack-never-waits-on-the-disk: a hosts-seen.json that can't be written is logged, kept and retried", async t => {
+  const d = await dir(t); HostsSeenStore.reset(); t.after(() => HostsSeenStore.reset());
+  const blocked = join(d, "blocked");
+  await writeFile(blocked, "a file where the folder should be");
+  const warn = t.mock.method(console, "warn", () => undefined);
+  const store = testStore(HostsSeenStore, blocked);
+  await store.set(seenAt("2.9.0")); // answers all the same
+  await until(() => store.persist.attempts >= 1);
+  assert.match(String(warn.mock.calls[0]?.arguments[0]), /^\[follow-up\] couldn't save hosts-seen\.json \(attempt 1\): .*; kept in memory, retrying$/);
+  assert.equal(hostsSeenNow()?.target, "2.9.0");
+  await rm(blocked); // the disk recovers
+  await until(() => store.persist.writes === 1);
+  assert.equal((JSON.parse(await readFile(join(blocked, "hosts-seen.json"), "utf8")) as HostsSeen).target, "2.9.0");
 });
 
 test("an-ack-never-waits-on-the-disk: validation still rejects before the reply, and nothing is saved", async t => {
@@ -143,7 +180,8 @@ test("an-ack-never-waits-on-the-disk: the worker shows a save that keeps failing
   const source = await readFile("index.server.ts", "utf8");
   assert.equal(source.match(/loadError \?\? hookError \?\? writeHealth\.message\(\) \?\? engine\.error/g)?.length, 3, "follow.list, follow.get and the workspaces feed carry it");
   assert.match(source, /for \(const file of \[store, contextRequests\.persist, reviewerStore\.persist, agentSettings\.persist, prWorkflow\.persist, inbox\.store\.persist\]\) file\.health = writeHealth;/);
-  assert.match(source, /stopWorker\(\{[^}]*?\bfiles: \[contextRequests, checkWatches, reviewerStore, agentSettings, prWorkflow, labelQueues, queue, prStats, alerts, prInboxFile, githubUsage\(\), jobRuns\(\)\]/, "the message queue, the waits for checks, PR stats, other plugins' items and the job register land their last write at stop too");
+  assert.match(source, /new HostsSeenStore\(directory\); hostsSeen\.persist\.health = writeHealth;/);
+  assert.match(source, /stopWorker\(\{[^}]*?\bfiles: \[contextRequests, checkWatches, reviewerStore, agentSettings, prWorkflow, labelQueues, queue, prStats, alerts, hostsSeen, prInboxFile, githubUsage\(\), jobRuns\(\)\]/, "the message queue, the waits for checks, PR stats, other plugins' items and the job register land their last write at stop too");
 });
 
 test("an-ack-never-waits-on-the-disk: a failing state.json write retries, surfaces after SURFACE_AFTER attempts, and clears once it lands", async t => {
