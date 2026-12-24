@@ -37,7 +37,7 @@ import { CONTEXT_ANSWER_MAX, CONTEXT_TARGETS, NOTE_STATES, contextRequestSchema,
 import { HISTORY_FILTERS, QUESTION_ACTIONS } from "./your-questions";
 import { ONBOARDING_ACTIONS, stepSchema, checksSchema, onboardingViewSchema } from "./onboarding";
 import { sendToPaseoViewSchema } from "./send-to-paseo";
-import { REDACTION_RULES_MAX, redactionRuleSchema, slackPasteSchema, slackStatusSchema, telegramStatusSchema } from "./channel";
+import { REDACTION_RULES_MAX, redactionRuleSchema, slackPasteSchema, slackStatusSchema, telegramPasteSchema, telegramStatusSchema } from "./channel";
 import { WORKS_WELL_IDS, worksWellViewSchema } from "./works-well";
 import { z } from "zod";
 import { HISTORY_KINDS, pageInput } from "./paged";
@@ -64,6 +64,7 @@ import { REPLY_MAX as ITEM_REPLY_MAX, replyImageTargetSchema, replyTargetSchema 
 import { IMAGE_TYPES, imageSupportSchema, imageTargetSchema, imageUploadsSchema } from "./images";
 import { actionPlanSchema, actionResultSchema, browserCommandSchema, browserExchangeSchema, browserPrSchema, browserStatusSchema, prActionKind } from "./pr-actions";
 import { agentCommandSchema, COMMAND_SOURCES } from "./agent-commands";
+import { REVIEW_ACTIONS, archiveReviewSettingSchema, archiveReviewViewSchema } from "./archive-review";
 import { FIELD_VALUE_MAX, alertSchema, attentionSetInput, attentionSetOutput } from "./alerts";
 import { GITHUB_REPO, prKeySchema, repoSchema } from "./forge";
 import { wakeSettingsSchema } from "./task-wakes";
@@ -220,6 +221,10 @@ const followSettingsSchema = lazySchema(() => z.object({
   activeWindowDays: z.number().int().optional(),
   /** Invariant 133: the most Auto-send turns running at once, machine-wide (Settings -> Following -> Advanced). */
   maxAutoSends: z.number().int().optional(),
+  /** The weekly archive review's day and hour (shared/archive-review.ts), on the developer's own clock; null: Off. */
+  archive_review: archiveReviewSettingSchema.nullable().optional(),
+  /** Why no review can run on the provider it would use (server/archive-review.ts `reviewUnguarded`); null: it can. */
+  review_blocked: z.string().nullable().optional(),
   workspaces: z.array(z.object({ id: idSchema, title: z.string(), enable_tracking: z.boolean(), enable_auto_sends: z.boolean(), optedOut: z.boolean(), dormant: z.boolean().optional(), parked: z.boolean().optional() })),
 }));
 export const followSettingsRpc = defineRpc({ name: "follow.follow-settings", input: lazySchema(() => z.object({})), output: followSettingsSchema });
@@ -227,6 +232,7 @@ export const setFollowSettingsRpc = defineRpc({ name: "follow.set-follow-setting
   enable_follow_every: z.boolean().optional(), enable_auto_sends_default: z.boolean().optional(),
   activeWindowDays: z.number().int().min(1).max(60).optional(),
   maxAutoSends: z.number().int().min(1).max(10).optional(),
+  archive_review: archiveReviewSettingSchema.nullable().optional(),
   workspace: z.object({ workspaceId: idSchema, follow: z.boolean().optional(), enable_auto_sends: z.boolean().optional() }).optional(),
   /** Several workspaces' exceptions in one write (Settings' "Change N followed", setup's Auto-send): one store write, not N. */
   workspaces: z.array(z.object({ workspaceId: idSchema, follow: z.boolean().optional(), enable_auto_sends: z.boolean().optional() })).max(SCALE.workspaces).optional(),
@@ -621,8 +627,10 @@ export const sendToPaseoRpc = defineRpc({ name: "follow.send-to-paseo", input: l
 /** Install: Paseo installs the plugin from npm; turn-on: an installed plugin that is turned off in Paseo. */
 /** The Telegram channel (docs/channels.md#settings-and-tools): connect a bot from an attached secret, pair, disconnect. */
 export const telegramStatusRpc = defineRpc({ name: "follow.telegram-status", input: lazySchema(() => z.object({})), output: telegramStatusSchema });
-/** connect (`secret_file`: the file Attach Secrets wrote), pair (a one-time code), unpair (`who`, or everyone), disconnect, redaction (`enable_redaction`, `rules`), reactions, questions (`enable_questions`). */
+/** connect (`secret_file`: the file Attach Secrets wrote), pair (a one-time code), unpair (`who`: a name, a user id or a pairing's `at`; or everyone), disconnect, redaction (`enable_redaction`, `rules`), reactions, questions (`enable_questions`). */
 export const telegramActRpc = defineRpc({ name: "follow.telegram-act", input: lazySchema(() => z.strictObject({ action: z.enum(["connect", "pair", "unpair", "disconnect", "redaction", "reactions", "questions"]), secret_file: z.string().trim().min(1).max(4096).optional(), who: z.string().trim().min(1).max(80).optional(), enable_redaction: z.boolean().optional(), enable_reactions: z.boolean().optional(), enable_questions: z.boolean().optional(), rules: z.array(redactionRuleSchema).max(REDACTION_RULES_MAX).optional() })), output: telegramStatusSchema });
+/** A bot token from Settings' masked box, straight to the worker (docs/channels.md#the-token): checked with Telegram, never answered back. */
+export const telegramTokenRpc = defineRpc({ name: "follow.telegram-token", input: lazySchema(() => z.strictObject({ text: z.string().max(4000) })), output: lazySchema(() => z.object({ paste: telegramPasteSchema, status: telegramStatusSchema })) });
 /**
  * An agent's message to the developer on Telegram (telegram_send, docs/channels.md#outbound): HTML, once per `key`,
  * with up to 10 images (a path in the sender's folder or a card picture's hash, each with an optional caption),
@@ -717,7 +725,7 @@ export const prWorkflowRpc = defineRpc({ name: "follow.pr-workflow", input: lazy
 /** `{ repo, setting }` sets one repository (`setting: null` inherits the default); `default` sets the default. */
 export const setPrWorkflowRpc = defineRpc({ name: "follow.set-pr-workflow", input: setPrWorkflowInputSchema, output: prWorkflowViewSchema });
 /** What's new and the release notes: this host's version record and every shipped note. Never polled. */
-export const releaseNotesRpc = defineRpc({ name: "follow.release-notes", input: lazySchema(() => z.object({})), output: releaseNotesViewSchema });
+export const releaseNotesRpc = defineRpc({ name: "follow.release-notes", input: lazySchema(() => z.object({ start: z.boolean().optional() })), output: releaseNotesViewSchema });
 /** What's new was closed for `version`: the host-wide record, for apps without local storage. Only moves forward. */
 export const whatsNewSeenRpc = defineRpc({ name: "follow.whats-new-seen", input: lazySchema(() => z.strictObject({ version: z.string().max(64) })), output: releaseNotesViewSchema });
 /**
@@ -1021,3 +1029,13 @@ export const finishStatusRpc = defineRpc({ name: "follow.finish-status", input: 
   output: lazySchema(() => z.object({ toArchive: z.number().int().nonnegative(), confirm: z.string(), workspaces: z.array(finishRowSchema) })) });
 export const archiveFinishedRpc = defineRpc({ name: "follow.archive-finished", input: lazySchema(() => z.object({ workspaceIds: z.array(idSchema).max(SCALE.workspaces).optional() })),
   output: lazySchema(() => z.object({ outcomes: z.array(archiveOutcomeSchema), line: z.string() })) });
+// The weekly archive review (shared/archive-review.ts): the card's data rides Home's alerts; this read is the agent's.
+export const archiveReviewRpc = defineRpc({ name: "follow.archive-review", input: lazySchema(() => z.object({})),
+  output: lazySchema(() => z.object({ setting: archiveReviewSettingSchema.nullable(), review: archiveReviewViewSchema.nullable(), evidence: z.record(z.string(), z.array(z.string())) })) });
+// The card's own click, and the only call that records a pick. index.server.ts serves it to the app alone, never through
+// the handlers agent tools and the bridge run (`review-archives-only-picks`). It answers once the picks are saved.
+export const archiveReviewPickRpc = defineRpc({ name: "follow.archive-review-pick", input: lazySchema(() => z.strictObject({ review: z.string().min(1).max(100), workspaceIds: z.array(idSchema).min(1).max(SCALE.workspaces) })),
+  output: lazySchema(() => z.object({ ok: z.literal(true) })) });
+// Everything else the card does, and `archive_review_act`: `archive` only tries again what the developer already picked.
+export const archiveReviewActRpc = defineRpc({ name: "follow.archive-review-act", input: lazySchema(() => z.strictObject({ action: z.enum(REVIEW_ACTIONS), workspaceIds: z.array(idSchema).max(SCALE.workspaces).optional() })),
+  output: lazySchema(() => z.object({ text: z.string() })) });

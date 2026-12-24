@@ -36,9 +36,10 @@ test("buttonFit picks the largest whole form that fits, and never cuts a word wh
 const { Platform } = await import("react-native" as string) as { Platform: { OS: string } };
 async function button(props: Record<string, unknown>) {
   let r: ReturnType<typeof create> | undefined;
+  const was = Platform.OS;
   Platform.OS = "web";
   const el = createElement(Button, { theme, title: "Catch up on 2 that need you", shortTitle: "Catch up · 2", icon: "Layers", kind: "primary", onPress: () => {}, ...props } as never);
-  try { await act(async () => { r = create(el); }); } finally { Platform.OS = "android"; }
+  try { await act(async () => { r = create(el); }); } finally { Platform.OS = was; }
   return r!;
 }
 const forms = (r: ReturnType<typeof create>) => r.root.findAll(n => typeof n.type !== "string" && typeof n.props.onLayout === "function" && n.props.testID !== "kit-button-slot");
@@ -107,12 +108,22 @@ test("a-hidden-read-is-no-size: Home's version stays level with its title, and s
 });
 
 test("a-hidden-read-is-no-size: a Button keeps its whole label after a read while hidden", async () => {
-  const r = await button({});
-  await laidOut(r, [90, 60], 95);
-  const slot = () => r.root.findAll(n => n.props.testID === "kit-button-slot" && typeof n.type !== "string")[0]!;
-  await act(() => { for (const n of [...forms(r), slot()]) (n.props.onLayout as (e: unknown) => void)(layout(0, 0)); });
-  assert.deepEqual(drawn(r), ["Catch up on 2 that need you"]);
-  assert.equal(flat(slot().props.style).width, 91);
+  // Web through the layout events too: a render on a phone drops the measured forms, and nothing would get the read.
+  const was = Platform.OS;
+  Platform.OS = "web";
+  try {
+    const r = await button({});
+    await laidOut(r, [90, 60], 95);
+    const slot = () => r.root.findAll(n => n.props.testID === "kit-button-slot" && typeof n.type !== "string")[0]!;
+    const hidden = (nodes: { props: Record<string, unknown> }[]) => act(() => { for (const n of nodes) (n.props.onLayout as (e: unknown) => void)(layout(0, 0)); });
+    const whole = (when: string) => {
+      assert.deepEqual(drawn(r), ["Catch up on 2 that need you"], when);
+      assert.equal(flat(slot().props.style).width, 91, when);
+    };
+    assert.equal(forms(r).length, 2, "the whole and the short form are there to be read");
+    await hidden(forms(r)); whole("the forms read while hidden");
+    await hidden([slot()]); whole("the slot read while hidden");
+  } finally { Platform.OS = was; }
 });
 
 test("the narrow-pane surfaces use the rule: Catch up's short label, Home's whole-or-none version, trailing controls at the end", async () => {
