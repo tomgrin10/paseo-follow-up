@@ -2,6 +2,7 @@ import type { CompassPick } from "./dispatch";
 import { UNDO_WINDOW_MS, parseSource, undoable, type DispatchPlan, type DispatchRecord, type DispatchSources, type SourceKind, type SourceRoute } from "./dispatch";
 import type { LinearIssue } from "./linear-issues";
 import { NEW_WORK } from "./new-name";
+import { imageLine, imagesWord, ourLine } from "./images";
 
 /**
  * New's dialog, as pure data (client/new.tsx draws it; tests/new-view.test.ts pins it): the left list (My issues, a
@@ -19,7 +20,7 @@ export type NewRow =
   /** The last row while some listed issues already have a workspace: "N issues already have a workspace", opens in place. */
   | { kind: "fold"; id: "taken"; count: number; open: boolean; title: string }
   | { kind: "pasted"; id: "pasted"; key: string; title: string; icon: string; sourceKind: SourceKind; raw: string }
-  | { kind: "words"; id: "words"; title: string; raw: string }
+  | { kind: "words"; id: "words"; title: string; raw: string; /** Only images on the task field: how many. */ images?: number }
   | { kind: "search"; id: "search"; query: string };
 
 /** Lucide names for Linear's state types: in progress is the half circle (Contrast). */
@@ -111,7 +112,7 @@ export function matchesQuery(issue: Pick<LinearIssue, "key" | "title">, query: s
  * - Words: the issues they match (the best preselected), "Start from your words" second (so ↵ on a half-typed word never
  *   starts a PR on that word unless nothing matches), then "Search all of Linear for “…”" last.
  */
-export function newRows(sources: Pick<DispatchSources, "linear" | "routes" | "compass"> | null, query: string, now: number, foldOpen = false): { rows: NewRow[]; selected: string | null; empty: string | null } {
+export function newRows(sources: Pick<DispatchSources, "linear" | "routes" | "compass"> | null, query: string, now: number, foldOpen = false, /** Images on the task field: with nothing typed they are the task (an-image-alone-is-enough). */ images = 0): { rows: NewRow[]; selected: string | null; empty: string | null } {
   const issues = sources?.linear.issues ?? [];
   const routes = sources?.routes ?? {};
   const isTaken = (i: LinearIssue) => !!routes[i.key]?.existing;
@@ -120,6 +121,7 @@ export function newRows(sources: Pick<DispatchSources, "linear" | "routes" | "co
   if (!q) {
     const { free: mine, taken } = split(issues);
     const free = withSuggestions(mine, sources?.compass ?? [], routes);
+    if (images) { const raw = imageLine("task", images); return { rows: [{ kind: "words", id: "words", title: "The agent reads the task from it.", raw, images }, ...withFold(free, taken, foldOpen)], selected: "words", empty: null }; }
     // All taken: the fold is selected, so ↵ opens it.
     return { rows: withFold(free, taken, foldOpen), selected: free[0]?.id ?? (taken.length ? "taken" : null), empty: !free.length && taken.length ? "Nothing new to start." : null };
   }
@@ -209,8 +211,15 @@ export function targetLine(plan: Pick<DispatchPlan, "source" | "where" | "base" 
   return [what, where, plan.agent && plan.where.projectName ? `${plan.agent}${mode ? ` ${mode}` : ""}` : ""].filter(Boolean).join(" · ");
 }
 
+/** What Try again puts in the task field: nothing for work that was only images (they are not kept), never our own title. */
+export const retryOf = (r: Pick<DispatchRecord, "source" | "imagesOnly">) => r.source.key ?? r.source.url ?? (r.imagesOnly ? "" : r.source.title);
 /** The source card's first line: "Linear · ACME-142", "GitHub issue · example/app#77", "Your words". */
-export function sourceLine(source: Pick<DispatchPlan["source"], "kind" | "key">): string {
+export function sourceLine(source: Pick<DispatchPlan["source"], "kind" | "key" | "body">, images = 0): string {
+  const n = images ? imagesWord(images) : "";
+  if (source.kind === "text" && ourLine(source.body, images)) return images > 1 ? n : "Your image";
+  return [sourceKind(source), n].filter(Boolean).join(" · ");
+}
+function sourceKind(source: Pick<DispatchPlan["source"], "kind" | "key">): string {
   if (source.kind === "text") return "Your words";
   if (source.kind === "linear") return `Linear · ${source.key}`;
   if (source.kind === "link") return "Link";

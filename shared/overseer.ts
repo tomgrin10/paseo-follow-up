@@ -15,6 +15,7 @@ import { githubRefsIn, prRef } from "./forge";
 import { keysFromBranch, linearKeyMatches, linearKeysIn } from "./about";
 import { lazySchema } from "./lazy-schema";
 import { ownWords } from "./agent-text.mjs";
+import { isImageLine } from "./images";
 
 /**
  * The Overseer (1.4.0-beta.0): one long-lived agent the developer talks to about the work and the other agents.
@@ -598,7 +599,7 @@ export function asksForWork(message: string | null | undefined): boolean {
  * The developer's own words for the new agent (the note on the Overseer's dispatch): their latest message minus the
  * keys it names and the "start these" request itself, or null when nothing else is left. For a card answer, the note
  * the developer wrote on the decision that started that key. Never the Overseer's paraphrase of the issue: the agent
- * reads it itself.
+ * reads it itself. A note that was only an image is left out: the new agent doesn't get the image the line names.
  */
 export function developerNote(message: string | null | undefined, key: string | null, teams?: Teams): string | null {
   const m = ownWords((message ?? "").trim());
@@ -606,7 +607,7 @@ export function developerNote(message: string | null | undefined, key: string | 
   if (m.startsWith(ANSWER_PREFIX)) {
     const starts = (answeredDecisions(m) ?? []).map(d => ({ d, keys: decisionStart(d, teams) })).filter(s => s.keys);
     const named = key ? starts.filter(s => s.keys!.some(k => sameStart(k, startKeyOf(key)))) : [];
-    return (named.length ? named : starts.length === 1 ? starts : []).map(({ d }) => (d.words ?? otherWords(d))?.trim()).filter(Boolean).join("\n") || null;
+    return (named.length ? named : starts.length === 1 ? starts : []).map(({ d }) => (d.words ?? otherWords(d))?.trim()).filter(note => note && !isImageLine(note)).join("\n") || null;
   }
   const kept = m.split(/[.!?;]+(?=\s|$)|\n+|,\s*/).filter(f => {
     const lower = f.toLowerCase().trim();
