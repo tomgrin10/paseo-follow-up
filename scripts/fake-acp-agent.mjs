@@ -11,7 +11,7 @@
 //   - `prompt`: the prompt's text blocks;
 //   - `mcp`: on a prompt that names `follow_workspace_status`, the tools listed by every http MCP server it was given
 //     and the result of calling that tool on the server that lists it.
-// FAKE_ACP_CONTROL names a JSON file read at every prompt: `{"error": "<text>"}` fails the turn with that text,
+// FAKE_ACP_CONTROL names a JSON file read at every prompt: `{"error": "<text>"}` fails the turn with that text (with `errorIf`, only one whose prompt has that),
 // `{"errorAfter": "<text>"}` fails it after the tool call its prompt asked for, and `{"hold": true}` keeps it running until the file says otherwise or the turn is cancelled;
 // `{"holdIf": "<text>"}` holds only a turn whose prompt has that text.
 // Used by scripts/check-multi-host.mjs and scripts/check-assistant-out.mjs.
@@ -72,7 +72,7 @@ async function prompt(id, params) {
   const held = c => c.hold || c.holdIf && text.includes(c.holdIf);
   while (held(control()) && !cancelled.has(params.sessionId)) await new Promise(r => setTimeout(r, 100));
   if (cancelled.delete(params.sessionId)) { send({ id, result: { stopReason: "cancelled" } }); return; }
-  if (control().error) throw new Error(control().error);
+  if (control().error && text.includes(control().errorIf ?? "")) throw new Error(control().error);
   let reply = "Fake ACP agent: nothing to do.";
   // "call follow_x {json}": the JSON object after the tool's name (same line) is its arguments.
   const match = /\b(follow_[a-z_]+)\b(?:[ \t]+(\{[^\n]*\}))?/.exec(text);

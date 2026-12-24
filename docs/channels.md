@@ -259,7 +259,8 @@ Your-questions request (`via: "assistant"`), and its message follows one contrac
   never sent in one envelope with the developer's own message.
 - **Once, across restarts.** `answers.json` keeps the ids of the requests seen while they were asking. One first seen
   settled is old and isn't told. The first run after an update takes over what a line still owed (`relays.json`).
-- **No Assistant to tell:** the answer waits and is tried again, a minute later, then less often.
+- **No Assistant to tell:** the answer waits and is tried again, a minute later, then less often. Asked on a line, it goes
+  there itself after ten minutes ([below](#straight)).
 - **Off is zero work.** Without a request through the Assistant nothing loads: no module, no read, no file, no timer.
   Each answer costs one Assistant turn and no other model run.
 
@@ -286,9 +287,9 @@ itself, without AI (`a-line-message-is-kept-until-answered`, `server/line-owed.t
   (`<key>:again:<n>`), which the message queue takes once, so a restart in between never sends it twice.
 - **Stopped twice.** After a second stop of the same message someone stops it on purpose: it isn't sent again, and one
   plain line says so and to write again. A stop by Session Guard, or by Follow-up's own next message, doesn't count.
-- **First after a start.** Nothing else has to happen in Paseo first: the hand-over uses the worker's own connection until
 - **Is it in a turn?** Only its turn events say so (`server/turns-seen.ts`), in any order: turns that fail at once can have
   their ends told before their starts, and an Assistant that looked busy for good would leave every message waiting.
+- **First after a start.** Nothing else has to happen in Paseo first: the hand-over uses the worker's own connection until
   an event brings Paseo's API.
 - **Said once.** One plain line per outage on each line, in the message's thread: why (out of usage, stopped, an error,
   off, on another host, a permission in Paseo, Paseo not reachable), until when if that is known (in the developer's time
@@ -300,6 +301,28 @@ itself, without AI (`a-line-message-is-kept-until-answered`, `server/line-owed.t
 - **Someone else's line.** When the line's chat or member changed, what the one before wrote is dropped: nothing is said
   or sent. While the line isn't connected everything waits.
 - With nothing owed there is no timer, and with no line `server/line-owed.ts` is never loaded.
+
+### Straight
+
+Ten minutes into an outage, an agent's answer or an open decision that waits goes to the line itself
+(`still-out-after-ten-minutes-it-goes-straight`, `server/line-owed.ts`, `shared/straight.ts`), the same on Slack and
+Telegram:
+
+- **What.** An answer to something they asked on the line, with their question, and each decision still open, with its
+  buttons, in the thread it belongs to. The first line says "Straight from Acme export, because the Assistant can't
+  answer now." An answer past 3,000 characters is cut and says the rest is in Paseo. It passes the line's filter.
+  The developer's own messages and news of handed-over work keep waiting for the Assistant.
+- **When.** Ten minutes after Follow-up saw that the Assistant is out. One that comes later in the same outage goes as
+  soon as the Assistant hasn't started on it for two minutes. Busy with another turn isn't out. The plain line above
+  says "you get it in about ten minutes at the latest".
+- **Never twice.** What still waits in the queue is taken out first; one leaving at that moment stays the Assistant's.
+  An answer the Assistant already wrote about, and a decision it already put, don't go. Settled meanwhile: nothing goes.
+- **The Assistant is told.** Its notice stays, but instead of asking it to tell the developer it says what already went
+  out and not to send it again. That is the one turn it costs. `slack_send` and `telegram_send` turn down a decision that
+  is on the line already. A notice never starts an Assistant that isn't there.
+- **Across a restart.** `owed.json` says that it goes before anything is taken out or sent, and the line's keys send it
+  once. The content is read from the notice, so what an earlier version saved goes the same way.
+- **The filter dropped it:** the Assistant gets it as before, to say in other words.
 
 ### Decisions
 
@@ -318,6 +341,7 @@ Agents don't post their decisions on a line. The Assistant gets them and puts th
 - **Kept.** `decision-bundle.json` holds what waits, and is gone when nothing does. The notice's key is on disk before
   it is handed over, so a restart never tells it twice. From there it is kept like an answer ([above](#assistant-out)).
 - **Told once.** A decision in handed-over work that goes this way gets no second word that points at its card.
+- **Still out after ten minutes:** the open ones go to the line themselves ([above](#straight)).
 - **No Assistant here** (off, on another host, never started), or the Assistant's own question: it goes to the line
   itself, as below.
 - **Off is zero work.** Without a decision for a line the module is never loaded.
@@ -327,8 +351,8 @@ The Assistant's message with its buttons (`buttons-under-the-assistants-message`
 
 - **Sent.** `slack_send` and `telegram_send` take `decisions: [{ workspaceId, questionId }]` (up to 5, by workspace too,
   as two workspaces can both have a Q1). The words are the Assistant's; a button per option goes under them. Only the
-  Assistant passes them: another agent is told to use `ask_question`. One that isn't open any more sends nothing, and the
-  error names it.
+  Assistant passes them: another agent is told to use `ask_question`. One that isn't open any more, or that went
+  [straight](#straight) and is still open there, sends nothing, and the error names it.
 - **Several in one message** are listed under the words by number and title, and their buttons carry the number
   ("2B. Tonight"), each decision's in rows of their own.
 - **A press** records the developer's answer as the card does and starts no Assistant turn. The message then says "You

@@ -9,9 +9,10 @@
 // (on Slack in its own thread), open a decision each. Neither is posted on the line; the Assistant gets one notice with both.
 // It puts them in its words (buttons-under-the-assistants-message): one is pressed, one answered with its letter, neither
 // wakes it, and each message says what was chosen. On Telegram both go in one message, and the press keeps the other's buttons.
+// Still out ten minutes later, an agent's answer and a decision go to the line themselves, marked, once.
 // Waiting behind a turn is check-lines.mjs's, with a provider that takes one. Waits run at a tenth of their length (FOLLOW_UP_QUEUE_TIME_SCALE). Every name, id and token is invented.
 //   HARNESS_PASEO=system ~/paseo-harness/tools/harness-slot node scripts/check-assistant-out.mjs [--pack <tgz>]
-//     [--only slack|telegram] [--just decisions] --out <dir>
+//     [--only slack|telegram] [--just decisions|straight] --out <dir>
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { openSync, promises as fs } from "node:fs";
@@ -154,6 +155,41 @@ async function buttons(name, asked) {
   assert.deepEqual(r.woke, [], `${name}: neither wakes the Assistant`);
 }
 
+/**
+ * Still out ten minutes after agents answered and asked (still-out-after-ten-minutes-it-goes-straight; a minute at this
+ * check's pace): one agent's answer and the other's decision go to the line themselves, each where it was asked, and say so. The decision's
+ * button works meanwhile. Back again, the Assistant is told once what went, and the line gets nothing twice.
+ */
+async function straight(name) {
+  const line = LINES[name], from = line.said().length, title = `Which backup on ${name}?`, how = `How is the export on ${name}?`, asked = [], said = () => line.said().slice(from);
+  const ask = `follow_ask_question ${JSON.stringify({ title, question: "The backup can go two ways.", options: [{ letter: "A", label: "Keep it" }, { letter: "B", label: "Change it" }], recommend: "B" })}`;
+  await assistantIs({ holdIf: "context_reply {requestId" });
+  for (const [i, a] of agents.entries()) {
+    asked.push(line.write(`Please call follow_send_to_agent ${JSON.stringify({ agentId: a.id, question: true, text: i ? `Please call ${ask}` : how })}`));
+    await until(`${name}, straight: ${a.name} has the question`, async () => (await prompts()).some(t => t.includes("context_reply {requestId") && t.includes(i ? title : how)));
+  }
+  await until(`${name}, straight: the Assistant rests`, async () => (await assistant())?.status !== "running");
+  // The agents go on (each one's last words are its answer, the second opens its decision too); every notice fails the Assistant's turn.
+  await assistantIs({ errorIf: "Follow-up notice: ", error: "Claude AI usage limit reached|1800000000" });
+  const find = (...texts) => said().find(m => texts.every(x => m.text.includes(x)));
+  await until(`${name}, straight: the line says it's out`, () => find("The Assistant is out of Claude usage", "in about ten minutes at the latest"));
+  const answer = await until(`${name}, straight: the answer is there`, () => find("Straight from", how), 240_000);
+  const decision = await until(`${name}, straight: the decision is there`, () => find("Straight from", "needs a decision", title), 240_000);
+  const m = line.shown(decision.text), b = m.buttons.find(b => b.text.startsWith("B.")); line.press(m, b.data);
+  const chosen = (await until(`${name}, straight: the press is recorded`, async () => (await call("follow.get", { workspaceId: agents[1].workspaceId })).workspace.questions.find(q => q.title === title)?.answer)).choice;
+  await assistantIs({});
+  const told = async (...texts) => (await prompts()).filter(t => ["already went to the developer", ...texts].every(x => t.includes(x))).length;
+  await until(`${name}, straight: the Assistant hears what went`, async () => await told("They asked", how) && await told("open decisions for the developer", title), 300_000);
+  await until(`${name}, straight: the Assistant rests`, async () => (await assistant())?.status !== "running");
+  await new Promise(r => setTimeout(r, 15_000));
+  const r = { line: name, what: "still out: straight", asked, answer, decision, buttons: m.buttons.map(b => b.text), chosen, told: [await told("They asked", how), await told("open decisions for the developer", title)], all: said() };
+  report.cases.push(r); log("straight", r);
+  for (const [i, x] of [answer, decision].entries()) { assert.match(x.text, new RegExp(`^Straight from (?:\\*|<b>)?${agents[i].name}(?:\\*|</b>)?, because the Assistant can't answer now\\.\\n`)); if (asked[i]) assert.equal(x.thread, asked[i], `${name}: where it was asked`); }
+  assert.deepEqual([r.chosen, r.told], ["B", [1, 1]], `${name}: told once each`);
+  // One line that it's out, both agents' answers, the decision: nothing else, before or after it was back.
+  assert.deepEqual([r.all.length, r.all.filter(x => x.text.startsWith("Straight from")).length], [4, 3], `${name}: once each`);
+}
+
 /** What was sent to it for the message `answer-<k>`. */
 const tried = async k => (await prompts()).filter(t => t.includes(`answer-${k}"`)).length;
 /** It writes, and then its turn fails: what it still had to do isn't lost. */
@@ -222,6 +258,8 @@ try {
     await until(`${name}: the Assistant is idle`, async () => { const a = await assistant(); return a && a.status !== "running"; });
     await decisions(name);
     if (just === "decisions") continue;
+    await straight(name);
+    if (just === "straight") continue;
     await outage(name, "out of usage", /^The Assistant is out of Claude usage\. Your message is kept/, { before: () => assistantIs({ error: "Claude AI usage limit reached|1800000000" }), after: () => assistantIs({}) });
     await outage(name, "stopped", /^The Assistant was stopped before it answered\. Your message is kept/, {
       before: () => assistantIs({ hold: true }),

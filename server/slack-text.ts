@@ -1,5 +1,7 @@
 import type { TextRun } from "../shared/links";
-import { partsList } from "./line-notes";
+import { clipText } from "../shared/clip-text";
+import type { StraightAnswer } from "../shared/straight";
+import { partsList, straightWords } from "./line-notes";
 /**
  * What the Slack app says in the developer's DM. Only the worker sends these, so they live here, beside the line, and
  * never in `shared/text/` (every area there ships in the client bundle), as Telegram's do (server/telegram-text.ts).
@@ -12,6 +14,8 @@ const link = (url: string, text: string) => url === text ? esc(url) : `<${esc(ur
 const optionLine = (o: { letter: string; label: string }, recommend?: string | null) => `${o.letter}. ${o.label}${recommend === o.letter ? " (Recommended)" : ""}`;
 /** A quote block: each line behind `>`. */
 const quote = (t: string) => t.split("\n").map(l => `>${l}`).join("\n");
+
+const straight = (name: string) => `Straight from *${esc(name)}*, because the Assistant can't answer now.`;
 
 export const slackText = {
   /** The first answer: whoever sent the one-time code is the one person the app talks to. */
@@ -34,6 +38,10 @@ export const slackText = {
   clipNeedsFfmpeg: "Couldn't transcribe that clip: AAC clips need ffmpeg on the host. Type it, or ask for ffmpeg to be installed there.",
   clipNeedsScope: "Couldn't fetch that clip: voice needs the app's files:read scope. Add it under OAuth & Permissions in your Slack app, reinstall it, then send the clip again.",
   clipFailed: (why: string) => `Couldn't transcribe that clip: ${esc(why.slice(0, 160))}`,
+  /** What goes here without the Assistant, because it's still out (shared/straight.ts): whose words these are, and why. */
+  straight,
+  /** An agent's answer that way, with what they asked. */
+  straightAnswer: (a: StraightAnswer) => [straight(a.name), `You asked: ${esc(clipText(a.ask, 200))}`, "", a.kind === "answered" ? esc(straightWords(a.text)) : a.kind === "unread" ? `*${esc(a.name)}* answered only in its own chat in Paseo.` : `*${esc(a.name)}* couldn't be asked${a.text ? `: ${esc(a.text)}` : "."}`].join("\n"),
   /** A decision an agent opened: its question and lettered options, and how to answer from here. */
   decision: (name: string, q: { title: string; question: string; options: readonly { letter: string; label: string }[]; recommend?: string | null; /** Linked cards it can't send: named, to open in Paseo. */ cards?: readonly string[]; /** The question with its links (an-ask-shows-its-links), and the pages it links without naming them. */ asked?: readonly TextRun[]; links?: readonly { url: string; label: string }[] }) =>
     [`*${esc(name)}* needs a decision: *${esc(q.title)}*`, "", q.asked ? q.asked.map(r => r.url && r.url !== r.text ? link(r.url, r.text) : esc(r.text)).join("") : esc(q.question), ...(q.links?.length ? ["", ...q.links.map(l => link(l.url, l.label))] : []), ...(q.cards?.length ? ["", ...q.cards.map(c => `In Paseo: *${esc(c)}*`)] : []), ...(q.options.length ? ["", ...q.options.map(o => esc(optionLine(o, q.recommend)))] : []), "",

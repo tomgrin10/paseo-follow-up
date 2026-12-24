@@ -59,3 +59,7 @@ export function partsList(parts: readonly string[], more = 5): string {
   const text = named.length > 1 ? `${named.slice(0, -1).join(", ")} and ${named[named.length - 1]}` : named[0] ?? "";
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
+
+/** An agent's answer in one message of either line: past this it is cut, and says where the rest is. */
+const STRAIGHT_MAX = 3_000;
+export const straightWords = (text: string): string => text.length > STRAIGHT_MAX ? `${text.slice(0, STRAIGHT_MAX).trimEnd()}...\n\nThe rest is in Paseo.` : text;

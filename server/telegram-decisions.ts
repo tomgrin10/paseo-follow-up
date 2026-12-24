@@ -52,6 +52,8 @@ export type DecisionText = {
   decisionAlready: string;
   decisionClosed: string;
   escaped: (text: string) => string;
+  /** The line over one that goes here because the Assistant is still out. */
+  straight: (name: string) => string;
   decisionWhich: (open: number) => string;
   /** A typed letter for a question that took another's place here: it may have been meant for the old one. */
   decisionChanged: string;
@@ -82,6 +84,8 @@ type Open<C> = {
 };
 /** A decision to put under the Assistant's message; `question` null when there is none by that id. */
 export type PutDecision = { workspaceId: string; questionId: string; question: DecisionQuestion | null };
+/** What became of a message for the line itself. */
+export type Went = "sent" | "nothing" | "refused";
 type Button = { text: string; data: string };
 type State<C> = { version: 1; open: Open<C>[] };
 
@@ -144,23 +148,33 @@ export class TelegramDecisions<C extends number | string = number> {
 
   /** One message per question (the key), with a button per option. False: not sent now (nothing to retry: Paseo has it). */
   forward(route: DecisionRoute<C>, agentId: string, workspaceId: string, q: DecisionQuestion): Promise<boolean> {
+    return this.post(route, agentId, workspaceId, q, false).then(r => r === "sent", error => { this.o.log?.(`${this.line}: a decision couldn't go out: ${why(error)}`); return false; });
+  }
+  /**
+   * The same because the Assistant is still out (still-out-after-ten-minutes-it-goes-straight), and saying so. "nothing":
+   * it's answered, closed, or under a message of the Assistant's. "refused": the filter dropped it. Throws when it can't
+   * go now; tried again, it goes once.
+   */
+  straight(route: DecisionRoute<C>, agentId: string, workspaceId: string, q: DecisionQuestion): Promise<Went> { return this.post(route, agentId, workspaceId, q, true); }
+  private post(route: DecisionRoute<C>, agentId: string, workspaceId: string, q: DecisionQuestion, marked: boolean): Promise<Went> {
     return this.locked(async () => {
       const s = await this.read();
-      if (s.open.some(x => x.workspaceId === workspaceId && x.questionId === q.id) || q.answer || q.closed) return false;
+      const here = s.open.filter(x => x.workspaceId === workspaceId && x.questionId === q.id);
+      if (here.length || q.answer || q.closed) return marked && here.some(x => !x.put && x.settled === null) ? "sent" : "nothing";
       const options = q.options.map(o => ({ letter: o.letter, label: o.label }));
-      const token = this.o.token?.() ?? Math.random().toString(36).slice(2, 10);
       const key = `decision:${workspaceId}:${q.id}`;
+      const token = this.o.token?.() ?? handle(key, workspaceId, q.id);
       const cards = [...await this.unsent(workspaceId, q), ...await this.copy(route, q, `${key}:text`, agentId)];
       // an-ask-shows-its-links: what the words name is a link in them; every other page the question links stands under it.
       const known = askPrs(this.o.prs ? await this.o.prs(workspaceId).catch(() => []) : [], q.links ?? []);
       const links = questionText(q.question, q.links ?? [], false, known.changes).below.flatMap(l => l.url ? [{ url: l.url, label: l.label?.trim() || l.url }] : []);
-      const text = this.text.decision(await this.o.name(workspaceId), { title: q.title, question: q.question, options, recommend: q.recommend ?? null, cards, asked: linkify(q.question, known), links });
+      const name = await this.o.name(workspaceId);
+      const text = (marked ? `${this.text.straight(name)}\n` : "") + this.text.decision(name, { title: q.title, question: q.question, options, recommend: q.recommend ?? null, cards, asked: linkify(q.question, known), links });
       const buttons = options.map(o => [{ text: this.text.decisionButton(o, q.recommend), data: `qa:${token}:${o.letter}` }]);
-      const messageId = await this.withAlbum(await this.album(workspaceId, q), with_ => this.o.send(route, text, key, agentId, buttons, with_))
-        .catch(error => { this.o.log?.(`${this.line}: a decision couldn't go out: ${why(error)}`); return null; });
-      if (messageId === null) return false;
+      const messageId = await this.withAlbum(await this.album(workspaceId, q), with_ => this.o.send(route, text, key, agentId, buttons, with_));
+      if (messageId === null) return "refused";
       await this.keep(s, [{ token, chatId: route.chatId, bot: route.bot, messageId, ...(this.o.threadOf ? { thread: this.o.threadOf(route, messageId) } : {}), workspaceId, questionId: q.id, agentId, text, options, at: this.now(), settled: null }]);
-      return true;
+      return "sent";
     });
   }
 
@@ -209,7 +223,8 @@ export class TelegramDecisions<C extends number | string = number> {
       const before = s.open.find(x => x.put === key);
       if (before) return { id: before.messageId, duplicate: true as const };
       const gone = items.flatMap(({ workspaceId, questionId, question: q }) => !q ? [`No question ${questionId} in ${workspaceId}.`]
-        : q.answer ? [`${questionId} in ${workspaceId} is already answered (${said(q)}).`] : q.closed ? [`${questionId} in ${workspaceId} is closed.`] : []);
+        : q.answer ? [`${questionId} in ${workspaceId} is already answered (${said(q)}).`] : q.closed ? [`${questionId} in ${workspaceId} is closed.`]
+        : s.open.some(x => !x.put && x.settled === null && x.bot === route.bot && x.workspaceId === workspaceId && x.questionId === questionId) ? [`${questionId} in ${workspaceId} is on this line already, with its buttons.`] : []);
       if (gone.length) throw new Error(`Nothing was sent: ${gone.join(" ")} Send it again without ${gone.length > 1 ? "them" : "it"}.`);
       const asks = items.filter((x, i) => items.findIndex(y => y.workspaceId === x.workspaceId && y.questionId === x.questionId) === i).map(x => ({ ...x, question: x.question! }));
       const missing: string[] = [], pictures: OutPicture[] = [];
@@ -219,9 +234,8 @@ export class TelegramDecisions<C extends number | string = number> {
       }
       const now = this.now();
       const words = [text.trim(), ...(missing.length ? [missing.map(m => this.text.escaped(`In Paseo: ${m}`)).join("\n")] : []), ""].join("\n\n");
-      // The handles come from the key, so buttons sent just before a crash are known again when the same key is sent.
       const open = asks.map(({ workspaceId, questionId, question: q }): Open<C> => ({
-        token: createHash("sha256").update(JSON.stringify([key, workspaceId, questionId])).digest("hex").slice(0, 12),
+        token: handle(key, workspaceId, questionId),
         chatId: route.chatId, bot: route.bot, messageId: route.chatId, workspaceId, questionId, agentId: by, text: words,
         options: q.options.map(o => ({ letter: o.letter, label: o.label })), at: now, settled: null, put: key, title: q.title, recommend: q.recommend ?? null,
       }));
@@ -422,6 +436,8 @@ export class TelegramDecisions<C extends number | string = number> {
 }
 
 const why = (error: unknown) => String((error as Error)?.message ?? error).slice(0, 200);
+/** A decision's button handle: from the message's key, so one sent just before a crash is known again. */
+const handle = (key: string, workspaceId: string, questionId: string) => createHash("sha256").update(JSON.stringify([key, workspaceId, questionId])).digest("hex").slice(0, 12);
 /** An answer in a few words, for the Assistant. */
 const said = (q: DecisionQuestion) => { const o = q.options.find(o => o.letter === q.answer!.choice); return o ? `${o.letter}. ${o.label}` : clipText(q.answer!.words ?? q.answer!.choice, TITLE_MAX); };
 /** What a reply to this decision carries: its thread's root on a threaded line, else its own id. */

@@ -1,5 +1,7 @@
 import type { TextRun } from "../shared/links";
-import { partsList } from "./line-notes";
+import { clipText } from "../shared/clip-text";
+import type { StraightAnswer } from "../shared/straight";
+import { partsList, straightWords } from "./line-notes";
 /**
  * What the Telegram bot says to whoever writes to it. Only the worker ever sends these, so they live here, beside
  * the bot, and never in `shared/text/` (every area there ships in the client bundle; the worker sent its earlier
@@ -13,6 +15,8 @@ const ASK = "In Paseo, ask the Assistant";
 const link = (url: string, text: string) => url === text ? esc(url) : `<a href="${esc(url).replace(/"/g, "&quot;")}">${esc(text)}</a>`;
 /** An option as the decision shows it; the agent's pick says Recommended, as the card does. */
 const optionLine = (o: { letter: string; label: string }, recommend?: string | null) => `${o.letter}. ${o.label}${recommend === o.letter ? " (Recommended)" : ""}`;
+
+const straight = (name: string) => `Straight from <b>${esc(name)}</b>, because the Assistant can't answer now.`;
 
 export const botText = {
   escaped: esc,
@@ -46,6 +50,10 @@ export const botText = {
   imagesNotTaken: (n: number, who: string) => `${n === 1 ? "The image" : `The ${n} images`} didn't arrive: ${esc(who)} can't take images. The rest of the message did.`,
   /** To someone already paired who sends /start or a pairing code again. */
   alreadyPaired: "Already connected. Just write or send a voice note.",
+  /** What goes here without the Assistant, because it's still out (shared/straight.ts): whose words these are, and why. */
+  straight,
+  /** An agent's answer that way, with what they asked. */
+  straightAnswer: (a: StraightAnswer) => [straight(a.name), `You asked: ${esc(clipText(a.ask, 200))}`, "", a.kind === "answered" ? esc(straightWords(a.text)) : a.kind === "unread" ? `<b>${esc(a.name)}</b> answered only in its own chat in Paseo.` : `<b>${esc(a.name)}</b> couldn't be asked${a.text ? `: ${esc(a.text)}` : "."}`].join("\n"),
   /**
    * A decision an agent opened (telegram-decisions): its question and lettered options, the agent's pick marked with
    * the card's word (app.optionList.recommended), and how to answer from here: a button, a letter, or own words
