@@ -24,6 +24,7 @@ import { MODEL_CEILING, parseUsageLine, type UsageRow } from "../shared/usage-re
 import { stateSchema, type Workspace } from "../shared/model";
 import type { Agent } from "../server/daemon";
 import { clock, pr, snapshot, workspace } from "./fixtures";
+import { checkedApi } from "./support/checked-graphql";
 import { tempDir, trackPersistence } from "./support/store-temp-dir";
 import { until } from "./support/until";
 
@@ -391,7 +392,7 @@ test("a pick never trusts a pull request's last known state: a closed one GitHub
   const old = new Date(clock - 3_600_000).toISOString();
   const read = async (state: "CLOSED" | "OPEN" | "MERGED", answer: () => unknown) => {
     const p = pr({ key: "example/app#8", repo: "example/app", number: 8, snapshot: snapshot({ state, complete: true, observedAt: old, ...(state === "OPEN" ? {} : { mergedAt: null }) }) });
-    const w = workspace({ id: "one", prs: [p] }), github = new Github(undefined, undefined, undefined, { graphql: async () => answer(), rest: async () => { throw new Error("offline"); } } as never, () => clock);
+    const w = workspace({ id: "one", prs: [p] }), github = new Github(undefined, undefined, undefined, checkedApi({ graphql: async () => answer(), rest: async () => { throw new Error("offline"); } }) as never, () => clock);
     github.off = async () => null;
     const self = { github, now: () => clock, store: { mutateWorkspace: async (_: string, f: (x: Workspace) => void) => { f(w); }, snapshot: async () => ({ workspaces: [w] }) } };
     return Engine.prototype.readPrsNow.call(self as never, w);
