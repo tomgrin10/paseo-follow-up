@@ -271,6 +271,8 @@ export function UpdatesSections({ theme, compact, hostLabel }: { theme: Theme; c
           options={[{ value: "stable", label: "Stable" }, { value: "beta", label: "Beta" }]}
           onValueChange={channel => save.mutate({ channel }, { onSuccess: () => toast.show(channel === "stable" ? "Switched to Stable. Nothing changes until a newer stable is out." : "Switched to Beta. The next check looks for betas.") })} />
         {view.catalog && <NpmMove view={view} theme={theme} compact={compact} />}
+        {!view.catalog && view.installKind === "npm" && <SettingsAction label={tr("settings.pluginList.npmLabel")} hint={tr("settings.pluginList.npmHint")} actionLabel={tr("settings.pluginList.reviewedOnly")}
+          onPress={() => void write({ reviewed_only: true }).then(v => { cache.setQueryData(updatesKey, v); toast.show(tr("settings.pluginList.reviewedOnlyDone")); }, e => toast.error(errorText(e)))} />}
         <SettingsSwitch label={WHATS_NEW_LABEL} hint={whatsNewHint(view.enable_whats_new)} value={view.enable_whats_new} onValueChange={enable_whats_new => save.mutate({ enable_whats_new })} />
         <SettingsAction label="Release notes" hint={`Every version up to ${view.version}, newest first.`} actionLabel="See all" onPress={() => setSheet(true)} />
       </SettingsCard>

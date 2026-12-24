@@ -261,13 +261,17 @@ test("Move to npm: a list that moved on during the watch doesn't pass for the ol
   const n = await run(none, "npm", "3.4.0");
   assert.deepEqual([n.last.event, now(none), setting(none)], ["rollback-failed", ["3.1.0", "list"], "changed-by-hand"]);
   assert.match(n.last.reason!, /npm didn't answer for 3\.0\.0/);
+  // What the list installed is kept, not removed and installed once more: that could fail.
+  assert.deepEqual(none.calls.slice(-2), ["remove", "install acme/follow-up"]);
+  assert.equal(none.calls.filter(c => c === "install acme/follow-up").length, 1);
 });
 
 test("settings that can't be put back never leave Paseo without Follow-up; its next start puts them back", async () => {
   const runs: [Route, string, boolean, [string, string]][] = [["npm", "3.4.0", false, ["3.4.0", "npm"]], ["npm", "3.4.0", true, ["3.0.0", "list"]], ["return", "3.2.0", false, ["3.2.0", "list"]], ["catalog", "3.1.0", true, ["3.0.0", "npm"]]];
   for (const [route, to, bad, after] of runs) {
     const w = world({ listed: route !== "return", pin: route === "npm" ? "3.0.0" : to }); w.diskFull = true; if (bad) w.bad.add(to);
-    await run(w, route, to, route === "return" ? { fromIntegrity: hash("3.0.0") } : {});
+    const r = await run(w, route, to, route === "return" ? { fromIntegrity: hash("3.0.0") } : {});
+    if (!bad) assert.match(r.last.reason!, /settings aren't back yet/, "the result doesn't say they were kept");
     assert.deepEqual([now(w), setting(w)], [after, null], `${route} ${bad}`);
     assert.equal(await finishSwitch(w.dir, w.settings), true, `${route} ${bad}: still marked for the next start`);
     assert.equal(setting(w), "changed-by-hand");

@@ -27,7 +27,8 @@ paseo plugin install npm:paseo-follow-up
 
 Or install it from Paseo's plugin list (`paseo plugin install tomgrin10/follow-up`, or Install on its page). That copy gets
 only the versions Paseo's team has reviewed; betas and the newest releases come from npm, and **Move to npm** in Settings →
-General switches it. (Updating from inside 2.10 or older still moves such a copy to npm once.) Either way Follow-up tells you when a new version is out and you install it, and it goes back if the
+General switches it (**Reviewed versions only** there goes back). Updating from inside 2.10 or older still moves such a copy
+to npm once. Either way Follow-up tells you when a new version is out and you install it, and it goes back if the
 new version fails. It updates on its own only once you turn on Install automatically, in setup or Settings → General.
 
 npm and Paseo's plugin list are the supported installs. A Git URL isn't: the repository doesn't hold the built files. To

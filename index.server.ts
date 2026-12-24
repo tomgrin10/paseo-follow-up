@@ -297,7 +297,7 @@ import { execFile, spawn } from "node:child_process";
 import { compactHeap, watchMemory, writeHeartbeat } from "./server/memory";
 import { UpdatesStore } from "./server/updates";
 import { Updater } from "./server/updater";
-import { dropCatalogHome, finishSwitch, readCatalogHome } from "./server/catalog-home";
+import { dropCatalogHome, followCatalog, finishSwitch, readCatalogHome } from "./server/catalog-home";
 import { RegistryChecker, registryUrl, type RegistrySnapshot } from "./server/update-registry";
 import { checkProvenance, tarballChangelog } from "./server/update-provenance";
 import { watchdogSource } from "./server/update-watchdog-source";
@@ -3537,7 +3537,7 @@ export default function contribute(host: PluginServerContext) {
   };
   const updater = new Updater({
     directory, read: () => updatesStore.read(), write: next => updatesStore.write(next), self: () => selfInstall(), registry,
-    home: { read: () => readCatalogHome(directory), drop: () => dropCatalogHome(directory) },
+    home: { read: () => readCatalogHome(directory), drop: () => dropCatalogHome(directory), follow: me => followCatalog(directory, me) },
     changelog: (tarball, integrity) => tarballChangelog({ fetch: (url, init) => fetch(url, init), tarball, integrity }),
     provenance: version => checkProvenance({ fetch: (url, init) => fetch(url, init), registry: registryUrl(), name: "paseo-follow-up", version }),
     busy: busyNow,
@@ -3589,8 +3589,9 @@ export default function contribute(host: PluginServerContext) {
     if (check) await updater.check(check).catch(() => undefined);
     return updatesView();
   });
-  handle(rpc.setUpdatesRpc, async ({ mode, channel, enable_whats_new }) => {
+  handle(rpc.setUpdatesRpc, async ({ mode, channel, enable_whats_new, reviewed_only }) => {
     if (channel === "beta" && await catalogOf()) throw new Error("This copy follows Paseo's plugin list, which has no betas. Move it to npm first (Settings → General, or install_update with npm: true).");
+    if (reviewed_only) await updater.reviewedOnly();
     await updater.setSettings({ mode, channel, enable_whats_new }); return updatesView();
   });
   handle(rpc.hostsSeenRpc, async input => { await hostsSeen.set(input); return { ok: true }; });

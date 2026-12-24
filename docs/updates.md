@@ -99,6 +99,10 @@ Follow-up keeps such a copy on reviewed versions (invariant 468):
   back to the list when what the list installs is the old version (its version and hash are checked), else through npm
   as above. It is not the Channel setting, which
   is the same on every host (invariant 481).
+- **The way back** (`reviewedOnly`, `set_updates` with `reviewed_only: true`; Settings → General, **Reviewed versions only**
+  on an npm copy, in the same row): nothing installs then, so it's never a downgrade. It writes the same mark, with
+  nothing refused, so the copy asks the list from then on and the first reviewed version newer than the installed one
+  comes from the list. Until then Paseo still lists it as npm. Copies an older version moved can use it too.
 - **A stop halfway.** When Paseo restarts between a remove and its install, the installer waits up to five minutes for it
   and looks at Paseo's list of installed plugins before it repeats anything (`step`, invariant 1347). The ten-minute
   watch starts once the new version is in. If the installer itself is killed there (the machine goes

@@ -4,7 +4,7 @@
 //
 // An isolated Paseo daemon (never the user's) with a fake npm registry and a fake Paseo plugin registry
 // (PASEO_PLUGIN_REGISTRY) serving builds of this tree. In order:
-//   1. `paseo plugin install acme/follow-up` installs the list's version (9.0.0), with synthetic tracked workspaces and a
+//   1. `paseo plugin install tomgrin10/follow-up` installs the list's version (9.0.0), with synthetic tracked workspaces and a
 //      setting changed through the plugin's own settings. npm is already ahead (9.5.0) and is never offered.
 //   2. The list moves to 9.0.1: Install now installs it through Paseo; still a plugin-list copy.
 //   3. The list moves to 9.0.2, which is broken: it goes back to 9.0.1 through npm. With Install automatically on,
@@ -12,11 +12,12 @@
 //   4. The list moves to 9.0.3: Install automatically brings the copy back to the list.
 //   5. The list can't be read: nothing is known, npm's 9.5.0 isn't offered. Beta is refused.
 //   6. Move to npm installs 9.5.0 from npm. 7. An ordinary npm update to 9.5.1 (the path npm installs always took).
-//   8. The copy is replaced by a local folder install: the update controls show, disabled, with the command.
+//   8. Reviewed versions only on that npm copy: the list's older 9.0.3 is never installed; its 9.6.0 brings the copy back.
+//   9. The copy is replaced by a local folder install: the update controls show, disabled, with the command.
 // The setting and the tracked work must be there after every step.
 //
 //   npx tsx scripts/check-registry-updates.mjs [--real-watch] [--keep]
-//   PLAYWRIGHT_CORE=<playwright-core dir> CHROMIUM=<chrome> npx tsx scripts/check-registry-updates.mjs --renders-only [--shots <dir>]
+//   PLAYWRIGHT_CORE=<playwright-core dir> CHROMIUM=<chrome> npx tsx scripts/check-registry-updates.mjs --renders-only [--state <name>] [--shots <dir>]
 //
 // About 8 minutes (FOLLOW_UP_UPDATES_FAST: 60 s watch, 90 s quiet). --real-watch keeps the shipped ten-minute watch and
 // five-minute quiet window: about an hour. --renders-only draws Settings → General in every plugin-list state, from
@@ -37,6 +38,7 @@ import { freePort } from "./free-port.mjs";
 import { harness, spawnDaemon } from "./harness.mjs";
 import { harnessEnv, harnessConfig } from "./harness-env.mjs";
 import { launchBrowser } from "./harness-browser.mjs";
+import { openHome } from "./ui-home.mjs";
 await harness();
 
 const exec = promisify(execFile);
@@ -45,9 +47,9 @@ const keep = process.argv.includes("--keep");
 const rendersOnly = process.argv.includes("--renders-only");
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const say = line => console.log(`[${new Date().toISOString().slice(11, 19)}] ${line}`);
-const NAME = "paseo-follow-up", ID = "follow-up", REGISTRY_ID = "acme/follow-up";
+const NAME = "paseo-follow-up", ID = "follow-up", REGISTRY_ID = "tomgrin10/follow-up";
 const realWatch = process.argv.includes("--real-watch");
-const BASE = "9.0.0", GOOD = "9.0.1", BAD = "9.0.2", NEXT = "9.0.3", NPM = "9.5.0", NPM_NEXT = "9.5.1";
+const BASE = "9.0.0", GOOD = "9.0.1", BAD = "9.0.2", NEXT = "9.0.3", NPM = "9.5.0", NPM_NEXT = "9.5.1", LIST_NEXT = "9.6.0";
 /** How long an update may take to end its watch, with room for the install. */
 const WATCHED = (realWatch ? 14 : 5) * 60_000;
 const tree = resolve(arg("tree", "."));
@@ -160,6 +162,29 @@ async function renderGeneral(name, act = null) {
   return out;
 }
 
+/** Home with its line about a bad version that is still installed. */
+async function renderHome(name) {
+  const serverId = (await readFile(join(home, "server-id"), "utf8")).trim();
+  const out = [];
+  for (const scheme of ["light", "dark"]) for (const [label, vp] of VIEWPORTS) {
+    const context = await browser.newContext({ viewport: vp, colorScheme: scheme, deviceScaleFactor: 1 });
+    const page = await context.newPage();
+    const file = join(shots, `${name}-${label}-${scheme}.png`);
+    try {
+      await openHome(page, { origin: `http://127.0.0.1:${port}`, serverId, timeout: 60_000 });
+      await page.getByText(/had a problem and is still installed/).filter({ visible: true }).first().waitFor({ timeout: 60_000 });
+      await page.mouse.move(0, 0); await page.waitForTimeout(1_200);
+      await page.screenshot({ path: file });
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+      out.push({ file, overflow }); say(`render ${file}${overflow ? " (OVERFLOW)" : ""}`);
+      // Its button opens Settings → General, where the reason is.
+      await page.getByRole("button", { name: "Open Settings", exact: true }).filter({ visible: true }).first().click();
+      await page.getByText("Show What's new after updates", { exact: true }).filter({ visible: true }).first().waitFor({ timeout: 30_000 });
+    } catch (e) { await page.screenshot({ path: file.replace(/\.png$/, "-FAILED.png") }).catch(() => {}); throw e; } finally { await context.close(); }
+  }
+  return out;
+}
+
 const result = { steps: [], renders: {} };
 const step = (name, detail = {}) => { result.steps.push({ name, ...detail }); say(`ok: ${name} ${JSON.stringify(detail)}`); };
 try {
@@ -168,7 +193,7 @@ try {
   const source = await packTree();
   tarballs.set(BASE, await variant(source, BASE, false));
   if (!rendersOnly) {
-    for (const v of [GOOD, BAD, NEXT, NPM, NPM_NEXT]) tarballs.set(v, await variant(source, v, v === BAD));
+    for (const v of [GOOD, BAD, NEXT, NPM, NPM_NEXT, LIST_NEXT]) tarballs.set(v, await variant(source, v, v === BAD));
     tags.latest = NPM; // npm is ahead from the start
   }
   say(`registry ${registryUrl}: ${[...tarballs.keys()].join(", ")}`);
@@ -234,13 +259,14 @@ try {
       available: { phase: { kind: "available", version: "2.12.0", publishedAt: null } },
       "went-back": { installKind: "npm", catalog: { parked: true, savedBeta: false }, phase: failed },
       "still-installed": { version: "2.12.0", phase: { kind: "current", problem: "It reported an error: the inbox file couldn't be read. Follow-up couldn't go back to 2.11.0: npm didn't answer for 2.11.0." } },
+      "home-still-installed": { version: "2.12.0", phase: { kind: "current", problem: "It reported an error: the inbox file couldn't be read. Follow-up couldn't go back to 2.11.0: npm didn't answer for 2.11.0." }, notice: { id: "still-installed:2.12.0", kind: "rolled-back", version: "2.12.0", from: null, stayed: true } },
       "list-unreadable": { phase: { kind: "current" }, registryError: "Couldn't reach Paseo's plugin list.", checkedAt: "-25200000" },
       "move-to-npm": { phase: { kind: "current" } },
       npm: { installKind: "npm", catalog: null, phase: { kind: "current" }, channels: { stable: "2.11.0", beta: null } },
     };
-    for (const [name, state] of Object.entries(states)) {
+    for (const [name, state] of Object.entries(states).filter(([name]) => !arg("state") || name === arg("state"))) {
       await writeFile(join(dataDir, "updates-demo.json"), JSON.stringify({ ...demo, ...state }));
-      result.renders[name] = await renderGeneral(name, name === "move-to-npm" ? page => page.getByRole("button", { name: "Move to npm", exact: true }).filter({ visible: true }).first().click() : null);
+      result.renders[name] = name.startsWith("home-") ? await renderHome(name) : await renderGeneral(name, name === "move-to-npm" ? page => page.getByRole("button", { name: "Move to npm", exact: true }).filter({ visible: true }).first().click() : null);
     }
     await rm(join(dataDir, "updates-demo.json"), { force: true });
   } else {
@@ -314,14 +340,29 @@ try {
     assert.equal(events().find(e => e.to === NPM_NEXT && e.event === "installing")?.switch, undefined, "in place");
     await answers(NPM_NEXT);
     step("7 npm update in place (unchanged path)", { plugin: shape(await own()), seconds: watched(NPM_NEXT), ...await intact("after the npm update") });
+
+    // 8. The way back, asked for on an npm copy. The list is behind (9.0.3): nothing is downgraded.
+    view = await call("follow.set-updates", { reviewed_only: true });
+    assert.deepEqual([view.phase.kind === "available", view.channels.stable, view.catalog], [false, NEXT, { parked: true, savedBeta: false }]);
+    await assert.rejects(call("follow.install-update", { version: NEXT, anyway: true }));
+    assert.ok(await runs(NPM_NEXT, "npm"), "no downgrade");
+    pin.version = LIST_NEXT;
+    view = await check();
+    assert.deepEqual([view.phase.kind, view.phase.version], ["available", LIST_NEXT]);
+    await call("follow.install-update", { version: LIST_NEXT, anyway: true });
+    await done(LIST_NEXT, "updated");
+    assert.ok(await runs(LIST_NEXT, "list"), "a plugin-list copy again");
+    view = await answers(LIST_NEXT);
+    assert.deepEqual(view.catalog, { parked: false, savedBeta: false });
+    step("8 Reviewed versions only: no downgrade, then the next reviewed version came from the list", { plugin: shape(await own()), seconds: watched(LIST_NEXT), ...await intact("after the way back") });
   }
 
-  // 8. A local folder install: the controls show, disabled, with the command.
+  // 9. A local folder install: the controls show, disabled, with the command.
   await cli("plugin", "remove", ID);
   await cli("plugin", "install", source);
   await until("the folder install answers", async () => (await call("follow.updates")).installKind === "directory", 180_000);
   view = await call("follow.updates");
-  step("8 local folder install", { kind: view.installKind });
+  step("9 local folder install", { kind: view.installKind });
   for (const r of Object.values(result.renders).flat()) assert.equal(r.overflow, false, `${r.file}: no horizontal overflow`);
   result.ok = true;
   result.shots = shots;

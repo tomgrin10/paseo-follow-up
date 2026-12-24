@@ -318,7 +318,7 @@ export const RPC_TOOLS: readonly RpcTool[] = [
   { name: "updates_status", rpc: "follow.updates", kind: "read", input: none, view: (out: { hosts?: HostsSeen | null }) => ({ ...out, hosts: hostsForAgent(out.hosts ?? null, Date.now()) }) },
   { name: "check_updates", rpc: "follow.updates", kind: "write", input: none, toRpc: () => ({ check: "manual" }) },
   { name: "set_updates", rpc: "follow.set-updates", kind: "planned", before: { rpc: "follow.updates", input: () => ({}) },
-    input: z.strictObject({ mode: z.enum(UPDATE_MODES).optional(), channel: z.enum(["stable", "beta"]).optional(), enable_whats_new: z.boolean().optional(), ...confirm }) },
+    input: z.strictObject({ mode: z.enum(UPDATE_MODES).optional(), channel: z.enum(["stable", "beta"]).optional(), enable_whats_new: z.boolean().optional(), reviewed_only: z.literal(true).optional(), ...confirm }) },
   { name: "install_update", rpc: "follow.install-update", kind: "planned", before: { rpc: "follow.updates", input: () => ({}) },
     // `host` (invariant 493, U8): this host installs as before; another host is refused with how it gets the update.
     // `npm: true` is Move to npm (invariant 468): only when the developer asked for it. It takes no version.

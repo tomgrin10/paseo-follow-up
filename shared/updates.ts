@@ -76,7 +76,8 @@ export const updatesViewSchema = lazySchema(() => z.object({
 }));
 export type UpdatesView = z.infer<typeof updatesViewSchema>;
 
-export const setUpdatesInputSchema = lazySchema(() => z.strictObject({ mode: z.enum(UPDATE_MODES).optional(), channel: z.enum(["stable", "beta"]).optional(), enable_whats_new: z.boolean().optional() }));
+export const setUpdatesInputSchema = lazySchema(() => z.strictObject({ mode: z.enum(UPDATE_MODES).optional(), channel: z.enum(["stable", "beta"]).optional(), enable_whats_new: z.boolean().optional(),
+  /** "Reviewed versions only" for this copy (invariant 468). Its way out is Move to npm (`follow.install-update`). */ reviewed_only: z.literal(true).optional() }));
 export type UpdatesChange = z.infer<typeof setUpdatesInputSchema>;
 /** Settings → General's What's new switch: its label and the hint for each state. */
 export const WHATS_NEW_LABEL = "Show What's new after updates";
@@ -178,7 +179,8 @@ export function statusCopy(view: UpdatesView, now: number): StatusCopy {
       if (view.mode === "off") return { icon: "CirclePause", tone: "muted", title: "Automatic updates are off", detail: `You're on ${view.version}. Follow-up doesn't check for updates on its own.`, primary: null, secondary: ["check"] };
       const next = view.nextCheckAt ? ` Next check in about ${inAbout(view.nextCheckAt - now)}.` : "";
       const ahead = view.channel === "stable" && (!view.channels.stable || compareVersions(view.channels.stable, view.version) < 0);
-      if (listed) return { icon: "CircleCheck", tone: "success", title: `Up to date: ${view.version}`, detail: `Paseo's plugin list has nothing newer.${next}`, primary: null, secondary: ["check"] };
+      const reviewed = view.channels.stable;
+      if (listed) return { icon: "CircleCheck", tone: "success", title: `Up to date: ${view.version}`, detail: `${reviewed && compareVersions(reviewed, view.version) < 0 ? `Paseo's plugin list has ${reviewed}, which is older. You stay on ${view.version} until it has a newer one.` : "Paseo's plugin list has nothing newer."}${next}`, primary: null, secondary: ["check"] };
       return { icon: "CircleCheck", tone: "success", title: `Up to date: ${view.version}`, detail: `${ahead ? "Stable has nothing newer than this beta." : `${channelName(view.channel)} channel.`}${next}`, primary: null, secondary: ["check"] };
     }
   }

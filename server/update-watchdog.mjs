@@ -265,6 +265,7 @@ export async function run(job, io = {}) {
         await clear(); removed = true;
         try {
           await installFromCatalog();
+          removed = false;
           // job.pin is from before the install: the list can have moved on since, and then this isn't the old version.
           const row = await ownRow();
           if (row?.installation?.currentRevision === job.from && (!oldIntegrity || await integrityOf(row) === oldIntegrity)) return null;
@@ -357,8 +358,9 @@ export async function run(job, io = {}) {
       const verdict = probation({ now: now(), appliedAt, ...(watchedFrom == null ? {} : { watchedFrom }), to: job.to, ...seen, ...timing });
       if (verdict.verdict === "ok") {
         if (route === "return" || route === "npm") await rm(homeFile, { force: true });
-        const reason = route === "npm" ? "Now installed from npm, so updates come straight from npm. Settings and data kept."
-          : route === "return" ? "Installed from Paseo's plugin list again. Settings and data kept." : "";
+        const kept = await stat(pendingFile).then(() => "Data kept; its settings aren't back yet, and its next start tries again.", () => "Settings and data kept.");
+        const reason = route === "npm" ? `Now installed from npm, so updates come straight from npm. ${kept}`
+          : route === "return" ? `Installed from Paseo's plugin list again. ${kept}` : "";
         await log({ event: "updated", ...(reason || noWayBack ? { reason: `${reason}${noWayBack}`.trim() } : {}) }); return "updated";
       }
       if (verdict.verdict === "rollback") return rollback(verdict.reason);

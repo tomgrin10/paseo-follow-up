@@ -88,8 +88,9 @@ test("a new version that failed and is still installed says so on Home, with the
   const client = testQueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   client.setQueryData(updatesKey, view);
   const r = await render(createElement(QueryClientProvider, { client }, createElement(UpdateNotice, { theme, compact: true, openSettings: () => {} })));
-  assert.ok(texts(r).includes("9.1.0 had a problem and is still installed"), JSON.stringify(texts(r)));
-  assert.equal(texts(r).filter(t => t === "Open Settings").length, 1);
-  assert.equal(byTestId(r, "follow-up-update-details").length, 0, "one way on, not two");
-  r.unmount(); setOpenActivity(null as never);
+  try {
+    assert.ok(texts(r).includes("9.1.0 had a problem and is still installed"), JSON.stringify(texts(r)));
+    assert.equal(texts(r).filter(t => t === "Open Settings").length, 1);
+    assert.equal(byTestId(r, "follow-up-update-details").length, 0, "one way on, not two");
+  } finally { r.unmount(); setOpenActivity(null as never); }
 });
