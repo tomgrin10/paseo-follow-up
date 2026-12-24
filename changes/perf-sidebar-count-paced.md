@@ -1,0 +1,1 @@
+- On a big install, Follow-up does less work behind every change: its sidebar number is counted once for a burst of changes, and dates and times are written faster.

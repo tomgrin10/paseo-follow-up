@@ -193,6 +193,14 @@ function EnvelopeToggle({ full, hasRaw, compact, c, children }: { full: boolean;
   </>;
 }
 
+/** "Linear connected, read 23 issues": what Follow-up told the Assistant during setup, never a message someone typed. */
+export function ConnectedLine({ text, c }: { text: string; c: Colors }) {
+  return <View style={{ flexDirection: "row", alignItems: "center", gap: 6, minHeight: size.row }}>
+    <Icon name="CircleCheck" size={12} color={c.foregroundMuted} />
+    <Text style={{ flexShrink: 1, color: c.foregroundMuted, fontSize: 12, lineHeight: 16 }}>{text}</Text>
+  </View>;
+}
+
 function RowView({ r, c, compact, full = false }: { r: TurnRow; c: Colors; compact: boolean; full?: boolean }) {
   const bubble = { color: c.foreground, fontSize: 13, lineHeight: 18 };
   switch (r.kind) {
@@ -234,6 +242,7 @@ function RowView({ r, c, compact, full = false }: { r: TurnRow; c: Colors; compa
       <RichText plain style={{ color: c.foregroundMuted, fontSize: 12 }}>{r.text}</RichText>
       <View style={{ flex: 1, height: 1, backgroundColor: withAlpha(c.border, 0.8) }} />
     </View>;
+    case "connected": return <ConnectedLine text={r.text} c={c} />;
     // Setup by conversation: the Overseer's setup tool calls as Follow-up's own cards (client/source-setup.tsx).
     case "setup": return <SetupCardView card={r.card} c={c} compact={compact} />;
     case "error": return <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}>
@@ -306,7 +315,7 @@ function PeekBody({ agentId, theme, compact, onAsking, footer }: { agentId: stri
       : s.error ? <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{"Couldn't load this turn. Open chat to see it."}</Text>
       : turnPhase(s) === "none" ? <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{NO_SAVED_TURN}</Text>
       : <Spinner color={c.foregroundMuted} size={12} label="Reading the agent's turn" />}
-    {permissions.map(p => <PermissionBlock key={p.id} p={p} theme={theme} compact={compact} busy={busy === p.id} primary={false} note={null} flat onRespond={r => void respond(p, r)} />)}
+    {permissions.map(p => <PermissionBlock key={p.id} agentId={agentId} p={p} theme={theme} compact={compact} busy={busy === p.id} primary={false} note={null} flat onRespond={r => void respond(p, r)} />)}
     {footer(s, startedAt, permissions.length > 0)}
   </View>;
 }

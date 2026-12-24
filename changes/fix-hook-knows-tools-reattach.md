@@ -1,0 +1,1 @@
+- After a Follow-up update, agents in the middle of a turn are no longer told that Follow-up's tools stopped working when they still do (Paseo 0.17.5 and newer).

@@ -10,6 +10,7 @@ const pauseSchema = z.object({
   // Smart Session marks a pause it took while the agent held no turn (an idle session it keeps from new messages).
   idle: z.boolean().optional(),
   suspension: z.unknown().optional(),
+  anchorResetsAt: z.string().optional().catch(undefined),
 });
 const stateSchema = z.object({ version: z.literal(1), pauses: z.array(pauseSchema) });
 export type GuardPause = z.infer<typeof pauseSchema>;

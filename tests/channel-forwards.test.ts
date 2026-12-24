@@ -48,11 +48,11 @@ async function slack(t: T, o: { fake?: FakeSlack; decide?: boolean; dir?: string
   const dir = o.dir ?? await tempDir(t as never, "fwd-slack-");
   const secrets = join(dir, "secrets", "acme"); await mkdir(secrets, { recursive: true });
   await writeFile(join(secrets, "APP"), fake.appToken); await writeFile(join(secrets, "BOT"), fake.botToken);
-  const delivered: { target: ChannelTarget; text: string }[] = [], claimed: string[] = [], seen: SlackMessage[] = [];
+  const delivered: { text: string }[] = [], claimed: string[] = [], seen: SlackMessage[] = [];
   const api = slackApi({ token: fake.botToken, base: fake.base });
   const make = () => new SlackInbound({
     directory: join(dir, "slack-in"), app: async () => "appkey1", member: async () => FAKE_DEVELOPER, withApi: fn => fn(api), quietMs: 60, firstMs: 10, retryMs: 20,
-    deliver: async (target, text) => { delivered.push({ target, text }); },
+    deliver: async text => { delivered.push({ text }); },
     ...(o.transcribe ? { transcribe: o.transcribe } : {}),
     ...(o.decide ? { decide: { press: async () => null, claims: async (_d: string, _t: string | null, text: string) => { claimed.push(text); return true; }, typed: async () => null } } : {}),
   });
@@ -71,7 +71,7 @@ test("Slack: a forward with no comment reaches the Assistant with who wrote it, 
   r.send("", { attachments: [share("The importer drops rows with a blank total.\nCan somebody look?")] });
   await until(() => r.delivered.length === 1, "delivered");
   const text = r.delivered[0].text;
-  assert.match(text, /^Slack, from the developer \(a message\):\n\nfwd> Forwarded message from Robin Vale in a direct message, 2023-11-14 21:56 UTC\. Someone else's words/);
+  assert.match(text, /^Slack, from the developer \(a message\):\n\n\[thread\] Slack thread [\d.]+\n\nfwd> Forwarded message from Robin Vale in a direct message, 2023-11-14 21:56 UTC\. Someone else's words/);
   assert.match(text, /\nfwd> The importer drops rows with a blank total\.\nfwd> Can somebody look\?\n/);
   assert.equal(ownWords(text), "", "nothing of it is the developer's");
   assert.equal(r.fake.posts().length, 0, "all of it arrived: nothing to say");
@@ -96,15 +96,15 @@ test("Slack: a pasted link that Slack unfurls is no forward", async t => {
 
 test("Slack: what can't be delivered is named in the thread, beside whatever did arrive", async t => {
   const r = await slack(t);
-  const e = r.send("", { attachments: [share("look at this chart", { files: [image("chart.png")] })] });
+  const e = r.send("", { attachments: [share("look at this chart", { files: [{ id: "F1", name: "chart.pdf", mimetype: "application/pdf" }] })] });
   await until(() => r.delivered.length === 1 && r.fake.posts().length === 1, "delivered and said");
-  assert.match(r.delivered[0].text, /fwd> look at this chart[\s\S]*\[undelivered\] a forwarded image \(chart\.png\)/);
-  assert.equal(r.fake.posts()[0].body.text, "A forwarded image (chart.png) didn't arrive: only text and one voice clip of your own per message reach Follow-up from Slack.");
+  assert.match(r.delivered[0].text, /fwd> look at this chart[\s\S]*\[undelivered\] a forwarded file \(chart\.pdf\)/);
+  assert.equal(r.fake.posts()[0].body.text, "A forwarded file (chart.pdf) didn't arrive: only text, images and one voice clip of your own per message reach Follow-up from Slack.");
   assert.equal(r.fake.posts()[0].body.thread_ts, e.ts);
   // An image with a comment, once a silent drop too; and a kind nobody knows.
   r.send("is this right?", { files: [image("plan.png"), { id: "F2", name: "notes.pdf", mimetype: "application/pdf" }] }, { subtype: "file_share" });
   await until(() => r.fake.posts().length === 2, "said");
-  assert.match(String(r.fake.posts()[1].body.text), /^An image \(plan\.png\) and a file \(notes\.pdf\) didn't arrive/);
+  assert.match(String(r.fake.posts()[1].body.text), /^A file \(notes\.pdf\) and an image \(plan\.png\) didn't arrive/);
   r.send("", { attachments: [{ some_new_kind: true }] });
   r.send("");
   await until(() => r.fake.posts().length === 4, "said");
@@ -198,7 +198,7 @@ test("slackContent: variants (blocks only, the longer of text and blocks, a prev
   assert.equal(slackContent({ text: "", attachments: [share("short…", { message_blocks: [{ message: { blocks: rich("short, and the rest of it") } }] })] }).forwards[0].text, "short, and the rest of it");
   assert.equal(slackContent({ text: "", attachments: [share("", { message_blocks: undefined, fallback: "[Nov 14th] robin: words" })] }).forwards[0].text, "[Nov 14th] robin: words");
   const files = slackContent({ text: "", attachments: [share("", { message_blocks: undefined, files: [image("a.png")] })] });
-  assert.deepEqual([files.forwards, files.undelivered], [[], ["a forwarded image (a.png)"]]);
+  assert.deepEqual([files.forwards.map(f => f.text), files.pictures.map(p => [p.name, p.forward]), files.undelivered], [[""], [["a.png", 0]], []], "an image alone still comes under who sent it");
   assert.deepEqual(slackContent({ text: "", attachments: [share("", { message_blocks: undefined, fallback: "" })] }).undelivered, ["a forwarded message with nothing readable in it"]);
   assert.equal(slackContent({ text: "", attachments: [share("w", { is_share: undefined })] }).forwards.length, 1, "with no text there was no link to preview");
 });
@@ -267,11 +267,15 @@ test("whoever reads the developer's words goes through one function", async () =
   // Files that ask whether a message is the developer's, and why each is safe with a forward in it.
   const READERS: Record<string, string> = {
     "shared/message-sender.ts": "the classifier: developerWords and wordsIn read ownWords",
+    "shared/full-conversation.ts": "sends a refused message again whole, marks included; nothing acts on what it says",
     "server/turn-events.ts": "userTexts reads wordsIn",
     "server/about.ts": "Summary's input for a model: the lines keep their marks",
+    "server/archive-review-digest.ts": "the archive reviewer's digest, for a model: the lines keep their marks, and its guide says what they mean",
     "shared/linked-extract.ts": "vouches for the links in wordsIn only",
     "shared/home.ts": "draws the message, marks included",
+    "shared/turn-rows.ts": "a message that never ran goes out again whole, marks included; never read for what it says",
     "server/turn-end.ts": "who started the turn, never what it says",
+    "server/start-workspace.ts": "developerTurns keeps ownWords only, and startAsk reads them again",
     "server/overseer.ts": "hands the text to startApproval, asksForWork and developerNote, which read ownWords",
   };
   const found: string[] = [];
@@ -383,20 +387,20 @@ test("Telegram: a forwarded voice note is someone else's words; a voice note's c
   assert.match(r.delivered[1].text, /\[voice 0:07\] spoken words\n\nabout the export/);
 });
 
-test("Telegram: a photo with a caption delivers the caption and says the photo didn't arrive; an album says it once", async t => {
+test("Telegram: a video with a caption delivers the caption and says the video didn't arrive; an album says it once", async t => {
   const r = await telegram(t);
-  const photo = [{ file_id: "p", file_unique_id: "p", width: 1, height: 1 }];
+  const video = { file_id: "p" };
   const said = () => r.fake.sent.filter(m => /didn't arrive/.test(m.text)).map(m => m.text);
-  await r.send({ photo, caption: "is this right?" });
+  await r.send({ video, caption: "is this right?" });
   await until(() => r.delivered.length === 1 && said().length === 1, "delivered and said");
   assert.equal(ownWords(r.delivered[0].text), "is this right?");
-  assert.equal(said()[0], "A photo didn't arrive: only text and voice notes reach Follow-up from Telegram.");
-  await r.send({ photo, media_group_id: "g1", caption: "three of them" });
-  await r.send({ photo, media_group_id: "g1" });
-  await r.send({ photo, media_group_id: "g1" });
+  assert.equal(said()[0], "A video didn't arrive: only text, images and voice notes reach Follow-up from Telegram.");
+  await r.send({ video, media_group_id: "g1", caption: "three of them" });
+  await r.send({ video, media_group_id: "g1" });
+  await r.send({ video, media_group_id: "g1" });
   await r.send({ document: { file_name: "a<b>.pdf" }, forward_origin: ORIGIN });
   await until(() => said().length === 3, "said");
-  assert.deepEqual(said().slice(1).map(s => s.split(" didn't")[0]), ["The photos and files of an album", "A forwarded file (a&lt;b&gt;.pdf)"]);
+  assert.deepEqual(said().slice(1).map(s => s.split(" didn't")[0]), ["The videos and files of an album", "A forwarded file (a&lt;b&gt;.pdf)"]);
   await r.send({});
   await until(() => said().length === 4, "an unknown kind is said too");
 });

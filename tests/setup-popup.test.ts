@@ -11,16 +11,13 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { testQueryClient } from "./support/query-client";
 import { ONBOARDING_ACTIONS, type OnboardingView } from "../shared/onboarding";
 import { whatsNew, type ReleaseNote } from "../shared/changelog";
-import { SETUP_CLOSED_KEY, finishSetupLine, setupOwner, setupPopup } from "../shared/setup-popup";
+import { finishSetupLine, setupOwner, setupPopup } from "../shared/setup-popup";
 import { act, create, createElement, theme } from "./support/render";
 
 type Node = { type: unknown; props: Record<string, unknown> };
 type Root = { root: { findAll(f: (n: Node) => boolean): Node[] }; unmount(): void };
 const { rpc, rpcCalls } = await import("./support/native/plugin-client.mjs" as string) as { rpc: { reply: (name: string, input: unknown) => unknown }; rpcCalls: { name: string; input: unknown }[] };
 const { SetupGate, FinishSetupLine, resetSetupSession } = await import("../client/setup-gate");
-const { deviceStorage, setViewStatus } = await import("../shared/settings-nav");
-// No device document in these renders: this device's Close is known (setup-never-shows-twice waits while it loads).
-setViewStatus("none");
 
 const view = (over: Partial<OnboardingView> = {}): OnboardingView => ({ install: "fresh", status: "new", step: "intro", show: true, offer: false, holdsAutoSends: true, closed: false, reopened: false, ...over });
 const note = (version: string): ReleaseNote => ({ version, date: "2026-11-20", items: ["A change."] });
@@ -41,7 +38,6 @@ test("Close puts the popup away; Home's Finish setup line names where setup stop
   assert.deepEqual(finishSetupLine(v, true), { label: "Finish setup", step: "connect" });
   assert.equal(finishSetupLine(v, false), null, "no line while the popup is open");
   assert.equal(finishSetupLine(view({ install: "existing", status: "done", show: false }), true), null, "no line once setup is over");
-  assert.equal(SETUP_CLOSED_KEY, "follow-up.setup.closed");
 });
 
 test("the done page stays up after Finish, though the server already says setup is over", () => {
@@ -109,7 +105,7 @@ const progress = (r: Root) => r.root.findAll(n => n.props.accessibilityRole === 
 const desktop = false;
 
 test("a first install pops the popup on whichever surface mounts first, once", async () => {
-  current = view(); resetSetupSession(); deviceStorage.set(SETUP_CLOSED_KEY, null as never);
+  current = view(); resetSetupSession();
   const sidebar = await mount(createElement(SetupGate, { surface: "sidebar", theme, compact: desktop }));
   const panel = await mount(createElement(SetupGate, { surface: "panel", theme, compact: desktop }));
   assert.equal(dialogs(sidebar), 1, "the sidebar mounted first and shows the welcome page");
@@ -118,7 +114,7 @@ test("a first install pops the popup on whichever surface mounts first, once", a
 });
 
 test("Close keeps the step and tells the host (every device); Finish setup reopens there; Continue moves through the same RPC", async () => {
-  current = view({ status: "active", step: "connect" }); resetSetupSession(); deviceStorage.set(SETUP_CLOSED_KEY, null as never);
+  current = view({ status: "active", step: "connect" }); resetSetupSession();
   // Home: the gate and its Finish setup line on one query cache, as in the app.
   const gate = await mount(createElement(Fragment, null, createElement(SetupGate, { surface: "home", theme, compact: desktop }), createElement(FinishSetupLine, { theme, compact: desktop })));
   const line = gate;

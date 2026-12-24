@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { REVIEW_ACTIONS, archiveReviewSettingSchema, type ReviewView } from "../shared/archive-review";
 import { SCALE } from "../shared/scale";
 import { treeForAgent } from "../shared/agent-tree";
 import { JOB_IDS } from "../shared/activity-page";
@@ -13,7 +15,7 @@ import { MAX_IMAGES } from "../shared/images";
 import { QUESTION_REF } from "../shared/outside-run";
 import { z } from "zod";
 import { REDACTION_RULES_MAX, redactionRuleSchema } from "../shared/channel";
-import { AGENT_ROLES, agentMessagesPerHourSchema, savedRoleSchema, turnDispositionSettingsSchema } from "../shared/agent-settings";
+import { AGENT_ROLES, agentMessagesPerHourSchema, savedRoleSchema, taskUpdateSettingsSchema, turnDispositionSettingsSchema } from "../shared/agent-settings";
 import { wakeSettingsSchema } from "../shared/task-wakes";
 import { landedSettingsSchema } from "../shared/landed-closes";
 import { ONBOARDING_ACTIONS, stepSchema } from "../shared/onboarding";
@@ -23,12 +25,12 @@ import { MAX_REVIEWERS, reviewerListSchema, reviewerLoginSchema } from "../share
 import { taskTriggerInputSchema } from "../shared/task-trigger";
 import { UPDATE_MODES } from "../shared/updates";
 import { WORKS_WELL_IDS } from "../shared/works-well";
-import { briefChoiceSchema, reportKindSchema, telegramSendInputSchema } from "../shared/contracts";
+import { briefChoiceSchema, reportKindSchema, slackSendInputSchema, telegramSendInputSchema } from "../shared/contracts";
 import { actionChangeSchema, settingsChangeSchema } from "../shared/dispatch";
 import { linearQueueInputSchema } from "../shared/contracts";
+import { REPLY_MAX as ITEM_REPLY_MAX } from "../shared/item-reply";
 import { briefPlanInputSchema, compassSetSchema, planChangeSchema, queueChangeSchema } from "../shared/morning-brief";
 import { sourcesChangeSchema } from "../shared/brief-sources";
-import { connectInputSchema } from "../shared/source-setup";
 import { noteActionBase } from "../shared/compass";
 import { boundDone, newestFirst, pageInput } from "../shared/paged";
 import { compareVersions } from "../shared/version";
@@ -74,6 +76,8 @@ export type RpcTool = {
   guard?: (args: Record<string, any>, caller: string) => string | null;
   /** A read's answer as the agent gets it, from the RPC's answer and the tool's arguments (bounding a list that grows). */
   view?: (out: any, args: Record<string, any>) => unknown;
+  /** Its RPC does one thing once however often it runs with one input (a reply id): a failed confirm keeps its plan, so the same planId tries again. */
+  again?: true;
   /** Arguments that are secrets (a row's field value): the dry run shows them as "(hidden)", never their text. */
   hidden?: readonly string[];
 };
@@ -92,7 +96,7 @@ export const RPC_TOOLS: readonly RpcTool[] = [
   { name: "follow_settings", rpc: "follow.follow-settings", kind: "read", input: none },
   { name: "set_follow_settings", rpc: "follow.set-follow-settings", kind: "planned", before: { rpc: "follow.follow-settings" },
     input: z.strictObject({ enable_follow_every: z.boolean().optional(), enable_auto_sends_default: z.boolean().optional(), activeWindowDays: z.number().int().min(1).max(60).optional(),
-      maxAutoSends: z.number().int().min(1).max(10).optional(),
+      maxAutoSends: z.number().int().min(1).max(10).optional(), archive_review: archiveReviewSettingSchema.nullable().optional(),
       workspace: z.strictObject({ workspaceId: id, follow: z.boolean().optional(), enable_auto_sends: z.boolean().optional() }).optional(),
       workspaces: z.array(z.strictObject({ workspaceId: id, follow: z.boolean().optional(), enable_auto_sends: z.boolean().optional() })).max(SCALE.workspaces).optional(), ...confirm }) },
   // Settings -> General -> Developer: where Follow-up's reports go (invariant 470)
@@ -105,6 +109,11 @@ export const RPC_TOOLS: readonly RpcTool[] = [
       stays: (out.workspaces ?? []).filter(w => !w.readyToArchive).slice(0, 200).map(w => ({ workspaceId: w.workspaceId, title: w.title, why: w.line })) }) },
   { name: "archive_finished", rpc: "follow.archive-finished", kind: "planned", before: { rpc: "follow.finish-status" },
     input: z.strictObject({ workspaceIds: z.array(id).min(1).max(SCALE.workspaces).optional(), ...confirm }), toRpc: a => a.workspaceIds ? { workspaceIds: a.workspaceIds } : {} },
+  // The weekly archive review (shared/archive-review.ts): read, and what an agent may do. No tool records a pick.
+  { name: "archive_review", rpc: "follow.archive-review", kind: "read", input: none,
+    view: (out: { review: ReviewView | null; evidence: Record<string, string[]> }) => out.review ? { ...out.review, rows: out.review.rows.map(r => ({ ...r, evidence: out.evidence[r.workspaceId] ?? [] })) } : { review: null } },
+  { name: "archive_review_act", rpc: "follow.archive-review-act", kind: "planned", before: { rpc: "follow.archive-review" },
+    input: z.strictObject({ action: z.enum(REVIEW_ACTIONS), workspaceIds: z.array(id).max(SCALE.workspaces).optional(), ...confirm }), toRpc: a => ({ action: a.action, ...(a.workspaceIds ? { workspaceIds: a.workspaceIds } : {}) }) },
   { name: "project_settings", rpc: "follow.project-settings", kind: "read", input: none },
   { name: "set_project_tracking", rpc: "follow.set-project-tracking", kind: "planned", before: { rpc: "follow.project-settings" },
     input: z.strictObject({ projectId: id.optional(), enable_default_tracking: z.boolean().optional(), ...confirm }) },
@@ -135,7 +144,8 @@ export const RPC_TOOLS: readonly RpcTool[] = [
     input: z.strictObject({ key: prKeySchema("Use owner/repo#number keys from pr_inbox."), op: z.enum(REVIEW_OPS), quote: z.string().trim().min(1).max(QUOTE_MAX).optional(),
       image: z.number().int().min(1).max(REVIEW_IMAGES_MAX).optional(), box: boxSchema.strict().optional(), body: z.string().trim().min(1).max(REPLY_MAX).optional(),
       id: z.string().min(1).max(64).optional(), event: z.enum(REVIEW_EVENTS).optional(), summary: z.string().max(REPLY_MAX).optional(), ...confirm }), toRpc: a => reviewArgs(a) },
-  { name: "pr_batch", rpc: "follow.pr-batch", kind: "planned", before: { rpc: "follow.pr-batch-plan", input: a => ({ action: a.action, keys: a.keys, ...(a.reviewers ? { reviewers: a.reviewers } : {}) }) },
+  { name: "pr_batch", rpc: "follow.pr-batch", kind: "planned", before: { rpc: "follow.pr-batch-plan", input: a => ({ action: a.action, keys: a.keys, ...(a.reviewers ? { reviewers: a.reviewers } : {}), by: "agent" }) },
+    toRpc: a => ({ action: a.action, keys: a.keys, ...(a.reviewers ? { reviewers: a.reviewers } : {}), by: "agent" }),
     input: z.strictObject({ action: z.enum(BATCH_ACTIONS), keys: z.array(prKeySchema("Use owner/repo#number keys from pr_inbox.")).min(1).max(BATCH_KEYS_MAX), reviewers: z.array(reviewerLoginSchema).min(1).max(MAX_REVIEWERS).optional(), ...confirm })
       .refine(a => !a.reviewers || a.action === "add_reviewers" || a.action === "remove_reviewers", { message: "reviewers goes only with add_reviewers (Pick reviewers…) or remove_reviewers." })
       .refine(a => a.action !== "remove_reviewers" || !!a.reviewers?.length, { message: "remove_reviewers needs reviewers: the logins whose review request to take back." }) },
@@ -163,7 +173,7 @@ export const RPC_TOOLS: readonly RpcTool[] = [
     input: z.strictObject({ repo: repo.nullable().optional(), reviewers: reviewerListSchema.optional(), ...confirm }), toRpc: a => ({ repo: a.repo ?? null, reviewers: a.reviewers }) },
   // Settings -> Agents
   { name: "set_agent_setting", rpc: "follow.set-agent-setting", kind: "planned", before: { rpc: "follow.agent-settings", input: () => ({}) },
-    input: z.strictObject({ role: z.enum(AGENT_ROLES).optional(), entry: savedRoleSchema.nullable().optional(), agent_messages_per_hour: agentMessagesPerHourSchema.nullable().optional(), task_wakes: wakeSettingsSchema.nullable().optional(), landed_closes: landedSettingsSchema.nullable().optional(), turn_dispositions: turnDispositionSettingsSchema.nullable().optional(), ...confirm }) },
+    input: z.strictObject({ role: z.enum(AGENT_ROLES).optional(), entry: savedRoleSchema.nullable().optional(), agent_messages_per_hour: agentMessagesPerHourSchema.nullable().optional(), task_wakes: wakeSettingsSchema.nullable().optional(), landed_closes: landedSettingsSchema.nullable().optional(), turn_dispositions: turnDispositionSettingsSchema.nullable().optional(), task_updates: taskUpdateSettingsSchema.nullable().optional(), ...confirm }) },
   { name: "set_wait_for_jobs", rpc: "follow.set-wait", kind: "planned", before: { rpc: "follow.agent-settings", input: () => ({}) },
     input: z.strictObject({ enable_wait: z.boolean().optional(), ...confirm }) },
   // The big features' switches (shared/features.mjs, invariant 242): the same RPC Settings and the usage page call.
@@ -197,12 +207,9 @@ export const RPC_TOOLS: readonly RpcTool[] = [
   { name: "daily_brief", rpc: "follow.daily-message", kind: "read", input: none }, // daily_message's old name (one minor)
   // The daily message (invariant 323): daily_message reads the same file the row, the card and the message draw.
   { name: "daily_message", rpc: "follow.daily-message", kind: "read", input: none },
-  // Setup by conversation (shared/source-setup.ts): the scan and a test read; connect is planned (the dry run shows the
-  // exact command, invariant 340); a sign-in link, or finishing a CLI login with the pasted address (invariant 341).
+  // Setup by conversation (shared/source-setup.ts): the scan and a test read. Setup adds no server and signs none in.
   { name: "sources_scan", rpc: "follow.sources-scan", kind: "read", input: none },
   { name: "source_test", rpc: "follow.source-test", kind: "read", input: z.strictObject({ server: id }) },
-  { name: "source_connect", rpc: "follow.source-connect", kind: "planned", before: { rpc: "follow.source-connect-plan", input: ({ planId: _p, confirm: _c, ...a }) => a }, input: connectInputSchema.extend(confirm) },
-  { name: "source_sign_in", rpc: "follow.source-sign-in", kind: "write", input: z.strictObject({ server: id, callback: z.string().max(4000).optional() }) },
   { name: "regenerate_day", rpc: "follow.regenerate-day", kind: "planned", before: { rpc: "follow.daily-message" }, input: z.strictObject({ ...confirm }), toRpc: () => ({}) },
   // Questions still asking in full; settled ones (answers up to 4000 characters, read or not) as the newest few and a count:
   // 30 days of unread answers would run past TOOL_BUDGET. state=open narrows to the unread ones, and offset/limit pages them.
@@ -224,7 +231,7 @@ export const RPC_TOOLS: readonly RpcTool[] = [
     input: z.strictObject({ itemId: z.string().min(1).max(400).optional(), action: z.enum(["retry", "cancel"]).optional(), ...confirm }) },
   { name: "inbox_brief", rpc: "follow.inbox-brief", kind: "read", input: z.strictObject({ agentId: id }) },
   { name: "brief_action", rpc: "follow.brief-action", kind: "planned", before: { rpc: "follow.inbox-brief", input: a => ({ agentId: a.agentId }) },
-    input: z.strictObject({ agentId: id.optional(), briefId: z.string().max(300).optional(), decisionId: z.string().max(20).optional(), choice: briefChoiceSchema.optional(), words: z.string().trim().max(2000).optional(), move: z.enum(["retry", "done"]).optional(),
+    input: z.strictObject({ agentId: id.optional(), briefId: z.string().max(300).optional(), decisionId: z.string().max(20).optional(), choice: briefChoiceSchema.optional(), words: z.string().trim().max(2000).optional(), move: z.enum(["retry", "done"]).optional(), reply: z.string().trim().min(1).max(4000).optional(),
       choices: z.array(z.object({ decisionId: z.string().max(20), choice: briefChoiceSchema, words: z.string().trim().max(2000).optional() })).min(1).max(10).optional(), images: imagePaths, ...confirm }),
     guard: (a, caller) => a.agentId === caller ? "brief_action answers another agent's brief for the developer; your own brief is the developer's to answer." : null },
   { name: "inbox_act", rpc: "follow.inbox-act", kind: "planned",
@@ -236,7 +243,7 @@ export const RPC_TOOLS: readonly RpcTool[] = [
     toRpc: a => ({ workspaceId: a.workspaceId, questionId: a.questionId, choice: a.choice, words: a.words, action: "send", ...(a.images ? { images: a.images } : {}) }) },
   // dismissing-anything-in-needs-you-sends-the-agent-nothing: the small x on every Needs-you item and brief.
   { name: "dismiss_item", rpc: "follow.dismiss", kind: "planned",
-    input: z.strictObject({ workspaceId: id.optional(), key: z.string().min(1).max(400).optional(), agentId: id.optional(), issue: z.string().max(30).optional(), compass: z.string().min(1).max(80).optional(), alert: z.string().min(3).max(200).optional(), undo: z.boolean().optional(), ...confirm }),
+    input: z.strictObject({ workspaceId: id.optional(), key: z.string().min(1).max(400).optional(), agentId: id.optional(), issue: z.string().max(240).optional(), compass: z.string().min(1).max(80).optional(), alert: z.string().min(3).max(200).optional(), undo: z.boolean().optional(), ...confirm }),
     toRpc: a => ({ ...(a.agentId ? { agentId: a.agentId } : a.issue ? { issue: a.issue } : a.compass ? { compass: a.compass } : a.alert ? { alert: a.alert } : { workspaceId: a.workspaceId, key: a.key }), ...(a.undo ? { undo: true } : {}) }),
     guard: (a, caller) => a.agentId === caller ? "dismiss_item dismisses another agent's brief for the developer; your own brief is the developer's to dismiss." : null },
   // Another plugin's Needs-you row (shared/alerts.ts): its one button, run on the plugin that sent it.
@@ -246,6 +253,10 @@ export const RPC_TOOLS: readonly RpcTool[] = [
   { name: "alert_action", rpc: "follow.alert-act", kind: "planned", before: { rpc: "follow.alerts", input: () => ({}) }, hidden: ["value"],
     guard: a => typeof a.id === "string" && a.id.startsWith("follow-up/secret:") ? "A secret request is the developer's to fill: they paste the value in Needs you, so it never passes through an agent. Remove it with dismiss_item if it isn't needed." : null,
     input: z.strictObject({ id: z.string().min(3).max(200).optional(), value: z.string().max(4000).optional(), ...confirm }) },
+  // everything-in-needs-you-takes-a-reply: the Reply on any Needs-you row, old task or shown card.
+  { name: "reply_item", rpc: "follow.reply-item", kind: "planned", again: true,
+    input: z.strictObject({ workspaceId: id.optional(), key: z.string().min(1).max(400).optional(), task: id.optional(), card: id.optional(), alert: z.string().min(3).max(400).optional(), issue: z.string().min(1).max(240).optional(), words: z.string().trim().min(1).max(ITEM_REPLY_MAX).optional(), images: imagePaths, ...confirm }),
+    toRpc: a => ({ target: a.alert ? { alert: a.alert } : a.issue ? { issue: a.issue } : { workspaceId: a.workspaceId, ...(a.key ? { key: a.key } : a.task ? { task: a.task } : { card: a.card }) }, words: a.words, replyId: randomUUID(), ...(a.images ? { images: a.images } : {}) }) },
   { name: "dismiss_question", rpc: "follow.dismiss-question", kind: "planned",
     input: z.strictObject({ workspaceId: id.optional(), questionId: z.string().regex(QUESTION_REF).optional(), undo: z.boolean().optional(), ...confirm }),
     toRpc: a => ({ workspaceId: a.workspaceId, questionId: a.questionId, ...(a.undo ? { undo: true } : {}) }) },
@@ -293,7 +304,7 @@ export const RPC_TOOLS: readonly RpcTool[] = [
   { name: "slack_status", rpc: "follow.slack-status", kind: "read", input: none },
   { name: "slack_act", rpc: "follow.slack-act", kind: "planned", before: { rpc: "follow.slack-status" },
     input: z.strictObject({ action: z.enum(["connect", "user", "name", "code", "disconnect"]).optional(), app_token_file: z.string().trim().min(1).max(4096).optional(), bot_token_file: z.string().trim().min(1).max(4096).optional(), user: z.string().trim().min(1).max(40).optional(), name: z.string().max(200).optional(), ...confirm }) },
-  { name: "slack_send", rpc: "follow.slack-send", kind: "write", input: z.strictObject({ text: z.string().trim().min(1).max(3000), key: z.string().trim().min(1).max(120) }) },
+  { name: "slack_send", rpc: "follow.slack-send", kind: "write", input: slackSendInputSchema },
   // Works well with: setup's last step and Settings -> General (shared/works-well.ts)
   { name: "recommended_plugins", rpc: "follow.works-well", kind: "read", input: z.strictObject({ fresh: z.boolean().optional() }) },
   { name: "install_recommended", rpc: "follow.install-recommended", kind: "planned", before: { rpc: "follow.works-well", input: () => ({}) },
@@ -374,6 +385,9 @@ export const PARITY: Record<string, { tools: readonly string[]; note?: string } 
   // Turn on Paseo's tools (tools-turn-on-waits-for-a-person): the agent's confirm only files an Approve in Needs you.
   "follow.turn-on-tools": { tools: ["turn_on_paseo_tools"] },
   "follow.recover": { tools: ["run_recovery"] },
+  // Settings -> Agents -> Telegram: the card's buttons are the tools the Assistant uses.
+  "follow.telegram-status": { tools: ["telegram_status"] },
+  "follow.telegram-act": { tools: ["telegram_act"] },
   // Settings -> Agents -> Slack: the status line and Connect/member/Disconnect are the same tools the Assistant uses.
   "follow.slack-status": { tools: ["slack_status"] },
   "follow.slack-act": { tools: ["slack_act"] },
@@ -391,6 +405,8 @@ export const PARITY: Record<string, { tools: readonly string[]; note?: string } 
   "follow.install-recommended": { tools: ["install_recommended"] },
   "follow.follow-settings": { tools: ["follow_settings"] },
   "follow.archive-finished": { tools: ["archive_finished"] },
+  "follow.archive-review-act": { tools: ["archive_review_act"], note: "The card's Keep, x and Try again. archive only retries what the developer picked; any other id is marked suggested." },
+  "follow.archive-review-pick": { exempt: "The archive review card's Archive: the developer's own pick, never an agent's (invariant review-archives-only-picks). archive_review_act retries a pick or marks a row suggested." },
   "follow.set-follow-settings": { tools: ["set_follow_settings"] },
   "follow.report-destination": { tools: ["set_report_destination"], note: "its dry run shows the current destination as before" },
   "follow.set-report-destination": { tools: ["set_report_destination"] },
@@ -461,6 +477,7 @@ export const PARITY: Record<string, { tools: readonly string[]; note?: string } 
   "follow.inbox-list": { tools: ["inbox_list"] },
   "follow.context-ask": { tools: ["ask_context"] },
   "follow.catch-up-note": { exempt: "The developer's own note to a card's agent; an agent messages another agent with Paseo's send_agent_prompt, and reads what was sent with catch_up_deck (each card's `sent`)." },
+  "follow.answer-image": { exempt: "Draws the picture on an answered card, read-only; the agent the answer went to got the image itself with the message." },
   "follow.attachment-image": { exempt: "Draws the thumbnail of an image Paseo attached to a message, read-only; an agent reads that file with its own tools, and nothing changes." },
   "follow.image-support": { exempt: "The field's warning before Send. An agent's tool passes image paths to the same RPCs, and the server leaves images off for a recipient that can't take them and says so in the message (imageSupport), so a tool never has to ask first." },
   "follow.context-list": { tools: ["context_requests"] },
@@ -471,6 +488,7 @@ export const PARITY: Record<string, { tools: readonly string[]; note?: string } 
   "follow.alert-act": { tools: ["alert_action"], note: "The button on another plugin's Needs-you row; the dry run lists every live item (follow.alerts)." },
   "follow.inbox-act": { tools: ["read", "sign_off", "snooze", "set_finish_flags", "inbox_act"] },
   "follow.brief-action": { tools: ["brief_action"] },
+  "follow.reply-item": { tools: ["reply_item"], note: "The Reply on any Needs-you row, old task or shown card. A denied permission's words are the developer's; an agent answers one with Paseo's respond_to_permission." },
   "follow.dismiss": { tools: ["dismiss_item", "dismiss_question"], note: "The small x on every Needs-you item and brief. The server refuses an agent's own brief, question or workspace; undo: true is the toast's Undo. dismiss_question (follow.dismiss-question, which the client no longer calls) stays as the question-only alias of dismiss_item with key question:Qn." },
   "follow.answer-question": { tools: ["answer_question"], note: "The tool sends (action send). Copy and Put in chat are client-only drafts that record nothing (invariant 292); an agent answers by sending, so it has no Put in chat." },
   "follow.workspace-about": { tools: ["workspace_about"] },
@@ -481,6 +499,8 @@ export const PARITY: Record<string, { tools: readonly string[]; note?: string } 
   // What agents show in the workspace view (client/shown-cards.tsx, docs/cards.md).
   "follow.cards": { tools: ["workspace_cards"] },
   "follow.github-signin": { exempt: "Signing the GitHub CLI in is the developer's own act, on GitHub's page with a one-time code that no agent may read or press for (invariant 1304). An agent sees that GitHub is off in workspace_status (githubOff) and points to Follow-up's settings, Pull requests." },
+  "follow.telegram-token": { exempt: "A bot token typed into Settings' masked box goes to the worker only (invariant 930: no secret passes through an agent). An agent connects with telegram_act connect and the file request_secrets or Attach Secrets wrote." },
+  "follow.endpoint-key": { exempt: "The MCP endpoint's key typed into Settings' masked box goes to the worker only (invariant 930: no secret passes through an agent). An agent sets the endpoint with set_compass inputs.endpoint and the path of a key file." },
   "follow.slack-token": { exempt: "A Slack token typed into Settings' masked box goes to the worker only, and Change there drops it again (invariant 930: no secret passes through an agent). An agent connects with slack_act connect and the files request_secrets wrote." },
   "follow.secret-reveal": { exempt: "A given secret's eye and Copy return its value to the developer's screen only (invariant 1020, and invariant 930: no value reaches an agent). The agent that gave it has its store path from show_card's reply; any agent reads that path with workspace_cards and uses the file by path." },
   "follow.card-act": { tools: ["card_action", "show_card"], note: "The card's ⋯ menu: Remove (with Undo) and Keep are card_action's remove, undo, keep and unkeep; the card's own agent removes it with show_card remove: true and keeps it current by showing it again." },
@@ -528,9 +548,9 @@ export const PARITY: Record<string, { tools: readonly string[]; note?: string } 
   // The daily message: read it, Regenerate it (each action item's Open a workspace is dispatch).
   "follow.daily-message": { tools: ["daily_message", "daily_brief", "dispatch"] },
   "follow.regenerate-day": { tools: ["regenerate_day", "sweep_queue"] },
-  "follow.source-connect": { tools: ["source_connect"], note: "The connect card's Apply; an agent's confirm (a stdio command asks the developer first, invariant 310)." },
-  "follow.source-sign-in": { tools: ["source_sign_in"] },
   "follow.source-setup-start": { tools: ["overseer_ask"], note: "Set up starts the Assistant and asks it to set up the developer's sources: overseer_ask with that request is the same path." },
+  "follow.connect-tools": { tools: ["sources_scan"], note: "The connect card's rows; the scan lists the same servers with their health." },
+  "follow.connect-tool": { tools: ["source_test", "set_compass", "install_recommended"], note: "Connect opens claude.ai or MCP Proxy's sign-in in the developer's browser, which no agent can; what it then does by itself is source_test and turning the source on (set_compass). Finishing a sign-in from a pasted address is the person's own (setup never asks for one). Installing MCP Proxy is install_recommended; adding a server there is MCP Proxy's own agent tools." },
   "follow.source-setup-state": { exempt: "The panel's layout (setup mode) and its Done; the Assistant finishes setup with set_compass and needs no state." },
   "follow.daily-message-seen": { exempt: "Marks that the developer opened today's message (the Assistant row's dot). It is their view state: an agent reading daily_message hasn't seen it for them." },
   // The peek (client/turn-view.tsx): read-only, draws what an agent's chat already shows.

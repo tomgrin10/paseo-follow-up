@@ -83,16 +83,18 @@ export function slackApi({ token, base = SLACK_API, fetch = globalThis.fetch, ti
     const timer = setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs);
     const stop = () => controller.abort();
     if (signal?.aborted) controller.abort(); else signal?.addEventListener("abort", stop, { once: true });
-    let response: Response;
+    let response: Response, json: unknown;
     try {
       response = await fetch(`${base}/${method}`, {
         method: "POST", headers: { "content-type": "application/json; charset=utf-8", authorization: `Bearer ${token}` }, body: JSON.stringify(body), signal: controller.signal,
       });
+      // Read within the limit: a body that stalls after its headers is no answer either. A refusal's status says enough.
+      json = await response.json().catch((error: unknown) => { if (response.ok && controller.signal.aborted) throw error; return null; });
     } catch (error) {
       if (signal?.aborted) throw new SlackError(0, "Stopped.");
       throw new SlackError(0, timedOut ? `No answer from Slack in ${Math.round(timeoutMs / 1000)} s.` : `Couldn't reach Slack (${redactAll(String((error as Error)?.message ?? error), [token])}).`);
     } finally { clearTimeout(timer); signal?.removeEventListener("abort", stop); }
-    const reply = slackReply<T>(await response.json().catch(() => null));
+    const reply = slackReply<T>(json);
     if (!response.ok || "refused" in reply) {
       const retry = Number(response.headers.get("retry-after"));
       const said = "refused" in reply ? reply.refused : null;

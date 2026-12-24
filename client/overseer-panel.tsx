@@ -6,6 +6,7 @@
 //
 // Invariant 339 the-panel-says-each-thing-once: no Needs-you row here (Needs you is beside it; the message's Catch up
 // covers it), and no workspace twice (shared/overseer-panel.ts whatsMoving).
+import { sendToAgent } from "../shared/send-behavior";
 import { useText } from "./i18n";
 import { isInvite } from "../shared/source-setup";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
@@ -38,7 +39,7 @@ import type { OverseerRowState } from "./home-list";
 import type { HomeDeps } from "./home";
 import { ReplyBox } from "./reply-box";
 import { useAgentLive } from "./agent-live";
-import { openAssistantChat, SETUP_CARD_ID, SetupProvider, useSetupState, useStartSetup } from "./source-setup";
+import { openAssistantChat, SETUP_CARD_ID, KeptConnectCard, SetupProvider, useSetupState, useStartSetup } from "./source-setup";
 import { SourceStrip, useLiveSources } from "./source-strip";
 
 type Nav = PluginScreenProps["navigation"];
@@ -126,7 +127,7 @@ export function OverseerPanel(props: OverseerPanelProps) {
   const setupState = useSetupState(!!o);
   const setup = !!o && !!setupState?.active;
   const { start: startSetup } = useStartSetup(() => undefined);
-  const sendToOverseer = useCallback(async (words: string) => { if (!agent.handle) throw new Error("The Assistant isn't running."); await agent.handle.send(words); inbox.refresh(); }, [agent.handle, inbox]);
+  const sendToOverseer = useCallback(async (words: string) => { if (!agent.handle) throw new Error("The Assistant isn't running."); await sendToAgent(agent.handle, words); inbox.refresh(); }, [agent.handle, inbox]);
 
   // Setup's newest card is its next step: each new one scrolls the conversation to it (its last button stays in view).
   const convoScroll = useRef<unknown>(null);
@@ -198,7 +199,10 @@ export function OverseerPanel(props: OverseerPanelProps) {
       : !shown ? <Spinner color={c.foregroundMuted} size={12} label="Reading the conversation" />
       : shown.empty ? <Text style={t.meta}>Nothing yet. Ask it what needs you, or give it a task for one of your agents.</Text>
       // An ask just sent from the omnibox shows as the last "You" row until the conversation has it.
-      : <SetupProvider theme={theme} send={sendToOverseer}><TurnView turn={shown} theme={theme} compact={compact} full /></SetupProvider>}
+      : <SetupProvider theme={theme} send={sendToOverseer}>
+        {setup && <KeptConnectCard rows={shown.rows} c={c} compact={compact} />}
+        <TurnView turn={shown} theme={theme} compact={compact} full />
+      </SetupProvider>}
     {(o?.state === "running" || echo) && !turn.running && <Spinner color={c.foregroundMuted} size={12} label="The Assistant is working" />}
     {/* Its open ask, after the conversation that led to it. Only something the developer can act on; never "No ask stated". */}
     {b && agentId && overseerCard(b) ? <BriefCard {...({ embedded: true, item: { data: b }, theme, layout: { compact }, agentId, deps: deps.briefDeps } as unknown as Parameters<typeof BriefCard>[0])} /> : null}
@@ -206,7 +210,7 @@ export function OverseerPanel(props: OverseerPanelProps) {
   const convoTitle = !o ? null : <Text accessibilityRole="header" style={sectionHead(c)}>{setup ? "Setting up your sources" : "Conversation"}</Text>;
   // The reply box, drawn as DockedPane's dock (a-focused-field-and-its-send-stay-in-view).
   const reply = chat && started && agentId ? <ReplyBox theme={theme} compact={compact} agentName="the Assistant" placeholder="Ask, or give a task" hint={null} focus={focus} target={{ kind: "overseer" }}
-    onSend={async (words, images) => { await agent.handle!.send(words, images?.length ? { images } : undefined); inbox.refresh(); }} /> : null;
+    onSend={async (words, images) => { await sendToAgent(agent.handle!, words, images?.length ? { images } : undefined); inbox.refresh(); }} /> : null;
   const pad = compact ? 16 : 20;
 
   if (side) return <View testID="follow-up-overseer-panel" onLayout={onLayout} style={{ flex: 1, backgroundColor: c.surface0 }}>

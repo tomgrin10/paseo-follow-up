@@ -65,6 +65,7 @@ test("the-main-agents-load-is-counted: the inbox counts each root turn start by 
   const fromAgent = '<paseo-system version="1" kind="agent-message" message-id="m" source-agent-id="helper" source-agent-title="Docs coordinator">\nDone with the guide.\n</paseo-system>';
   for (const [i, text] of [fromAgent, fromAgent, "Please also update the README.", fromAgent].entries()) { now = T0 + i * MIN; next = text; await inbox.turnStarted({ id: "a1", workspaceId: "w1" }, `t${i}`); }
   assert.deepEqual(load.counts("a1"), { developer: 1, agents: 3, followUp: 0, other: 0, total: 4 });
+  assert.deepEqual(load.writers("a1"), [{ id: "helper", count: 3 }], "named from Paseo's own envelope");
   await (inbox as unknown as { refreshDirectory(): Promise<void> }).refreshDirectory();
   const row = (await inbox.list()).rows.find(r => r.agentId === "a1")!;
   assert.deepEqual(row.load, { threshold: 3, agents: [T0, T0 + MIN, T0 + 3 * MIN], other: [T0 + 2 * MIN] });
@@ -123,6 +124,7 @@ test("the-main-agents-load-is-counted: reports that join a running turn count, e
   assert.equal(requests() - before, 1, "the turn end's own read, nothing more");
   assert.deepEqual(load.counts("a1"), { developer: 1, agents: 6, followUp: 0, other: 0, total: 7 });
   assert.deepEqual(load.times("a1")!.agents, [10, 11, 12, 13, 14, 15].map(m => T0 + m * MIN), "each at the time it arrived");
+  assert.deepEqual(load.writers("a1"), [{ id: "helper", count: 6 }], "who wrote them, whether they started the turn or joined it");
   // A stopped turn reads nothing at its end: what joined it is counted by the next turn's start. Two reports that start
   // a turn together are two.
   add("t3", note(6)); await inbox.turnStarted(root, "t3"); add("t3", note(7)); await inbox.turnEnded(root, { kind: "canceled", reason: "user" }, "t3");
@@ -153,6 +155,17 @@ test("the-main-agents-load-is-counted: a prompt Paseo adds only after the turn s
   assert.deepEqual(load.counts("a1"), { developer: 2, agents: 4, followUp: 0, other: 1, total: 7 });
 });
 
+test("the-main-agents-load-is-counted: who wrote most this hour, busiest first, only other agents", () => {
+  let now = T0; const load = new TurnLoad(() => now);
+  for (const [by, n] of [["fen", 5], ["ash", 3], ["elm", 1]] as const) for (let i = 0; i < n; i++) load.record("main", "agent", T0, false, by);
+  load.record("main", "tom", T0); load.record("main", "agent", T0);
+  for (let i = 0; i < 4; i++) load.record("main", "follow-up", T0, false, "elm");
+  assert.deepEqual(load.writers("main"), [{ id: "fen", count: 5 }, { id: "ash", count: 3 }]);
+  load.record("main", "tom", T0, true); assert.ok(load.startedBy("main", "agent", "ash"));
+  assert.equal(load.writers("main")[1]!.count, 4, "a prompt read late says who wrote it");
+  now = T0 + 61 * MIN; assert.deepEqual(load.writers("main"), []);
+});
+
 test("the-main-agents-load-is-counted: the threshold is agents.json data, set through set_agent_setting", () => {
   assert.equal(parseAgentSettings({ version: 1, roles: {}, agent_messages_per_hour: 20 }).file.agent_messages_per_hour, 20);
   assert.equal(parseAgentSettings({ version: 1, roles: {}, agent_messages_per_hour: 0 }).file.agent_messages_per_hour, undefined);
@@ -166,7 +179,8 @@ test("the-main-agents-load-is-counted: the threshold is agents.json data, set th
 test("the-main-agents-load-is-counted: the advice is a tip (the switch), the counts are facts (the replies keep them)", () => {
   const f = featureById("coordination")!;
   assert.ok(f.gates.some((g: { id: string }) => g.id === "coordination:load"), "the advice is gated by Coordination tips");
-  assert.match(loadLine(14, 20), /^14 of the 20 messages you got this hour came from other agents: give each area a coordinator so its reports stop there\. The developer's own instructions win\.$/);
+  assert.equal(loadLine(14, 20), "14 of the 20 messages you got this hour came from other agents. Ask for one message per finished piece of work, or give that work one lead. The developer's own instructions win.");
+  assert.equal(loadLine(14, 20, { count: 9, titles: ["Docs", "Billing"] }, true), "14 of the 20 messages you got this hour came from other agents, 9 of them from Docs and Billing. Ask for results in their tasks instead, or give that work one lead. The developer's own instructions win.");
   const parsed = syncWorkspaceRpc.output.parse({ workspaceId: "w", synced: true, coordination: loadLine(14, 20) });
   assert.equal(parsed.coordination, loadLine(14, 20), "the reply schema keeps the line");
   const shape = (agentStatusRpc.output as unknown as { shape: Record<string, unknown> }).shape;

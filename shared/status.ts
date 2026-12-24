@@ -2,6 +2,7 @@ import { sendItems } from "./send-words";
 import type { ListBatch as Batch, ListWorkspace as Workspace } from "./list";
 import { completionCheck, CANCEL_CAUSES, FAILED_TURN_HOLD } from "./model";
 import { quotaStop } from "./quota-stop";
+import { conversationFull } from "./full-words";
 import { recoveryBatch } from "./follow-up";
 import { SETTLE_MS, sendDecision } from "./send-decision";
 import { prRef } from "./forge";
@@ -72,8 +73,8 @@ export function compactionDelivered(items: readonly unknown[], agentId: string, 
  * the turn doesn't settle within 2 s (agent-manager `cancelAgentRun`); the margin covers the send's own round trip.
  */
 export const OUR_SEND_CANCEL_MS = 15_000;
-/** Whether a turn that ended canceled at `endedAt` follows Follow-up's own send to that agent (`sentAt`, the send's start). */
-export const ourSendCanceled = (sentAt: number | null | undefined, endedAt: number) => typeof sentAt === "number" && sentAt - 1_000 <= endedAt && endedAt - sentAt <= OUR_SEND_CANCEL_MS;
+/** Whether a turn that ended canceled at `endedAt` follows Follow-up's own send to that agent (`sentAt`, the send's start). `startedAt`, when known: a turn that began after the send is the one it started, so a Stop there is a person's. */
+export const ourSendCanceled = (sentAt: number | null | undefined, endedAt: number, startedAt?: number | null) => typeof sentAt === "number" && !(typeof startedAt === "number" && startedAt >= sentAt) && sentAt - 1_000 <= endedAt && endedAt - sentAt <= OUR_SEND_CANCEL_MS;
 /** Only the developer's own Stop pauses Follow-up. When unsure it doesn't: a missed pause is cheap, a stuck one silently stops repairs. */
 export const cancelHolds = (cause: CancelCause) => cause === "stop";
 export type TurnOutcome = { kind: "completed" } | { kind: "failed"; error: { message: string } } | { kind: "canceled"; reason: string };
@@ -84,10 +85,12 @@ export type TurnOutcome = { kind: "completed" } | { kind: "failed"; error: { mes
  */
 export function holdOnTurnEnd(w: Workspace, e: { agentId: string; turnId: string | null; at: string; outcome: TurnOutcome; prompt: string | null; newerTurn: boolean; compaction?: boolean; ourSend?: boolean }): boolean {
   if (w.mainAgentId !== e.agentId || e.outcome.kind === "completed") return false;
+  // A newer turn began, so a hold that stands now is that turn's Stop or the developer's own: this older end says nothing about it.
+  if (e.newerTurn && w.hold) return false;
   if (e.outcome.kind === "canceled" && !cancelHolds(cancelCause({ reason: e.outcome.reason, prompt: e.prompt, newerTurn: e.newerTurn, compaction: e.compaction, ourSend: e.ourSend }))) return false;
   const kind = e.outcome.kind;
   const quota = e.outcome.kind === "failed" && !!quotaStop(e.outcome.error.message);
-  w.hold = interruptionHold(kind); w.interruption = { turnId: e.turnId, at: e.at, kind, agentId: e.agentId, ...(kind === "canceled" ? { cause: "stop" as const } : {}), ...(quota ? { quota: true } : {}) }; w.completion = null; w.declaration = null;
+  w.hold = interruptionHold(kind); w.interruption = { turnId: e.turnId, at: e.at, kind, agentId: e.agentId, ...(kind === "canceled" ? { cause: "stop" as const } : {}), ...(quota ? { quota: true } : {}), ...(e.outcome.kind === "failed" && conversationFull(e.outcome.error.message) ? { full: true } : {}) }; w.completion = null; w.declaration = null;
   return true;
 }
 /**

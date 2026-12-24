@@ -1,9 +1,11 @@
 // The developer's Slack DMs into Follow-up (docs/channels.md#slack): batched, delivered once by key, answers in the
-// thread, a reply in an agent's thread back to that agent. Against the local fake; every id and string is invented.
+// thread, every reply to the Assistant with what the thread's agents said (everything-goes-to-the-assistant). Against the local fake; every id and string is invented.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { ChannelTarget } from "../shared/channel";
+import { threadOf, type ChannelAuthor } from "../shared/channel";
+import { ownWords } from "../shared/agent-text.mjs";
 import type { SlackMessage } from "../server/slack";
 import { slackApi } from "../server/slack-api";
 import { SlackInbound, messageBlocks } from "../server/slack-inbound";
@@ -20,12 +22,12 @@ const msg = (text: string, o: Partial<SlackMessage> = {}): SlackMessage => {
 
 async function rig(t: { after(fn: () => unknown): void }, fake: FakeSlack, o: { app?: string; fail?: () => boolean; quietMs?: number; firstMs?: number; member?: () => string | null; write?: (path: string, text: string) => Promise<void> } = {}) {
   const dir = await tempDir(t as never, "slack-in-");
-  const delivered: { target: ChannelTarget; text: string; key: string }[] = [];
+  const delivered: { text: string; key: string }[] = [];
   const api = slackApi({ token: fake.botToken, base: fake.base });
   let app = o.app ?? "appkey1";
   const make = () => new SlackInbound({
     directory: join(dir, "slack"), app: async () => app, withApi: fn => fn(api),
-    deliver: async (target, text, key) => { if (o.fail?.()) throw new Error("queue down"); if (!delivered.some(d => d.key === key)) delivered.push({ target, text, key }); },
+    deliver: async (text, key) => { if (o.fail?.()) throw new Error("queue down"); if (!delivered.some(d => d.key === key)) delivered.push({ text, key }); },
     filter: text => text.includes("SECRET") ? null : text,
     quietMs: o.quietMs ?? 200, firstMs: o.firstMs ?? 20, retryMs: 20,
     ...(o.member ? { member: async () => o.member!() } : {}), ...(o.write ? { write: o.write } : {}),
@@ -42,8 +44,8 @@ test("slack inbound: a lone DM goes to the Assistant once, framed as a Slack mes
   await r.inbound.message(m);
   await r.inbound.message(m);
   await until(() => r.delivered.length === 1, "the batch delivered");
-  assert.deepEqual(r.delivered[0].target, { kind: "assistant" });
   assert.match(r.delivered[0].text, /is the acme deploy green\?/);
+  assert.ok(r.delivered[0].text.includes(`\n\n[thread] Slack thread ${m.ts}\n\nis the acme`), "the thread by its id, its own words not said twice");
   assert.match(r.delivered[0].text, /slack_send/);
   assert.equal(r.delivered[0].key, `slack:appkey1:${DM}:${m.ts}-${m.ts}`);
   assert.deepEqual(await r.inbound.pending(), { items: 0, batches: 0 });
@@ -69,6 +71,20 @@ test("slack inbound: a failed delivery retries the same frozen batch under the s
   assert.equal(r.delivered[0].key, `slack:appkey1:${DM}:${m.ts}-${m.ts}`);
 });
 
+test("slack inbound (everything-goes-to-the-assistant): a waiting message is saved with its target, which a version before 2.11.0 reads after a rollback", async t => {
+  const fake = await fakeSlack(); t.after(() => fake.close());
+  let down = true;
+  const r = await rig(t, fake, { firstMs: 120, fail: () => down });
+  const saved = async () => JSON.parse(await readFile(join(r.dir, "slack", "inbound.json"), "utf8"));
+  await r.inbound.message(msg("keep me"));
+  assert.deepEqual((await saved()).items.map((i: { target: unknown }) => i.target), [{ kind: "assistant" }], "still collecting");
+  await until(async () => (await saved()).batches.length === 1, "the frozen batch");
+  const [batch] = (await saved()).batches;
+  assert.deepEqual([batch.target, ...batch.items.map((i: { target: unknown }) => i.target)], [{ kind: "assistant" }, { kind: "assistant" }]);
+  down = false;
+  await until(() => r.delivered.length === 1, "delivered once it can");
+});
+
 test("slack inbound: a restart resumes a frozen batch without losing or repeating it", async t => {
   const fake = await fakeSlack(); t.after(() => fake.close());
   let down = true;
@@ -82,13 +98,13 @@ test("slack inbound: a restart resumes a frozen batch without losing or repeatin
   await until(() => r.delivered.length === 1, "delivered after the restart");
 });
 
-test("slack inbound: answers go in the thread at most once per key, and a reply in an agent's thread goes to that agent", async t => {
+test("slack inbound: answers go in the thread at most once per key, and a reply there brings the agent's words to the Assistant once", async t => {
   const fake = await fakeSlack(); t.after(() => fake.close());
   const r = await rig(t, fake);
   const first = msg("how is the acme-api PR?");
   await r.inbound.message(first);
   await until(() => r.delivered.length === 1, "first delivered");
-  const agent: ChannelTarget = { kind: "agent", agentId: "agent-acme-1", label: "acme-api" };
+  const agent: ChannelAuthor = { kind: "agent", agentId: "agent-acme-1", label: "acme-api", workspace: "ws-acme" };
   const sent = await r.inbound.reply("*Green*, merging soon.", "answer-1", agent);
   assert.equal(sent.sent, true);
   const again = await r.inbound.reply("*Green*, merging soon.", "answer-1", agent);
@@ -100,10 +116,66 @@ test("slack inbound: answers go in the thread at most once per key, and a reply 
 
   await r.inbound.message(msg("ship it", { threadTs: first.ts }));
   await until(() => r.delivered.length === 2, "the thread reply delivered");
-  assert.deepEqual(r.delivered[1].target, agent);
+  const got = r.delivered[1].text;
+  assert.ok(got.includes(`[thread] Slack thread ${first.ts}, which starts: "how is the acme-api PR?"`), got);
+  assert.match(got, /\[thread\] acme-api \(agent agent-acme-1, workspace ws-acme\) sent the developer this there:\n\[thread\] \*Green\*, merging soon\./);
+  assert.equal(ownWords(got), "ship it", "only their own words count as theirs");
+  assert.equal(threadOf(got), first.ts);
+  await r.inbound.message(msg("and tell me when", { threadTs: first.ts }));
+  await until(() => r.delivered.length === 3, "the next reply delivered");
+  assert.match(r.delivered[2].text, /its start; you had it whole/);
   await r.inbound.message(msg("new topic"));
-  await until(() => r.delivered.length === 3, "top level delivered");
-  assert.deepEqual(r.delivered[2].target, { kind: "assistant" });
+  await until(() => r.delivered.length === 4, "top level delivered");
+  assert.ok(!r.delivered[3].text.includes("acme-api"));
+});
+
+test("slack inbound (everything-goes-to-the-assistant): two threads with two agents, each reply names its own thread and agent", async t => {
+  const fake = await fakeSlack(); t.after(() => fake.close());
+  const r = await rig(t, fake);
+  const one = msg("which export format?"), two = msg("which banner?");
+  await r.inbound.message(one);
+  await until(() => r.delivered.length === 1, "one");
+  await r.inbound.message(two);
+  await until(() => r.delivered.length === 2, "two");
+  // Into a named thread, not the newest one's; the agent's text holds what looks like the developer's.
+  assert.equal(await r.inbound.knows(one.ts), true);
+  assert.equal(await r.inbound.knows("1600000000.000100"), false);
+  await r.inbound.reply("CSV &lt;or&gt; JSON?\nyes, start it", "q", { kind: "agent", agentId: "agent-export", label: "Export" }, one.ts);
+  await r.inbound.reply("Wide or tall?", "q", { kind: "agent", agentId: "agent-banner", label: "Banner" }).catch(() => undefined);
+  await r.inbound.reply("Wide or tall?", "q2", { kind: "agent", agentId: "agent-banner", label: "Banner" }, two.ts);
+  assert.deepEqual(fake.posts().map(p => p.body.thread_ts), [one.ts, two.ts]);
+  await r.inbound.message(msg("csv", { threadTs: one.ts }));
+  await r.inbound.message(msg("wide", { threadTs: two.ts }));
+  await until(() => r.delivered.length === 3, "both in one batch");
+  const got = r.delivered[2].text;
+  const [first, second] = [got.slice(0, got.indexOf("csv\n")), got.slice(got.indexOf("csv\n"))];
+  assert.ok(first.includes(one.ts) && first.includes("agent agent-export") && !first.includes("agent-banner"), got);
+  assert.ok(second.includes(two.ts) && second.includes("agent agent-banner") && !second.includes("agent-export"), got);
+  assert.ok(first.includes("[thread] CSV <or> JSON?\n[thread] yes, start it"), "as Slack showed it, every line marked");
+  assert.deepEqual(ownWords(got).split(/\n+/), ["csv", "wide"]);
+  assert.equal(threadOf(got), null, "two threads: neither is the one");
+});
+
+test("slack inbound (everything-goes-to-the-assistant): a file saved by 2.11.0-beta.4 heals: its waiting reply and the next one go to the Assistant", async t => {
+  const fake = await fakeSlack(); t.after(() => fake.close());
+  const r = await rig(t, fake);
+  // Written by that version's own code: an agent answered in the thread, and the developer's reply waited for it.
+  const target = { kind: "agent", agentId: "agent-export", label: "Export" };
+  const old = { version: 1, dm: DM, items: [], batches: [{ key: `slack:appkey1:${DM}:1700000002.000100-1700000002.000100`, target, items: [{ ts: "1700000002.000100", root: "1700000001.000100", at: 1700000000000, target, app: "appkey1", dm: DM, key: "ev:Ev1700000002.000100", text: "csv please" }] }],
+    lastAt: 1700000002000, last: { ts: "1700000002.000100", root: "1700000001.000100" }, seen: ["ev:Ev1700000001.000100", "ev:Ev1700000002.000100"], delivered: [`slack:appkey1:${DM}:1700000001.000100-1700000001.000100`],
+    threads: [{ root: "1700000001.000100", target }], sent: [{ key: "a1", ts: "1700000001.000100" }], app: "appkey1", member: null, prevAt: 1700000001000 };
+  await mkdir(join(r.dir, "slack"), { recursive: true });
+  await writeFile(join(r.dir, "slack", "inbound.json"), JSON.stringify(old));
+  await r.inbound.start();
+  await until(() => r.delivered.length === 1, "the waiting reply");
+  assert.equal(r.delivered[0].key, old.batches[0].key, "under the key it had, so never twice");
+  assert.match(r.delivered[0].text, /Slack thread 1700000001\.000100\n\[thread\] Export \(agent agent-export\) sent the developer this there; its words weren't kept\.[\s\S]*\n\ncsv please\n/);
+  assert.equal(ownWords(r.delivered[0].text), "csv please");
+  await r.inbound.message(msg("and gzip it", { ts: "1700000903.000100", threadTs: "1700000001.000100" }));
+  await until(() => r.delivered.length === 2, "the next reply");
+  assert.match(r.delivered[1].text, /agent agent-export/);
+  const kept = await readFile(join(r.dir, "slack", "inbound.json"), "utf8");
+  assert.ok(!kept.includes('"kind":"agent"'), "the old pointers are gone from the file");
 });
 
 test("slack inbound: the filter can drop an answer, and nothing is sent before the developer wrote", async t => {
@@ -123,7 +195,7 @@ test("slack inbound: a file with no words gets one note that names it and goes n
   await r.inbound.message(clip);
   await r.inbound.message(clip);
   await until(() => fake.posts().length === 1, "the note");
-  assert.equal(fake.posts()[0].body.text, "An image (plan.png) didn't arrive: only text and one voice clip of your own per message reach Follow-up from Slack.");
+  assert.equal(fake.posts()[0].body.text, "An image (plan.png) didn't arrive: only text, images and one voice clip of your own per message reach Follow-up from Slack.");
   assert.equal(fake.posts()[0].body.thread_ts, clip.ts);
   assert.equal(r.delivered.length, 0);
 });
@@ -135,7 +207,7 @@ test("slack inbound: another app's state never carries over", async t => {
   await r.inbound.message(m);
   await until(() => r.delivered.length === 1, "delivered");
   r.setApp("appkey2");
-  assert.equal(await r.inbound.dm(), DM);
+  assert.equal(await r.inbound.dm(), null, "that DM is with the other app");
   await assert.rejects(r.inbound.reply("x", "k", { kind: "assistant" }), /hasn't written/);
 });
 
@@ -279,4 +351,25 @@ test("slack inbound: messages collected under one app never merge with the next 
   await r.inbound.message(two);
   await until(() => r.delivered.length === 2, "two batches");
   assert.deepEqual(r.delivered.map(d => d.key).sort(), [`slack:appkey1:${DM}:${one.ts}-${one.ts}`, `slack:appkey2:D0ACMEDM02:${two.ts}-${two.ts}`]);
+});
+
+test("slack-link-opens-the-chat: the DM is only this app's and this member's, and a state from before members were kept still counts", async t => {
+  const fake = await fakeSlack(); t.after(() => fake.close());
+  let member: string | null = null;
+  const r = await rig(t, fake, { member: () => member });
+  await r.inbound.message(msg("hello"));
+  assert.equal(await r.inbound.dm(), null, "no member: nobody's DM");
+  member = FAKE_DEVELOPER;
+  await r.inbound.message(msg("hello again"));
+  assert.equal(await r.inbound.dm(), DM);
+  r.setApp("appkey2");
+  assert.equal(await r.inbound.dm(), null, "another app: that DM isn't with it");
+  r.setApp("appkey1");
+  assert.equal(await r.inbound.dm(), DM, "asking changed nothing");
+  await until(() => r.delivered.length > 0, "delivered");
+  r.inbound.stop();
+  const file = join(r.dir, "slack", "inbound.json"), saved = JSON.parse(await readFile(file, "utf8"));
+  delete saved.member; await writeFile(file, JSON.stringify(saved));
+  const again = r.make(); t.after(() => again.stop());
+  assert.equal(await again.dm(), DM);
 });

@@ -16,7 +16,8 @@ export const SOURCE_HOSTS = ["http", "mcpproxy", "claude", "codex", "pi"] as con
 export type SourceHost = typeof SOURCE_HOSTS[number];
 
 /** A server the agent CLI lists, with the CLI's own health. `connector`: a claude.ai connector (its sign-in is on claude.ai). */
-export type FoundServer = { name: string; host: "claude" | "codex" | "pi"; state: "connected" | "sign-in" | "failed" | "pending"; connector: boolean };
+/** `http`: Codex reaches it by address, not a command (its reads switch the others off by kind). */
+export type FoundServer = { name: string; host: "claude" | "codex" | "pi"; state: "connected" | "sign-in" | "failed" | "pending"; connector: boolean; http?: true; /** Its tools' own names, when the CLI's list has them (Pi). */ tools?: string[] };
 
 const CONNECTOR = /^claude\.ai /;
 
@@ -36,20 +37,38 @@ export function parseClaudeMcpList(text: string): FoundServer[] {
   return out;
 }
 
+/**
+ * Whether `claude auth status` may be asked: since 2.1.317. Before 2.1.41 the words would be a prompt, and in between it
+ * could exit before a slow token refresh was saved, which signed the developer out.
+ */
+export function claudeAuthStatusIsSafe(version: string): boolean {
+  const m = /(\d+)\.(\d+)\.(\d+)/.exec(version);
+  if (!m) return false;
+  const [a, b, c] = m.slice(1).map(Number);
+  return a !== 2 ? a > 2 : b !== 1 ? b > 1 : c >= 317;
+}
+/** `claude auth status --json`: signed in with a claude.ai account, the only login that brings claude.ai connectors. */
+export function claudeAiLogin(text: string): boolean {
+  try {
+    const v = JSON.parse(text.slice(Math.max(0, text.indexOf("{")))) as { loggedIn?: unknown; authMethod?: unknown };
+    return v.loggedIn === true && v.authMethod === "claude.ai";
+  } catch { return false; }
+}
+
 /** `codex mcp list --json`: enabled servers; Codex doesn't health-check them, so a server with no login yet needs a sign-in. */
 export function parseCodexMcpList(text: string): FoundServer[] {
   let list: unknown;
   try { list = JSON.parse(text.slice(Math.max(0, text.indexOf("[")))); } catch { return []; }
   if (!Array.isArray(list)) return [];
   return list.flatMap(s => {
-    const o = s as { name?: unknown; enabled?: unknown; auth_status?: unknown } | null;
+    const o = s as { name?: unknown; enabled?: unknown; auth_status?: unknown; transport?: { type?: unknown } | null } | null;
     if (!o || typeof o.name !== "string" || !o.name.trim() || o.enabled === false) return [];
-    return [{ name: o.name.trim(), host: "codex" as const, state: o.auth_status === "not_logged_in" ? "sign-in" as const : "connected" as const, connector: false }];
+    return [{ name: o.name.trim(), host: "codex" as const, state: o.auth_status === "not_logged_in" ? "sign-in" as const : "connected" as const, connector: false, ...(typeof o.transport?.type === "string" && o.transport.type !== "stdio" ? { http: true as const } : {}) }];
   });
 }
 
 /**
- * `pi mcp list --json` (Pi 0.99+): `{ servers: [{ name, enabled, state }] }`, each enabled server health-checked.
+ * `pi mcp list --json` (Pi 0.99+): `{ servers: [{ name, enabled, state, tools }] }`, each enabled server health-checked.
  * A disabled one is left out, as Codex's are.
  */
 export function parsePiMcpList(text: string): FoundServer[] {
@@ -57,10 +76,10 @@ export function parsePiMcpList(text: string): FoundServer[] {
   try { list = (JSON.parse(text.slice(Math.max(0, text.indexOf("{")))) as { servers?: unknown }).servers; } catch { return []; }
   if (!Array.isArray(list)) return [];
   return list.flatMap(s => {
-    const o = s as { name?: unknown; enabled?: unknown; state?: unknown } | null;
+    const o = s as { name?: unknown; enabled?: unknown; state?: unknown; tools?: unknown } | null;
     if (!o || typeof o.name !== "string" || !o.name.trim() || o.enabled === false || o.state === "disabled") return [];
     const state = o.state === "connected" ? "connected" as const : o.state === "needs-auth" ? "sign-in" as const : "failed" as const;
-    return [{ name: o.name.trim(), host: "pi" as const, state, connector: false }];
+    return [{ name: o.name.trim(), host: "pi" as const, state, connector: false, ...(Array.isArray(o.tools) ? { tools: o.tools.filter((t): t is string => typeof t === "string") } : {}) }];
   });
 }
 
@@ -80,13 +99,18 @@ export function parsePiMcpConfig(text: string): FoundServer[] {
 
 /** `pi mcp` came in Pi 0.99.0. An older Pi would take "mcp list" as a prompt, so only this version text gets asked. */
 export function piHasMcpList(versionText: string): boolean {
+  return atLeast(versionText, [0, 99, 0]);
+}
+/** Pi makes Follow-up's reads itself, with no model, from 1.0.4 (server/cli-reads.ts). */
+export const piReadsItself = (versionText: string): boolean => atLeast(versionText, [1, 0, 4]);
+function atLeast(versionText: string, min: readonly number[]): boolean {
   const m = /(\d+)\.(\d+)\.(\d+)/.exec(versionText);
   if (!m) return false;
-  const [major, minor] = [Number(m[1]), Number(m[2])];
-  return major > 0 || minor >= 99;
+  const i = min.findIndex((n, k) => Number(m[k + 1]) !== n);
+  return i < 0 || Number(m[i + 1]) > min[i];
 }
 
-/** Every CLI's servers, Claude Code's first, then Codex's, then Pi's: a name two list is the first one's (Claude Code is the one that can read). */
+/** Every CLI's servers, Claude Code's first, then Codex's, then Pi's: a name two list is the first one's. */
 export function mergeFound(...lists: readonly (readonly FoundServer[])[]): FoundServer[] {
   const names = new Set<string>();
   const out: FoundServer[] = [];

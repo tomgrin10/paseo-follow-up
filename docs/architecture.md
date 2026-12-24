@@ -79,6 +79,12 @@ writes still commit once; agents' calls and the engine keep the old order (the r
 audit: a click's write during a slow GitHub read showed on Home only once the tick ended.
 `tests/store-developer-lane.test.ts`.
 
+**An agent's write never waits on a tick** (`an-agent-write-never-waits-on-a-tick`). An agent's own call (a task's
+status, a question, a brief) takes a lane of its own (`agentWrite`): the bridge's RPCs in `asked` and the native tools
+in `invoke`. It commits during a tick like a click's, so the lists on screen show it at once, but its reply still comes
+after `onChanged`, because the agent's next step may read `scopes.json`. Only the tick's own writes and the worker's
+background ones are held. `tests/store-agent-lane.test.ts`.
+
 **An ack never waits on the disk** (`an-ack-never-waits-on-the-disk`). No client RPC's reply waits on an fsync, and no
 read queues behind a write in flight. The settings files the developer saves (`reviewers.json`, `agents.json`,
 `pr-workflow.json`) and `inbox.json` keep their value in memory, validated and authoritative (a validation error still
@@ -109,7 +115,7 @@ Answers that the client polls are kept small:
   `patch: true` to `follow.list` or `follow.workspaces-feed` gets a change inside a workspace it holds as a patch
   (`shared/list.ts` `diffEntry`): changed top-level fields, and for each list whose items have an id (`key` for PRs,
   `id` for the rest) the changed or new items, the ids that left and the order when it isn't the old order plus new
-  items. `ListCache` keeps each workspace's previous entry and the revision it became current at, makes a patch once
+  items. With `maps: true` too, a record by id (`taskAgents`) goes as the keys that changed or left. `ListCache` keeps each workspace's previous entry and the revision it became current at, makes a patch once
   per change, and sends the whole entry instead when the client's copy isn't that version or the patch is over
   `PATCH_MAX_SHARE` of it. The patch names its base (`from`..`to`); `client/live.tsx` applies it (`applyEntryPatch`,
   then the contract's schema) only to the copy it got from the worker at a revision in that range, and otherwise reads
@@ -382,6 +388,11 @@ A brand-new agent's first session gets the same treatment as any later one. Pase
 it lists the agent it is creating, so when the workspace is followed by default, discovery counts the opening agent
 from the request (`discover(..., opening)`) and tracks the workspace with it as the main agent in that session
 (invariant 118).
+
+Paseo starts its plugins before it answers connections, so an agent can open while the worker can't read Paseo at all.
+`server/missed-opens.ts` remembers that workspace and asks again until Paseo answers, then follows it if it would have
+been followed at its open and still would be (`a-missed-open-is-followed-later`). It doesn't wait for the engine's
+tick, which the governor holds on a busy machine.
 
 `withTools` then attaches the matching tool set natively, or through the per-launch stdio bridge, and sets the
 `FOLLOW_UP_*` env flags that the hook reads. The full list is in [hooks.md](hooks.md#env-flags). `withWait` adds Wait's tools to every interactive Claude session on top ([wait.md](wait.md)).

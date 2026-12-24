@@ -6,7 +6,7 @@ import { useKept } from "./kept";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useGrowHeight } from "./grow";
 import { Platform, View, useWindowDimensions, type ViewStyle } from "react-native";
-import { CopyButton } from "./copy-text";
+import { CopyBlock } from "./copy-text";
 import { Pressable, Text } from "./text";
 import { type PluginHostProps } from "@getpaseo/plugin/client";
 import { useRoutedRpc as useRpc } from "./fleet";
@@ -14,14 +14,14 @@ import { Icon } from "@getpaseo/plugin/client/ui";
 import { BRAND_ICONS } from "./brand-icons";
 import { ScrollView } from "./keyboard";
 import { Field as TextField } from "./field";
-import { AttachImageButton, ImageField, useImageAttachments, type ImageAttachments } from "./image-attach";
-import { imagesWord } from "../shared/images";
+import { AttachImageButton, ImageField, STILL_READING, useImageAttachments, type ImageAttachments } from "./image-attach";
+import { imagesWord, imageTitle, ourLine } from "../shared/images";
 import { agentSettingsRpc, dispatchPreviewRpc, dispatchRecordsRpc, dispatchRpc, dispatchSettingsRpc, dispatchSourcesRpc, dispatchUndoRpc, setDispatchSettingsRpc } from "../shared/contracts";
 import type { ActionAgent, DispatchPlan, DispatchRecord, DispatchSources } from "../shared/dispatch";
 import type { Catalog } from "../shared/agent-settings";
 import { isMac } from "../shared/search-key";
 import {
-  NEW_FIELD_ID, actionBar, homeRecords, keyTarget, kindIcon, moveSelection, newKey, newRows, recordLine, rowSource, sourceLine, targetLine,
+  NEW_FIELD_ID, actionBar, homeRecords, keyTarget, kindIcon, moveSelection, newKey, newRows, recordLine, retryOf, rowSource, sourceLine, targetLine,
   UNDO_MINUTES, type NewRow,
   ambiguousNote,
 } from "../shared/new-view";
@@ -170,6 +170,8 @@ function Field({ label, children, c, compact, reason }: { label: string; childre
 function KindGlyph({ kind, size = 14, color }: { kind: DispatchPlan["source"]["kind"]; size?: number; color: string }) {
   return kind === "linear" ? <Icon icon={BRAND_ICONS.linear} size={size - 2} color={color} /> : <Icon name={kindIcon(kind)} size={size} color={color} />;
 }
+/** A source's own icon: work that is only images shows an image, not the text mark. */
+const SourceGlyph = ({ source, images, color }: { source: DispatchPlan["source"]; images: number; color: string }) => ourLine(source.body, images) ? <Icon name="Image" size={14} color={color} /> : <KindGlyph kind={source.kind} color={color} />;
 
 type Overrides = { projectId?: string; base?: string; branch?: string; title?: string; workspace?: "worktree" | "local"; agent?: ActionAgent; note?: string };
 type Open = null | "project" | "base" | "workspace" | "branch" | "title" | "agent" | "note";
@@ -180,8 +182,8 @@ function SourceCard({ plan, c, compact, images = 0 }: { plan: DispatchPlan; c: C
   const body = s.kind === "text" ? "" : s.body.replace(/\s+/g, " ").trim();
   return <View style={{ borderWidth: 1, borderColor: c.border, borderRadius: 10, padding: compact ? 14 : 14, gap: 6, backgroundColor: c.surface1 }}>
     <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-      <KindGlyph kind={s.kind} color={c.foregroundMuted} />
-      <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{sourceLine(s)}{images ? ` · ${imagesWord(images)}` : ""}</Text>
+      <SourceGlyph source={s} images={images} color={c.foregroundMuted} />
+      <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{sourceLine(s, images)}</Text>
       {/* Linear's state is a fact, not an ask: neutral like the team tag (amber is the project card's alone). */}
       {s.state && <View style={{ paddingHorizontal: 6, borderRadius: 4, backgroundColor: c.surface2 }}><Text style={{ color: c.foreground, fontSize: 12 }}>{s.state}</Text></View>}
       {s.team && <View style={{ paddingHorizontal: 6, borderRadius: 4, backgroundColor: c.surface2 }}><Text style={{ color: c.foregroundMuted, fontSize: 12 }}>Team {s.team}</Text></View>}
@@ -276,16 +278,13 @@ function Preview({ plan, overrides, setOverrides, c, compact, busy, catalog, loa
         {!compact && <Text style={{ color: c.foregroundMuted, fontSize: 12, flex: 1 }}>what the agent gets as its first message</Text>}
         {!compact && <Kbd c={c} label={isMac() ? "⌘I" : "Ctrl I"} />}
       </Pressable>
-      {instructions && <View style={{ borderRadius: 8, backgroundColor: c.surface1, borderWidth: 1, borderColor: c.border, padding: 12, gap: 8 }}>
+      {instructions && <CopyBlock text={plan.instructions} colors={c} style={{ borderRadius: 8, backgroundColor: c.surface1, borderWidth: 1, borderColor: c.border, gap: 8 }}>{right => <>
         {/* Its own scroll past ~16 lines, so opening it always shows the start and the pane scrolls to it (NewDialog). */}
-        <ScrollView style={{ maxHeight: compact ? 320 : 280 }} nestedScrollEnabled>
+        <ScrollView style={{ maxHeight: compact ? 320 : 280 }} contentContainerStyle={{ paddingRight: right }} nestedScrollEnabled>
           <Text selectable style={{ color: c.foreground, fontSize: 12, lineHeight: 18, fontFamily: MONO }}>{plan.instructions}</Text>
         </ScrollView>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <Text style={{ flex: 1, color: c.foregroundMuted, fontSize: 12 }}>Follow-up then adds its usual workspace instructions.</Text>
-          <CopyButton text={plan.instructions} colors={c} compact={compact} />
-        </View>
-      </View>}
+        <Text style={{ paddingRight: 12, color: c.foregroundMuted, fontSize: 12 }}>Follow-up then adds its usual workspace instructions.</Text>
+      </>}</CopyBlock>}
       {open === "note" || overrides.note ? <ImageField model={img} theme={{ colors: c }} compact={compact} row={compact}><DictatedField theme={{ colors: c } as Theme} compact={compact} multiline autoFocus={open === "note"} value={overrides.note ?? ""} onChangeText={note => set({ note })} placeholder="A note for the agent" placeholderTextColor={c.foregroundMuted} accessibilityLabel="Note for the agent"
         style={{ minHeight: 64, borderWidth: 1, borderColor: c.border, borderRadius: 8, padding: 10, color: c.foreground, backgroundColor: c.surface0, fontSize: 13, textAlignVertical: "top" }} /></ImageField>
         : <Pressable accessibilityRole="button" accessibilityLabel="Add a note for the agent" onPress={() => setOpen("note")} style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: 44 }}>
@@ -326,6 +325,7 @@ function HostRow({ options, chosen, why, moved, onPick, c, compact, tr }: { opti
 // ---------- the list ----------
 
 /** `picked`: the project picked for the selected row in this dialog ("→ web"), which its route line shows at once. */
+const wordsRow = (row: { images?: number }) => !row.images ? "Start from your words" : row.images === 1 ? "Start from your image" : "Start from your images";
 function ListRow({ row, selected, c, compact, onPress, chevron, picked }: { row: NewRow; selected: boolean; c: Colors; compact: boolean; onPress: () => void; chevron: boolean; picked?: string | null }) {
   const base = (s: Hover): ViewStyle => ({ flexDirection: "row", alignItems: "flex-start", gap: 10, paddingVertical: compact ? 12 : 9, paddingHorizontal: compact ? 16 : 12, borderLeftWidth: 2,
     borderLeftColor: selected ? c.foreground : "transparent", backgroundColor: selected ? c.surface2 : s.hovered ? c.surface1 : "transparent", borderRadius: compact ? 0 : 6, minHeight: compact ? 56 : 0 });
@@ -333,10 +333,10 @@ function ListRow({ row, selected, c, compact, onPress, chevron, picked }: { row:
     <Icon name="Search" size={15} color={c.foregroundMuted} />
     <Text numberOfLines={1} style={{ color: c.foreground, fontSize: compact ? 14 : 13, flex: 1 }}>Search all of Linear for “{row.query}”</Text>
   </Pressable>;
-  if (row.kind === "words") return <Pressable accessibilityRole="button" accessibilityState={{ selected }} accessibilityLabel={`Start from your words: ${row.title}`} onPress={onPress} style={base}>
-    <Icon name="Type" size={15} color={c.foregroundMuted} />
+  if (row.kind === "words") return <Pressable accessibilityRole="button" accessibilityState={{ selected }} accessibilityLabel={`${wordsRow(row)}: ${row.title}`} onPress={onPress} style={base}>
+    <Icon name={row.images ? "Image" : "Type"} size={15} color={c.foregroundMuted} />
     <View style={{ flex: 1, minWidth: 0 }}>
-      <Text numberOfLines={1} style={{ color: c.foreground, fontSize: compact ? 15 : 13 }}>Start from your words</Text>
+      <Text numberOfLines={1} style={{ color: c.foreground, fontSize: compact ? 15 : 13 }}>{wordsRow(row)}</Text>
       <Text numberOfLines={1} style={{ color: c.foregroundMuted, fontSize: 12 }}>{row.title}</Text>
     </View>
     {chevron && <Icon name="ChevronRight" size={16} color={c.foregroundMuted} />}
@@ -578,10 +578,15 @@ export function NewDialog({ request, theme, layout, navigation, onClose, openSet
 
   const shown = searched && searched.query === query.trim() ? searched.sources : sources;
   const [foldOpen, setFoldOpen] = useState(false);
-  const { rows, selected: preselected, empty } = useMemo(() => newRows(shown, query, now, foldOpen), [shown, query, now, foldOpen]);
+  // Images on the task field, not the note's: those go with whatever row is picked.
+  const [taskImages, setTaskImages] = useState(0);
+  const { rows, selected: preselected, empty } = useMemo(() => newRows(shown, query, now, foldOpen, taskImages), [shown, query, now, foldOpen, taskImages]);
   const selected = picked && rows.some(r => r.id === picked) ? picked : preselected;
   const row = rows.find(r => r.id === selected) ?? null;
   const source = rowSource(row);
+  // Work that is only images is titled by when they were added; a title typed here wins.
+  const [imagesAt, setImagesAt] = useState(0);
+  const imageNames = row?.kind === "words" && row.images && imagesAt ? { title: imageTitle(row.images, imagesAt) } : {};
   // A new row starts from its own defaults: the overrides belonged to the last one. Typing more words is the same row
   // (the preview stays steady), so a picked project, agent or note survives the next keystroke.
   const rowId = row?.id ?? null;
@@ -600,12 +605,12 @@ export function NewDialog({ request, theme, layout, navigation, onClose, openSet
     if (!source || !hostSettled) return;
     const n = ++seq.current;
     const t = setTimeout(() => {
-      readPreview({ source, ...overrides, note: overrides.note || undefined }).then(p => { if (n === seq.current) { setPlanFor(prev => samePlan(prev, source, rowId, p as DispatchPlan)); setPlanError(null); } })
+      readPreview({ source, ...imageNames, ...overrides, note: overrides.note || undefined }).then(p => { if (n === seq.current) { setPlanFor(prev => samePlan(prev, source, rowId, p as DispatchPlan)); setPlanError(null); } })
         .catch(e => { if (n === seq.current) setPlanError(errorText(e)); });
     }, planFor?.source === source || planFor?.rowId === rowId ? 150 : 0);
     return () => clearTimeout(t);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [source, JSON.stringify(overrides), host?.hostId, hostSettled]);
+  }, [source, imageNames.title, JSON.stringify(overrides), host?.hostId, hostSettled]);
   // The preview on screen is the selected row's: another row's shows nothing until its own arrives, and the same row
   // keeps its last preview while the next one loads (typing never blanks it, preview-stays-while-typing).
   const planNow = steadyPlan(planFor, source, rowId);
@@ -615,6 +620,10 @@ export function NewDialog({ request, theme, layout, navigation, onClose, openSet
   // agent's first message. Who takes them is the agent this dispatch starts (the Agent chip, else the action's).
   const imageProvider = overrides.agent?.provider ?? planNow?.agentPick.picked?.provider ?? null;
   const img = useImageAttachments({ target: imageProvider ? { kind: "provider", provider: imageProvider } : null });
+
+  const onTask = useRef(false);
+  const taskImg = useMemo<ImageAttachments>(() => ({ ...img, add: incoming => { onTask.current = true; setImagesAt(Date.now()); return img.add(incoming); } }), [img]);
+  useEffect(() => { if (!img.images.length) onTask.current = false; setTaskImages(onTask.current ? img.images.length : 0); }, [img.images.length]);
 
   const search = () => {
     const q = query.trim(); if (!q) return;
@@ -630,14 +639,14 @@ export function NewDialog({ request, theme, layout, navigation, onClose, openSet
       const shownGuess = planNow?.where.how === "words" && !overrides.projectId && planNow.where.projectId ? { projectId: planNow.where.projectId } : {};
       // The toast reads and undoes on the host the dispatch went to, whatever the dialog shows after it closes.
       const sentVia = viaRef.current; const sentHost = target && target !== fleet?.lead ? target.hostId : null;
-      const out = await send({ source, actionId, ...shownGuess, ...overrides, note: overrides.note || undefined, ...(images ? { images } : {}) }) as { dispatchId: string; record: DispatchRecord };
+      const out = await send({ source, actionId, ...shownGuess, ...imageNames, ...overrides, note: overrides.note || undefined, ...(images ? { images } : {}) }) as { dispatchId: string; record: DispatchRecord };
       // dispatch-is-quick: accepted is enough. The sheet closes now and a toast follows the dispatch to the end.
       img.clear(); setQuery(request.source ?? "");
       followDispatch(out.record, {
         read: () => via(dispatchRecordsRpc, rpcs.current.readRecords, sentVia)({}) as Promise<{ records: DispatchRecord[] }>,
         undo: dispatchId => via(dispatchUndoRpc, rpcs.current.undoRpc, sentVia)({ dispatchId }) as Promise<DispatchRecord>,
         openWorkspace: navigation ? workspaceId => navigation.openWorkspace({ workspaceId, ...(sentHost ? { serverId: sentHost } : {}) }) : undefined,
-        retry: (r, field) => openNew({ source: r.source.key ?? r.source.url ?? r.source.title, reopen: field, ...(host ? { hostId: host.hostId } : {}) }),
+        retry: (r, field) => openNew({ source: retryOf(r), reopen: field, ...(host ? { hostId: host.hostId } : {}) }),
       });
       onClose();
     } catch (e) { setPhase({ kind: "edit" }); setPlanError(errorText(e)); }
@@ -648,7 +657,8 @@ export function NewDialog({ request, theme, layout, navigation, onClose, openSet
   const setupLinear = overseerOn ? () => { onClose(); void startSetup(); } : undefined;
   // An agent that can't take the pasted images: the actions wait, and the field says why (before Start, never after).
   const plainBar = actionBar(planNow);
-  const bar = img.blocked && plainBar.kind === "actions" ? { ...plainBar, disabled: img.blocked } : plainBar;
+  const held = img.blocked ?? (img.reading ? STILL_READING : null);
+  const bar = held && plainBar.kind === "actions" ? { ...plainBar, disabled: held } : plainBar;
   const busy = phase.kind !== "edit";
   // Say it once: while the project is asked (the preview's card, or the phone's dock), the bar adds no "Pick a project first".
   const asking = planNow?.where.how === "ambiguous";
@@ -746,15 +756,15 @@ export function NewDialog({ request, theme, layout, navigation, onClose, openSet
         <Pressable {...hoverTitle(tr("dispatch.iconLabel.close", { name: NEW_NAME }))} accessibilityRole="button" accessibilityLabel={tr("dispatch.iconLabel.close", { name: NEW_NAME })} onPress={onClose} style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}><Icon name="X" size={20} color={c.foreground} /></Pressable>
       </View>
       {onPreview ? <ScrollView ref={pane as never} style={{ flex: 1 }} contentContainerStyle={{ padding: 16, gap: 12 }} keyboardShouldPersistTaps="handled">{right}{errorLine}</ScrollView>
-        : <SourcesPane onSetup={setupLinear} sources={shown} rows={rows} selected={selected} query={query} setQuery={setQuery} onRow={onRow} onRefresh={() => load(true)} c={c} compact error={listError} searching={searched && searched.query === query.trim() ? searched.query : null} chevrons empty={empty} img={img} picked={pickedRoute} />}
+        : <SourcesPane onSetup={setupLinear} sources={shown} rows={rows} selected={selected} query={query} setQuery={setQuery} onRow={onRow} onRefresh={() => load(true)} c={c} compact error={listError} searching={searched && searched.query === query.trim() ? searched.query : null} chevrons empty={empty} img={taskImg} picked={pickedRoute} />}
       {(planNow || planError) && <View style={{ borderTopWidth: 1, borderTopColor: c.border, backgroundColor: c.surface1, padding: 16, ...bottomInset(true, 4), gap: 8 }}>
         <>
           {/* D-P2-1: "Pick a project first" never shows without a way to pick one. On the list screen the preview's
               project chips aren't on screen, so the dock asks itself: the question, then the same chips. */}
           {planNow && askInDock ? <ProjectAsk plan={planNow} c={c} compact onPick={projectId => setOverrides({ ...overrides, projectId })} onOther={() => setScreen("preview")} hostId={projectHost} />
             : planNow && <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6 }}>
-            <KindGlyph kind={planNow.source.kind} color={c.foregroundMuted} />
-            <Text numberOfLines={2} style={{ color: c.foregroundMuted, fontSize: 13, flex: 1 }}>{[targetLine(planNow, host && multi ? tr("dispatch.host.on", { host: hostLabel(host.hostId) }) : null), img.images.length ? imagesWord(img.images.length) : ""].filter(Boolean).join(" · ")}</Text>
+            <SourceGlyph source={planNow.source} images={img.images.length} color={c.foregroundMuted} />
+            <Text numberOfLines={2} style={{ color: c.foregroundMuted, fontSize: 13, flex: 1 }}>{[targetLine(planNow, host && multi ? tr("dispatch.host.on", { host: hostLabel(host.hostId) }) : null), img.images.length && !ourLine(planNow.source.body, img.images.length) ? imagesWord(img.images.length) : ""].filter(Boolean).join(" · ")}</Text>
           </View>}
           {!onPreview && errorLine}
           {planNow ? <ActionRow bar={bar} c={c} compact reason={!asking} onAction={id => void start(id)} onOpen={openWorkspace} more={more} setMore={setMore} /> : null}
@@ -775,11 +785,11 @@ export function NewDialog({ request, theme, layout, navigation, onClose, openSet
     </View>
     {/* D-P3-8: the field spans the dialog on the list's and the bar's 16px edge, not a centred island over them. */}
     <View style={{ paddingHorizontal: 16, paddingTop: 16, paddingBottom: 16, borderBottomWidth: 1, borderBottomColor: c.border, opacity: busy ? 0.55 : 1 }} pointerEvents={busy ? "none" : "auto"}>
-      <TaskField query={query} setQuery={setQuery} img={img} c={c} compact={false} />
+      <TaskField query={query} setQuery={setQuery} img={taskImg} c={c} compact={false} />
     </View>
     <View style={{ flex: 1, minHeight: 0, flexDirection: "row" }}>
       <View style={{ width: 360, borderRightWidth: 1, borderRightColor: c.border, opacity: busy ? 0.55 : 1 }} pointerEvents={busy ? "none" : "auto"}>
-        <SourcesPane onSetup={setupLinear} field={false} sources={shown} rows={rows} selected={selected} query={query} setQuery={setQuery} onRow={onRow} onRefresh={() => load(true)} c={c} compact={false} error={listError} searching={searched && searched.query === query.trim() ? searched.query : null} chevrons={false} empty={empty} img={img} picked={pickedRoute} />
+        <SourcesPane onSetup={setupLinear} field={false} sources={shown} rows={rows} selected={selected} query={query} setQuery={setQuery} onRow={onRow} onRefresh={() => load(true)} c={c} compact={false} error={listError} searching={searched && searched.query === query.trim() ? searched.query : null} chevrons={false} empty={empty} img={taskImg} picked={pickedRoute} />
       </View>
       <ScrollView ref={pane as never} style={{ flex: 1 }} contentContainerStyle={{ padding: 20, gap: 12 }} keyboardShouldPersistTaps="handled">{right}{errorLine}</ScrollView>
     </View>
@@ -843,16 +853,16 @@ export function DispatchRows({ records, theme, compact, navigation }: { records:
       const l = recordLine(r, now);
       const color = l.tone === "failed" ? c.statusWarning : l.tone === "done" ? c.statusSuccess : c.foregroundMuted;
       // A failed one reopens New on its source (the reason is the second line); a started one opens its workspace.
-      const again = l.tone === "failed" ? r.source.key ?? r.source.url ?? r.source.title : null;
-      const onRow = again ? () => openNew({ source: again }) : r.workspaceId && navigation ? () => navigation.openWorkspace({ workspaceId: r.workspaceId! }) : undefined;
+      const again = l.tone === "failed" ? retryOf(r) : null;
+      const onRow = again !== null ? () => openNew({ source: again }) : r.workspaceId && navigation ? () => navigation.openWorkspace({ workspaceId: r.workspaceId! }) : undefined;
       return <View key={r.id} style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: compact ? 56 : 40 }}>
         {l.tone === "busy" ? <Spinner color={c.foregroundMuted} size={13} label="Starting" /> : <Icon name={l.tone === "failed" ? "TriangleAlert" : "CircleCheck"} size={15} color={color} />}
-        <Pressable accessibilityRole="button" accessibilityLabel={`${l.title}. ${l.line}${again ? ". Try again" : ""}`} disabled={!onRow} onPress={onRow}
+        <Pressable accessibilityRole="button" accessibilityLabel={`${l.title}. ${l.line}${again !== null ? ". Try again" : ""}`} disabled={!onRow} onPress={onRow}
           style={(s: Hover & { focused?: boolean }) => ({ flex: 1, minWidth: 0, minHeight: compact ? 44 : 32, justifyContent: "center", paddingVertical: 4, borderRadius: 6, backgroundColor: s.hovered && onRow ? c.surface1 : "transparent", ...focusRing(c, s.focused) })}>
           <Text numberOfLines={1} style={{ color: c.foreground, fontSize: 13 }}>{l.title}</Text>
           <Text numberOfLines={2} style={{ color: c.foregroundMuted, fontSize: 12 }}>{l.line}</Text>
         </Pressable>
-        {again && <Pressable accessibilityRole="button" accessibilityLabel={`Try ${r.title} again`} onPress={() => openNew({ source: again })} style={(s: Hover & { focused?: boolean }) => ({ paddingHorizontal: 10, minHeight: compact ? 44 : 28, minWidth: 44, borderRadius: 6, justifyContent: "center", backgroundColor: s.hovered ? c.surface1 : "transparent", ...focusRing(c, s.focused) })}>
+        {again !== null && <Pressable accessibilityRole="button" accessibilityLabel={`Try ${r.title} again`} onPress={() => openNew({ source: again })} style={(s: Hover & { focused?: boolean }) => ({ paddingHorizontal: 10, minHeight: compact ? 44 : 28, minWidth: 44, borderRadius: 6, justifyContent: "center", backgroundColor: s.hovered ? c.surface1 : "transparent", ...focusRing(c, s.focused) })}>
           <Text style={{ color: c.foreground, fontSize: 12, fontWeight: "600" }}>Try again</Text>
         </Pressable>}
         {l.undo && <Pressable accessibilityRole="button" accessibilityLabel={`Undo ${r.title}`} onPress={() => void undo(r)} style={(s: Hover & { focused?: boolean }) => ({ paddingHorizontal: 10, minHeight: compact ? 44 : 28, minWidth: 44, borderRadius: 6, justifyContent: "center", backgroundColor: s.hovered ? c.surface1 : "transparent", ...focusRing(c, s.focused) })}>

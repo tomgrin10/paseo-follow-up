@@ -1,10 +1,13 @@
 import { NAME_FROM_MAX } from "./workspace-name";
+import { imagesNamed, imageTask } from "./images";
 import { z } from "zod";
 import { imageRefSchema, imageUploadsSchema, MAX_IMAGES } from "./images";
 import { classifyLink, linearKey, teamOf } from "./linked";
 import type { LinearIssue, LinearList } from "./linear-issues";
 import { forgeOf, githubRepoOf, parsePrKey, prRef, bareRef } from "./forge";
 import { lazySchema } from "./lazy-schema";
+import { NO_PROJECT } from "./project-label";
+import { NO_PROJECT_ID } from "./settings";
 
 /**
  * New (internally "dispatch"): start a workspace from a Linear issue, a link or a sentence (docs/dispatch.md).
@@ -29,6 +32,8 @@ export const INSTRUCTIONS_MAX = 8192;
 export const RECORDS_MAX = 50;
 /** Actions New keeps (built-ins included): a list the developer writes by hand. */
 export const ACTIONS_MAX = 40;
+/** A workspace's goal is at most this long (server/discovery.ts cuts the first message there too). */
+export const GOAL_MAX = 350;
 /** What an action can apply to: an issue-like source and a PR. */
 const APPLIES_MAX = 2;
 /** A Paseo that can't be reached is tried again after these waits, then every last one (the message queue's rhythm). */
@@ -298,7 +303,7 @@ export function firstSentence(text: string, max = TITLE_MAX): string {
 }
 
 /** What was pasted or typed, before any read: a Linear key or URL, a GitHub issue or PR, another link, or text. */
-export function parseSource(raw: string): DispatchSource {
+export function parseSource(raw: string, /** How many images go with it. Unset (the dialog's preview doesn't say): our line is taken as ours. */ images?: number): DispatchSource {
   const text = raw.trim();
   const base = { url: null, body: "", team: null, repo: null, number: null, branchHint: null, state: null, read: false };
   const c = /\s/.test(text) ? null : classifyLink(text);
@@ -317,7 +322,7 @@ export function parseSource(raw: string): DispatchSource {
   // github.com link names its repository like an issue does.
   const link = c ?? (/^https?:\/\/\S+$/i.test(text) ? classifyLink(text, true) ?? { kind: "link" as const, key: text, url: text } : null);
   if (link) return { ...base, kind: "link", key: link.key, title: link.url ?? link.key, url: link.url, repo: githubRepoOf(link.url ?? "") };
-  return { ...base, kind: "text", key: null, title: firstSentence(text) || "New work", body: text, read: true };
+  return { ...base, kind: "text", key: null, title: imagesNamed(text) && images !== 0 ? imageTask(imagesNamed(text)) : firstSentence(text) || "New work", body: text, read: true };
 }
 /** A Linear issue read as a source. */
 export function linearSource(issue: LinearIssue): DispatchSource {
@@ -415,6 +420,8 @@ export function resolveWhere(input: WhereInput): Where {
   };
   const at = (p: WhereProject, how: WhereHow, reason: string, guess = false): Where => ({ projectId: p.id, projectName: p.name, how, reason, guess, candidates: [] });
   const ambiguous = (reason: string): Where => ({ projectId: null, projectName: null, how: "ambiguous", reason, guess: false, candidates: candidates() });
+  // a-workspace-needs-no-project: work asked for from a workspace with no project starts in one like it.
+  if (input.picked === NO_PROJECT_ID) return { projectId: NO_PROJECT_ID, projectName: NO_PROJECT, how: "picked", reason: "No project, like where it was asked", guess: false, candidates: [] };
   if (input.picked) {
     // A pick names a project by id; a dispatch queued on another host (invariant 505) can only know its name.
     const want = input.picked.toLowerCase();
@@ -566,6 +573,8 @@ export const dispatchRecordSchema = lazySchema(() => z.object({
   prompt: z.string().max(INSTRUCTIONS_MAX + BODY_MAX_BYTES * 2 + 4096).nullable(),
   /** Pasted images (server/image-store.ts refs), kept with the prompt until the agent is created or the dispatch fails. */
   images: z.array(imageRefSchema).max(MAX_IMAGES).optional(),
+  /** The work was only its images, so `source.title` is ours: Try again starts empty. Outlives `images`. */
+  imagesOnly: z.boolean().optional(),
   state: z.enum(DISPATCH_STATES),
   /** The step in progress or that failed, in the developer's words. */
   step: z.string().max(200).nullable(),
@@ -577,6 +586,13 @@ export const dispatchRecordSchema = lazySchema(() => z.object({
   attempts: z.number().int().min(0),
   nextTryAt: z.string().max(40).nullable(),
   undoUntil: z.string().max(40).nullable(),
+  /** Started for the developer by the agent they asked (any-agent-starts-a-workspace); absent for every other dispatch. */
+  start: z.object({
+    /** The new workspace's goal: the developer's words, or the issue's key and title. */
+    goal: z.string().max(GOAL_MAX),
+    /** Hash of the message that asked (null: the agent's confirmed plan), and of the words sent: the same start twice is one. */
+    ask: z.string().max(16).nullable(), words: z.string().max(16),
+  }).optional(),
 }));
 export type DispatchRecord = z.infer<typeof dispatchRecordSchema>;
 

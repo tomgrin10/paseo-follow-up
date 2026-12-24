@@ -12,7 +12,7 @@ import { displayValues } from "./display-store";
 import { subscribeDisplay } from "./display-store";
 import { sidebarVisibility } from "./sidebar-visibility";
 import { featureOnNow } from "./features";
-import { useHomeCounts, type HomeSources } from "./home-data";
+import { useHomeCounts, useSidebarNeeds, type HomeSources } from "./home-data";
 import { selectSidebarView, useSidebarViewActive, useSidebarViewOffered, useSidebarViewSelectable } from "./inbox";
 import { Button, Glyph } from "./kit";
 import { isLight } from "./theme";
@@ -66,13 +66,13 @@ function CatchUpRow(sources: HomeSources, screenId: string, open: () => void) {
   const noOpen = () => undefined;
   const Row = ({ currentScreen, theme, counted }: PluginSidebarItemProps & { counted: HomeSources }) => {
     const tr = useText();
-    const count = useHomeCounts(counted).needs;
+    const { count, reader } = useSidebarNeeds(counted);
     const inSidebarView = useSidebarViewActive();
     const active = currentScreen?.screenId === screenId && (currentScreen.params as Record<string, unknown> | undefined)?.view === "catchup";
     // Nothing new: the row stays and opens Catch up's "Nothing needs you" end; only the count goes.
     const shown = sidebarBadges({ needs: count, review: 0, reviewOverDay: false, inSidebarView, catchUp: true }).catchUp;
-    return <OwnedSidebarRow theme={theme} icon={ROW_ICONS.catchUp} label={MODE.name} active={active} onPress={open}
-      trailing={shown ? <CountBadge theme={theme} count={count} label={tr("app.sidebarRows.toCatchUpOn", { count: count })} /> : undefined} />;
+    return <>{reader}<OwnedSidebarRow theme={theme} icon={ROW_ICONS.catchUp} label={MODE.name} active={active} onPress={open}
+      trailing={shown ? <CountBadge theme={theme} count={count} label={tr("app.sidebarRows.toCatchUpOn", { count: count })} /> : undefined} /></>;
   };
   return function FollowCatchUpRow(props: PluginSidebarItemProps) {
     return <WithFleet own={sources} openView={noOpen} dockSide={noOpen}>{f => <Row {...props} counted={f.sources} />}</WithFleet>;

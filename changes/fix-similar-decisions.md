@@ -1,0 +1,1 @@
+- Two decisions that read alike, such as starting a workspace for each of two issues, both reach you now. Before, the second could disappear without a word.

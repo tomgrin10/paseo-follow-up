@@ -3,7 +3,6 @@ import { View } from "react-native";
 import { Icon, SettingsAction, SettingsCard, SettingsSection, copyText } from "@getpaseo/plugin/client/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRoutedRpc } from "./fleet";
-import { CopyButton } from "./copy-text";
 import { Text, Pressable } from "./text";
 import { Button, errorText, text, type Theme } from "./kit";
 import { useText } from "./i18n";
@@ -11,6 +10,7 @@ import { Spinner } from "./motion";
 import { readable } from "./theme";
 import { notice } from "./toast-store";
 import { openLinkQuietly } from "./open-link";
+import { copy } from "./slack-settings";
 import { githubSignInRpc } from "../shared/contracts";
 import { GITHUB_CLI_URL } from "../shared/github-setup";
 import { GITHUB_DEVICE_URL, type GithubSignInView } from "../shared/github-signin";
@@ -85,7 +85,7 @@ function Code({ theme, compact, code, minutes, computer, pad, busy, cancel }: { 
     <Text style={t.label}>{tr("githubSignIn.enter")}</Text>
     <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
       <Text selectable accessibilityLabel={code.split("").join(" ")} testID="github-code" style={{ fontFamily: "monospace", fontSize: 28, lineHeight: 36, letterSpacing: 4, fontWeight: "700", color: c.foreground }}>{code}</Text>
-      <CopyButton text={code} colors={c} compact={compact} look="secondary" />
+      <Button theme={theme} compact={compact} icon="Copy" title={tr("slack.setup.copy")} onPress={() => copy(tr, code)} />
     </View>
     <View style={{ flexDirection: compact ? "column" : "row", alignItems: compact ? "stretch" : "center", gap: compact ? 10 : 12 }}>
       <View testID="github-open"><Button theme={theme} compact={compact} kind="primary" icon="ExternalLink" title={tr("githubSignIn.open")} onPress={go} /></View>

@@ -13,6 +13,7 @@ import { tmpdir, homedir } from "node:os";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { freePort } from "./free-port.mjs";
 import { harness, onShutdown, waitUntil } from "./harness.mjs";
+import { linkRuntimeDeps } from "./plugin-deps.mjs";
 import { claudeLoginOrExit, claudeDirFor, claudeProjectDir, harnessLogin, timelineReader, agentMcpGuard, agentVersions, claudeEnv, PROVIDER_REFRESH_MS } from "./harness-agents.mjs";
 import { harnessEnv, applyEnv, harnessConfig, harnessDaemonProviders, assertProviderStubsUnused } from "./harness-env.mjs";
 
@@ -84,7 +85,6 @@ child.on("close", code => { let e = {}; try { e = JSON.parse(input); } catch {}
 // Codex, observed: every JSON-RPC line Paseo writes to `codex app-server` (thread/start carries developerInstructions).
 if (codexLogin && realCodex) await writeFile(join(bin, "codex"), `#!${process.execPath}
 import { spawn } from "node:child_process"; import { appendFileSync } from "node:fs";
-import { linkRuntimeDeps } from "./plugin-deps.mjs";
 export const child = spawn(${JSON.stringify(realCodex)}, process.argv.slice(2), { stdio: ["pipe", "inherit", "inherit"] });
 export const note = line => { try { appendFileSync(${JSON.stringify(codexLog)}, JSON.stringify({ at: Date.now(), argv: process.argv.slice(2), systemPrompt: process.env.FOLLOW_UP_SYSTEM_PROMPT ?? null, line }) + "\\n"); } catch {} };
 export let buffer = ""; process.stdin.on("data", d => { child.stdin.write(d); buffer += d; let i; while ((i = buffer.indexOf("\\n")) >= 0) { note(buffer.slice(0, i)); buffer = buffer.slice(i + 1); } });
@@ -233,10 +233,12 @@ export async function keepTranscripts(provider, cwd, found) {
 /**
  * Starts the daemon, runs `runProvider` for Claude (unless --codex-only) and Codex (with a harness login), then
  * `finish` (the verdict), and always cleans up and writes the evidence. `followUp: false` runs without the plugin.
+ * `env` goes to the daemon and the worker (check-lines points the chat lines at its fakes).
+ * `note` is the one line added to Claude's system prompt (check-start-workspace asks for a new agent, so it says another).
  */
-export async function runChecks(runProvider, { followUp = true, finish }) {
+export async function runChecks(runProvider, { followUp = true, finish, env = {}, note = "This is an isolated synthetic test. Do only what each message asks; do not inspect unrelated files, modify configuration, or create agents." }) {
   try {
-    harnessed = harnessEnv(root, { home: userHome, paseoHome: home, set: { PASEO_DAEMON_URL: url, PATH: [bin, process.env.PATH].join(delimiter) }, real: REAL });
+    harnessed = harnessEnv(root, { home: userHome, paseoHome: home, set: { PASEO_DAEMON_URL: url, PATH: [bin, process.env.PATH].join(delimiter), ...env }, real: REAL });
     applyEnv(harnessed);
     if (withCodex) report.codex = codexLogin
       ? { cli: (await exec("codex", ["--version"], { timeout: 30000 }).then(r => r.stdout.trim(), () => null)), login: "harness-only, in place", model: codexModel }
@@ -257,7 +259,6 @@ export async function runChecks(runProvider, { followUp = true, finish }) {
       const id = input.options.env?.PASEO_AGENT_ID;
       if (id) launches.set(id, [...(launches.get(id) ?? []), { at: Date.now(), env: input.options.env, systemPrompt: input.options.systemPrompt, mcpServers: input.options.mcpServers, resume: input.options.resume ?? null }]);
       const preset = input.options.systemPrompt && typeof input.options.systemPrompt === "object" ? input.options.systemPrompt : { type: "preset", preset: "claude_code" };
-      const note = "This is an isolated synthetic test. Do only what each message asks; do not inspect unrelated files, modify configuration, or create agents.";
       return query({ ...input, options: { ...input.options, settingSources: [], strictMcpConfig: true, hooks: undefined, settings: { hooks: hooksNow },
         systemPrompt: { ...preset, append: [preset.append, note].filter(Boolean).join("\n\n") } } });
     } });

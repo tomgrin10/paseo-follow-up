@@ -47,5 +47,5 @@ test("Send to agent joins the move bar once the card has an answer, through the 
   assert.match(screen, /onSendReady=\{setReady\}/, "the card listens to QuestionBody's sendable answer");
   assert.match(screen, /onPress=\{ready\.send\}/, "the bar's Send runs it");
   assert.ok(!/answerQuestionRpc|answerRpc/.test(screen), "Catch up never sends an answer its own way (one-answer-flow-for-every-question)");
-  assert.match(questions, /onSendReady\?\.\(sendable \? \{ send: \(\) => quickRef\.current\("send"\)/, "QuestionBody hands over its own Send");
+  assert.match(questions, /onSendReady\?\.\(canSend \? \{ send: \(\) => quickRef\.current\("send"\)/, "QuestionBody hands over its own Send");
 });

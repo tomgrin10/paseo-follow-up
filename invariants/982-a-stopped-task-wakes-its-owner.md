@@ -4,8 +4,9 @@
    `escalate_minutes` (30) after that sends one more, one level up Paseo's `parentAgentId`, up to the main agent; then
    none for that stop. Never more than one open wake per task: a task that moves again keeps its ladder step until it
    has moved for `escalate_minutes`, so a woken agent's turn that leaves nothing behind goes on up, never back to the
-   first wake. When a workspace has open tasks and nothing moves any of them, its main agent gets one list, at most once
-   per `nothing_moves_hours` (2), and that list is the main agent's step for each task it names. The words name the
+   first wake. When a workspace has open tasks and nothing moves any of them, its main agent gets one list of those it
+   hasn't heard of in their current stop, at most once per `nothing_moves_hours` (2), and that list is the main agent's
+   step for each task it names. The words name the
    task, how long nothing moved it and its idle agent, and ask to pick it back up; they never tell an agent to halt.
    Ships as a dry run (`task_wakes.dry_run`, on): every wake is planned and logged to `task-wakes.jsonl`, nothing is
    sent, until the 24 h shadow is read. Switch: Settings → Agents → Wake a task's owner when nothing moves it

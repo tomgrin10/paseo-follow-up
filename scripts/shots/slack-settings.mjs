@@ -1,7 +1,7 @@
 // --only slack-settings: Settings → Agents → Slack (docs/channels.md#slack), every step of its setup against a local
 // fake Slack (tests/support/fake-slack.ts, every id, name and token invented): off (the switch alone, nothing read),
-// create (the name, the button that opens Slack), the two boxes (one good, one wrong), checking, the one-time code, a
-// wrong code, five of them, a code that ran out, tokens of two apps, another app's token over a working line (waiting with Change, then dropped), both boxes at once, connected (and its Details), reconnecting, and a token revoked later. 1440 light and dark, and the phone.
+// create (the name, the button that opens Slack), pressed (Create was: the app's icon), the two boxes (one good, one wrong), checking, the one-time code, a
+// wrong code, five of them, a code that ran out, tokens of two apps, another app's token over a working line (waiting with Change, then dropped), both boxes at once, connected (its Details, and the home-screen help before and after the first message), reconnecting, and a token revoked later. 1440 light and dark, and the phone (light too where the icon is the point).
 // Checks: no horizontal overflow; no token on the page or left in a box. Writes slack-settings.json, with the pixels of
 // what each shot is about, so scripts can draw a box around it.
 import * as fs from "node:fs/promises";
@@ -33,6 +33,8 @@ export default {
 
 /** A user token: the wrong kind for either box. */
 const WRONG = `xoxp-1111111111-${"b".repeat(24)}`;
+/** The states about the app's icon (not before Create is pressed, after step 1, under the code, gone once setup is done, under Details): both themes on the phone too. */
+const ICON = ["create", "pressed", "tokens", "code", "connected", "details"];
 /** A second app's bot token: it works, and it isn't the line's. */
 const OTHER_BOT = `xoxb-1111111111-3333333333-${"k".repeat(24)}`;
 
@@ -68,7 +70,7 @@ async function slackSettingsShots({ shoot, call, out }) {
   };
   /** One state in every size. `marks`: what to look at. `act`: what a person does on the page first. `top`: what to scroll to, when it isn't the section's heading. */
   const state = async (name, waitFor, marks, act, after, top = null) => {
-    for (const [device, vp, themes] of [["1440", DESKTOP, ["light", "dark"]], ["phone", PHONE, ["dark"]]]) for (const theme of themes) {
+    for (const [device, vp, themes] of [["1440", DESKTOP, ["light", "dark"]], ["phone", PHONE, ICON.includes(name) ? ["light", "dark"] : ["dark"]]]) for (const theme of themes) {
       const shot = `slack-settings-${name}-${device}-${theme}`;
       await shoot(shot, vp, theme, async page => {
         await open(page, vp, waitFor);
@@ -86,11 +88,22 @@ async function slackSettingsShots({ shoot, call, out }) {
     while (!(await check())) { if (Date.now() > end) fail(`slack-settings: timed out waiting for ${label}`); await new Promise(r => setTimeout(r, 200)); }
   };
   const status = () => call("follow.slack-status", {});
+  const details = async page => {
+    const fold = visible(page.getByText("Details", { exact: true }));
+    if (!(await page.getByTestId("slack-disconnect").count())) await fold.click();
+    await visible(page.getByTestId("slack-disconnect")).waitFor({ timeout: 10_000 });
+  };
   try {
     await state("off", "Slack line", [words("Turn it on to set it up")]);
     if (fake.calls.length) fail("slack-settings: a Slack call while off");
     await call("follow.set-feature", { id: "slack", on: true });
     await state("create", "Create your Slack app", [id("slack-create"), id("slack-box-app"), id("slack-box-bot")]);
+    // Create pressed: Slack's page opens elsewhere (never loaded here), and the icon shows for the app being made.
+    await state("pressed", "Create your Slack app", [id("slack-app-icon")], async page => {
+      await page.context().route("https://api.slack.com/**", route => route.abort());
+      await id("slack-create")(page).click();
+      await id("slack-app-icon")(page).waitFor({ timeout: 10_000 });
+    });
     // Typing a name saves it by itself; the link comes back with it.
     await shoot("slack-settings-named-1440-light", DESKTOP, "light", async page => {
       await open(page, DESKTOP, "Create your Slack app");
@@ -109,14 +122,14 @@ async function slackSettingsShots({ shoot, call, out }) {
     // One good, one wrong: a user token where the bot token goes.
     const pasted = await call("follow.slack-token", { box: "app", text: fake.appToken });
     if (!pasted.paste.ok) fail(`slack-settings: the app token was refused (${pasted.paste.problem})`);
-    await state("tokens", "Works", [id("slack-change-app"), id("slack-box-bot")], async page => {
+    await state("tokens", "Works", [id("slack-app-icon"), id("slack-change-app"), id("slack-box-bot")], async page => {
       await visible(page.getByLabel("Bot token")).fill(WRONG);
       await visible(page.getByTestId("slack-box-bot")).getByText("xoxb-", { exact: false }).first().waitFor({ timeout: 10_000 });
     });
     const both = await call("follow.slack-token", { box: "bot", text: fake.botToken });
     if (!both.paste.ok) fail(`slack-settings: the bot token was refused (${both.paste.problem})`);
     await until(async () => (await status()).transport.state === "connected" && (await status()).code?.state === "open", "connected, with a code");
-    await state("code", "Say hello", [id("slack-status"), id("slack-code"), id("slack-code-open")]);
+    await state("code", "Say hello", [id("slack-app-icon"), id("slack-status"), id("slack-code"), id("slack-code-open")]);
     const { code } = (await status()).code;
     fake.push("events_api", dmEvent(code === "AAAAAA" ? "BBBBBB" : "AAAAAA", { user: "U0STRANGER9" }));
     await until(async () => (await status()).code.left === 4, "the wrong code counted");
@@ -132,18 +145,17 @@ async function slackSettingsShots({ shoot, call, out }) {
     await setDaemonClock(Math.round(clock.fake + (Date.now() - clock.real) * clock.rate) + 11 * 60_000);
     await until(async () => (await status()).code.state === "expired", "the code expired");
     await state("expired", "That code ran out", [words("That code ran out"), id("slack-new-code")]);
+    // The member named by id, and nobody wrote to the app yet: the home-screen help asks for one message, with no script.
+    await call("follow.slack-act", { action: "user", user: FAKE_DEVELOPER });
+    await state("home-before", "It answers only you", [id("slack-home-screen")], async page => { await details(page); if (await page.getByTestId("slack-home-copy").count()) fail("slack-settings: a script before the DM is known"); }, null, "slack-home-screen");
     const good = (await call("follow.slack-act", { action: "code" })).code.code;
     fake.push("events_api", dmEvent(good));
     await until(async () => (await status()).user === FAKE_DEVELOPER, "the member known");
     await until(() => fake.posts().length > 0, "the first answer");
     await fs.writeFile(join(out, "first-answer.txt"), `${fake.posts().map(p => p.body.text).join("\n---\n")}\n`);
     await state("connected", "It answers only you", [id("slack-status"), id("slack-open-dm")]);
-    const details = async page => {
-      const fold = visible(page.getByText("Details", { exact: true }));
-      if (!(await page.getByTestId("slack-disconnect").count())) await fold.click();
-      await visible(page.getByTestId("slack-disconnect")).waitFor({ timeout: 10_000 });
-    };
-    await state("details", "It answers only you", [words("Details"), id("slack-other-member")], details);
+    await state("details", "It answers only you", [id("slack-app-icon"), words("Details"), id("slack-other-member")], details);
+    await state("home", "It answers only you", [id("slack-home-screen")], async page => { await details(page); await visible(page.getByTestId("slack-home-copy")).waitFor({ timeout: 10_000 }); }, null, "slack-home-screen");
     // The two tokens come from two apps: both are good and the line is up, but the bot can't post in the app's DM.
     fake.fail("chat.postMessage", { error: "channel_not_found" }, 100);
     fake.push("events_api", dmEvent(good));

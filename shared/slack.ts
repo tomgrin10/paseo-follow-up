@@ -12,6 +12,8 @@ export const TEAM_ID = /^[TE][A-Z0-9]{6,20}$/;
 export const MEMBER_ID = /^[UW][A-Z0-9]{6,20}$/;
 /** A Slack app id: A, then capitals and digits. */
 export const APP_ID = /^A[A-Z0-9]{6,20}$/;
+/** The id of a one-to-one DM: D, then capitals and digits. */
+export const DM_ID = /^D[A-Z0-9]{6,20}$/;
 /** An app-level token (Socket Mode): `xapp-`, a digit, then letters, digits and dashes. */
 export const APP_TOKEN_SHAPE = /^xapp-\d-[A-Za-z0-9-]{20,240}$/;
 /** A bot token: `xoxb-`, then letters, digits and dashes. */
@@ -26,7 +28,7 @@ export const SLACK_BOT_TOKEN = "SLACK_BOT_TOKEN";
  * receive the DMs the developer sends the app. No channel, user, file or search scope: the app reads nothing but the
  * DMs sent to it.
  */
-/** chat:write (answers), im:history (the DMs sent to it), files:read (only to fetch the developer's voice clips). */
+/** chat:write (answers), im:history (the DMs sent to it), files:read (only to fetch the voice clips and images the developer sends). */
 export const BOT_SCOPES = ["chat:write", "im:history", "files:read"] as const;
 /** The one event the app subscribes to: a message in a DM with it. */
 export const BOT_EVENTS = ["message.im"] as const;
@@ -75,13 +77,19 @@ export function slackDmUrl(team: string | null | undefined, app: string | null |
   return slackDmLink(team, app) ? `https://slack.com/app_redirect?app=${app}&team=${team}` : null;
 }
 
+/** The link that opens the DM itself, or null until its id is known. */
+export const slackChatLink = (team: string | null | undefined, dm: string | null | undefined): string | null =>
+  team && dm && TEAM_ID.test(team) && DM_ID.test(dm) ? `slack://channel?team=${team}&id=${dm}` : null;
+
 /**
- * The link that opens the DM with the app (`slack://app?team=<team>&id=<app>&tab=messages`). Android has no built-in
- * pin for a Slack conversation; a home-screen shortcut app takes this link. Null until both ids are known.
+ * The link that opens the DM with the app. Once the line knows the DM (`dm`: the developer wrote to the app), it names
+ * that conversation, `slack://channel?team=<team>&id=<dm>`: on Android the app's own link only opens Slack, not the
+ * chat (2026-12-24). Until then `slack://app?team=<team>&id=<app>&tab=messages`. Android has no built-in pin for a
+ * Slack conversation; a home-screen shortcut app takes this link. Null until the ids it needs are known.
  */
-export function slackDmLink(team: string | null | undefined, app: string | null | undefined): string | null {
-  if (!team || !app || !TEAM_ID.test(team) || !APP_ID.test(app)) return null;
-  return `slack://app?team=${team}&id=${app}&tab=messages`;
+export function slackDmLink(team: string | null | undefined, app: string | null | undefined, dm?: string | null): string | null {
+  if (!team || !TEAM_ID.test(team)) return null;
+  return slackChatLink(team, dm) ?? (app && APP_ID.test(app) ? `slack://app?team=${team}&id=${app}&tab=messages` : null);
 }
 
 /** Who sent an envelope, as far as the one-user rule cares. */

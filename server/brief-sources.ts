@@ -3,12 +3,14 @@ import { isGithubOff, type GithubOff } from "../shared/github-setup";
 import type { AskItem } from "../shared/ask";
 import type { AskPlan, AskResult } from "./ask";
 import { clockFor, isWorkday, zoned } from "../shared/linear-queue";
+import type { LastSweep } from "./linear-queue";
 import type { MorningBriefStore } from "./morning-brief";
 import { inTurn } from "./in-turn";
 import { endpointUpstreams, LIST_RANK, type SourceDirectory } from "./source-tools";
 import type { ListScope } from "./source-hosts";
 import { readKeyFile } from "./http-mcp";
-import { mcpEndpointProblem, type McpEndpoint } from "../shared/http-mcp";
+import { mcpEndpointProblem, type EndpointKeyAnswer, type EndpointKeyInput, type McpEndpoint } from "../shared/http-mcp";
+import { keyText, type EndpointKeys } from "./endpoint-key";
 
 /** The ranker's sources as the Sources card names them. */
 const RANK_TO_RECIPE = { slack: "chat", calendar: "calendar", mail: "mail" } as const;
@@ -18,13 +20,17 @@ export type BriefSourcesDeps = {
   tools: SourceDirectory;
   /** The ranker's last run: what each source read, and each failed one's line. */
   ranker: () => Promise<{ lastRunAt: string | null; health: Record<string, string>; errors: Record<string, string> }>;
-  /** The queue's last sweep (the Linear source's read). */
-  sweep: () => Promise<SourceRead | null>;
+  /** The queue's last sweep (each Linear source's read). */
+  sweep: () => Promise<LastSweep | null>;
+  /** Each server's last test read (setup, the connect card). */
+  tested?: () => Promise<Record<string, { at: string; ok: boolean }>>;
   /** Every github.com account `gh` is logged in to. */
   githubAccounts: () => Promise<string[]>;
-  /** Retry: one read of a source now. Throws its error. */
-  probe: (id: RecipeId | "github") => Promise<void>;
+  /** Retry: one read of a source now (`server`: the row's own). Throws its error. */
+  probe: (id: RecipeId | "github", server: string | null) => Promise<void>;
   deviceZone: () => string | null;
+  /** The keys pasted into Settings for the MCP endpoint. */
+  keys?: EndpointKeys;
   /** One Ask of a server (server/ask.ts askSource, bound to the worker's directory, jobs and the Summary's role). */
   ask?: (server: string, opts: { since: number; plan: AskPlan | null; timeZone: string; trigger: "developer" | "background" }) => Promise<AskResult>;
   /** The governor says the VM is tight: the morning's asks wait (they spend model calls). */
@@ -60,6 +66,8 @@ export class BriefSources {
   private previewing = new Set<string>();
   private asking: Promise<void> | null = null;
   private turn = inTurn();
+  /** Changes of the endpoint, one after the other: each ends by deleting our own keys the setting doesn't name. */
+  private endpointTurn = inTurn();
   /** gh's account count, refreshed after each read (the card never waits on gh); null until gh first answers. */
   private accounts: number | null = null;
   private githubOff: GithubOff | null = null;
@@ -97,16 +105,16 @@ export class BriefSources {
     return this.checking = run;
   }
 
-  /** The rows, with each source's last read: the newest of the ranker's run, the sweep and a Retry. */
+  /** The rows, with each source's last read: the newest of the ranker's run, the sweep, a Retry and a good test read. */
   private async rows(): Promise<BriefSource[]> {
     this.countingAccounts ??= this.d.githubAccounts().then(a => { this.accounts = a.length; this.githubOff = null; }, e => { this.accounts = 0; this.githubOff = isGithubOff(e) ? e.off : null; }).finally(() => { this.countingAccounts = null; });
     const accounts = this.accounts;
-    const [file, rank, sweep] = await Promise.all([this.d.store.read(), this.d.ranker().catch(() => null), this.d.sweep().catch(() => null)]);
+    const [file, rank, sweep, tested] = await Promise.all([this.d.store.read(), this.d.ranker().catch(() => null), this.d.sweep().catch(() => null), this.d.tested?.().catch(() => null)]);
     const discovery = this.d.tools.cached();
     const matched = discovery?.matched ?? [];
     const reads: Record<string, SourceRead | undefined> = {};
     const newer = (id: string, r: SourceRead | null | undefined) => { if (r && (!reads[id] || reads[id]!.at < r.at)) reads[id] = r; };
-    // Each recipe's reads land on the server that served it: the first one that's on.
+    // Each recipe's reads land on the server that served it: the first one that's on (Linear's sweep reads every one).
     const defaultsOff = this.d.tools.host() === "agent";
     const serving = (id: RecipeId) => matched.find(m => m.recipe === id && (file.sources.on[sourceId(m.server)] ?? (!defaultsOff && recipe(id).defaultOn)))?.server ?? null;
     if (rank?.lastRunAt) {
@@ -117,9 +125,16 @@ export class BriefSources {
       const gh = rank.health.github;
       if (gh === "ok" || gh === "failed") newer(GITHUB_SOURCE, { at: rank.lastRunAt, ok: gh === "ok", error: gh === "failed" ? rank.errors.github ?? "The last read failed." : null });
     }
+    // The sweep reads every Linear server (every-linear-server-feeds-the-queue): each row shows its own read. One from
+    // before it kept them apart, or that failed before reading any, is the serving one's.
     const linear = serving("linear");
-    if (linear) newer(sourceId(linear), sweep);
+    if (sweep) for (const { server } of matched.filter(m => m.recipe === "linear")) {
+      const own = sweep.sources?.[server] ?? (server === linear && !Object.keys(sweep.sources ?? {}).length ? sweep : null);
+      if (own) { const { ok, error } = own; newer(sourceId(server), { at: sweep.at, ok, error }); }
+    }
     for (const [id, r] of Object.entries(file.sources.reads)) newer(id, r);
+    // A tool that was gone and is connected again: its good test read is newer than the sweep that failed meanwhile.
+    for (const [server, t] of Object.entries(tested ?? {})) if (t.ok) newer(sourceId(server), { at: t.at, ok: true, error: null });
     // The MCP endpoint's servers are the ones its discovery named, so its list is never older than what it matched.
     const upstreams = discovery?.host === "http" ? endpointUpstreams(discovery.tools) : this.upstreamList ?? [];
     return briefSources({ upstreams, listedAt: discovery?.host === "http" ? null : this.listedAt, matched, on: file.sources.on, reads, github: { accounts, off: this.githubOff }, asked: file.sources.asked, now: this.now(), defaultsOff });
@@ -131,7 +146,7 @@ export class BriefSources {
     const sources = await this.rows();
     const file = await this.d.store.read();
     const stats = this.d.tools.hostStats();
-    const hosts = { served: stats.served, reads: stats.reads, endpoint: file.sources.endpoint ?? null, endpointError: file.sources.endpoint ? stats.endpointError : null };
+    const hosts = { served: stats.served, reads: stats.reads, endpoint: file.sources.endpoint ?? null, ownKey: !!await this.d.keys?.mine(file.sources.endpoint?.keyFile), endpointError: file.sources.endpoint ? stats.endpointError : null };
     return { sources, host: this.d.tools.host(), hosts, checkedAt: file.sources.checkedAt, error: this.lastError, line: sourcesLine(sources), checking: !!this.checking, retrying: [...this.retrying], previewing: [...this.previewing] };
   }
 
@@ -151,6 +166,31 @@ export class BriefSources {
   /** Turn sources on or off, Retry one, or check again. Unknown ids, Paseo and sources with no recipe are refused. */
   /** Turn sources on or off (at once), Retry one or check again (after the reply: the view says they're running). */
   async set(change: SourcesChange): Promise<SourcesView> {
+    if (change.endpoint === undefined) return this.apply(change);
+    return this.endpointTurn(async () => {
+      // A pasted key goes only to the address it was pasted for: whoever changes the address needs the key again.
+      const now = (await this.d.store.read()).sources.endpoint;
+      const own = await this.d.keys?.mine(change.endpoint?.keyFile);
+      if (own && (own !== now?.keyFile || change.endpoint!.url !== now.url)) throw new Error(keyText.again);
+      if (own) change = { ...change, endpoint: { ...change.endpoint!, keyFile: own } };
+      const view = await this.apply(change);
+      await this.d.keys?.sweep(change.endpoint?.keyFile);
+      return view;
+    });
+  }
+
+  /** A key pasted into Settings (follow.endpoint-key): asked at its address first; one that works becomes the setting. */
+  async setKey(input: EndpointKeyInput): Promise<{ answer: EndpointKeyAnswer; view: SourcesView }> {
+    const { answer, key, header } = await this.d.keys!.check(input);
+    if (!key || !header) return { answer, view: await this.view() };
+    return this.endpointTurn(async () => {
+      const keyFile = await this.d.keys!.keep(key);
+      try { return { answer, view: await this.apply({ endpoint: { url: input.url, keyFile, header } }) }; }
+      finally { await this.d.keys!.sweep((await this.d.store.read()).sources.endpoint?.keyFile); }
+    });
+  }
+
+  private async apply(change: SourcesChange): Promise<SourcesView> {
     // The whole change is checked before anything is kept: a refused source id never leaves a new endpoint saved.
     if (change.endpoint) await checkEndpoint(change.endpoint);
     const endpointChanged = change.endpoint !== undefined;
@@ -246,7 +286,7 @@ export class BriefSources {
     if (!id) return;
     const at = new Date(this.now()).toISOString();
     let read: SourceRead;
-    try { await this.d.probe(id); read = { at, ok: true, error: null }; }
+    try { await this.d.probe(id, row.server); read = { at, ok: true, error: null }; }
     catch (e) { read = { at, ok: false, error: oneLine(e) }; }
     await this.d.store.mutate(f => { f.sources.reads[row.id] = read; });
   }

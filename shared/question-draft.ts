@@ -1,3 +1,4 @@
+import { ourLine } from "./images";
 /**
  * An answer in progress (`an-answer-in-progress-is-never-lost`, AGENTS.md invariant 205): what the developer picked
  * and typed on a question before Send. One draft per question, keyed by workspace and question id, read by every
@@ -80,22 +81,22 @@ export function draftsToDrop<D extends { id: string }>(b: { state: string; quest
 /** A draft that holds nothing is no draft: it is forgotten rather than kept. */
 export const emptyDraft = (d: Pick<QuestionDraft, "choice" | "words" | "noteOpen"> | null | undefined) => !d || (!d.choice && !d.words && !d.noteOpen);
 
-/** A change to a draft; the time is the caller's clock. */
-export function patchDraft(prev: QuestionDraft | undefined, patch: Partial<Omit<QuestionDraft, "at">>, at: number): QuestionDraft {
+/** A change to a draft; the time is the caller's clock. `max`: its field's limit, when it isn't a question's. */
+export function patchDraft(prev: QuestionDraft | undefined, patch: Partial<Omit<QuestionDraft, "at">>, at: number, max = DRAFT_WORDS_MAX): QuestionDraft {
   const next: QuestionDraft = { choice: prev?.choice ?? null, words: prev?.words ?? "", noteOpen: prev?.noteOpen ?? false, ...(prev?.on !== undefined ? { on: prev.on } : {}), ...patch, at };
-  return { ...next, words: next.words.slice(0, DRAFT_WORDS_MAX) };
+  return { ...next, words: next.words.slice(0, max) };
 }
 
 /** What a question's form starts from when nothing is drafted: a failed send's payload, else the recorded answer. */
-export function seedDraft(seed: { choice?: string | null; words?: string | null } | null | undefined): Pick<QuestionDraft, "choice" | "words"> {
-  return { choice: seed?.choice ?? null, words: seed?.words ?? "" };
+export function seedDraft(seed: { choice?: string | null; words?: string | null; /** How many images went with them, or which. */ images?: number | readonly unknown[] } | null | undefined): Pick<QuestionDraft, "choice" | "words"> {
+  return { choice: seed?.choice ?? null, words: ourLine(seed?.words, seed?.images) ? "" : seed?.words ?? "" };
 }
 
 /** Parses a kept draft (localStorage); anything malformed is no draft. */
-export function readDraft(raw: unknown): QuestionDraft | undefined {
+export function readDraft(raw: unknown, max = DRAFT_WORDS_MAX): QuestionDraft | undefined {
   if (!raw || typeof raw !== "object") return undefined;
   const r = raw as Record<string, unknown>;
   if (r.choice !== null && typeof r.choice !== "string") return undefined;
   if (typeof r.words !== "string" || typeof r.at !== "number") return undefined;
-  return { choice: r.choice as string | null, words: r.words.slice(0, DRAFT_WORDS_MAX), noteOpen: r.noteOpen === true, at: r.at, ...(typeof r.on === "number" ? { on: r.on } : {}) };
+  return { choice: r.choice as string | null, words: r.words.slice(0, max), noteOpen: r.noteOpen === true, at: r.at, ...(typeof r.on === "number" ? { on: r.on } : {}) };
 }

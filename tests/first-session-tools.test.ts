@@ -63,7 +63,8 @@ test("an-agent-s-first-session-gets-its-tools: session open never hands a first 
   const source = await readFile(new URL("../index.server.ts", import.meta.url), "utf8");
   const start = source.indexOf('server.before("agent.session_open"');
   const open = source.slice(start, source.indexOf('server.on("agent.turn_ended"', start));
-  assert.match(open, /gateway\.discover\(saved, request\.workspaceId, undefined, opening\)/, "session open passes the opening agent to discovery");
+  assert.match(open, /await followOpened\(opening\)/, "session open follows with the opening agent");
+  assert.match(source, /gateway\.discover\(saved, id, undefined, asOpened \? undefined : opening\)/, "and passes it to discovery");
   // Every return that hands out the bridge also attaches the tools.
   for (const line of open.split("\n").filter(l => /return\b/.test(l) && l.includes("FOLLOW_UP_CLI")))
     assert.match(line, /withTools\(/, `bridge without tools: ${line.trim()}`);

@@ -25,7 +25,9 @@ export default texts(() => ({
         "Home screen. Navigation button; pressing opens Follow-up settings."],
       "sentWithYourAskToTheAssistant": ["Sent with your ask to the Assistant.",
         "Home screen. Caption below attached image thumbnails when an Assistant ask is typed."],
-      "typeYourAskTheseGoWithItTo": ["Type your ask; these go with it to the Assistant.",
+      "sendToTheAssistant": ["Send to the Assistant",
+        "Home screen. Button under attached image thumbnails when no ask is typed: sends the images alone."],
+      "typeYourAskTheseGoWithItTo": ["Send as is, or type your ask first.",
         "Home screen. Caption below attached image thumbnails before any Assistant ask is typed."],
       "agent": ["Agent",
         "Home screen. Fallback agent name in the Home reply composer."],
@@ -981,6 +983,7 @@ export default texts(() => ({
         "Question card, More context icon. Icon button accessible name identifying the question; pressing opens More context for this question. {{id}} is the question identifier."],
     },
 
+    compacting: ["Compacting…", "Home, a workspace row's line: the agent's conversation got too long, so it is being shortened to a summary (Claude Code's /compact). Nothing is needed from the developer. Keep it one or two words with the ellipsis."],
     quota: {
       resets: ["Waiting for provider quota · resets {{time}}", "Home, a row under Waiting on others: the agent's last turn stopped at its provider's usage limit (Claude, Codex). {{time}} is when the limit resets, a clock time, with a weekday when it isn't today."],
       unknown: ["Waiting for provider quota · reset time unknown", "Home, a row under Waiting on others: the agent's last turn stopped at its provider's usage limit, and Follow-up can't tell when the limit resets."],

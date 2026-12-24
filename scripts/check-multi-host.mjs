@@ -46,7 +46,8 @@
 //   phone and host B's side panel, light and dark (13r-<surface>-<size>-<scheme>); then the workers resume.
 // --prs: one-pull-requests-page-over-every-host (invariant 938). Each host has its own fake GitHub listing the same
 //   three PRs; host B's first workspace tracks example/app#402. The Pull requests page on host A's route lists each PR
-//   once, #402 with B's workspace; its pane's read goes to host B's GitHub (counted per host); then the page at 1440
+//   once, #402 with B's workspace; its pane's read goes to host B's GitHub (counted per host); Open workspace on a PR
+//   page opened after the list goes to host B (14b3, `onHostB`; `--prs --open-workspace` runs only that); then the page at 1440
 //   and the phone, light and dark (14r-<size>-<scheme>), and the pane open on #402.
 // Shots: <out>/<mode>-<step>.png at 1440x1000, light. Prints one JSON summary (also <out>/<mode>-summary.json): per
 // surface, which seeded workspace titles it lists, by host, and any error text or console errors seen.
@@ -658,7 +659,25 @@ try {
     const once = Object.fromEntries(PR_SEED.map(p => [p.n, (text.match(new RegExp(p.title, "g")) ?? []).length]));
     return { titles: once, sendFix: /Send fix/.test(text) };
   };
+  // --open-workspace: only this. The PR's page is a new one that draws the list an earlier page read (#1296).
+  const openWorkspaceStep = () => step("14b3-open-workspace", "The list, Home, the list again, #402: Open workspace opens it on host B", async () => {
+    const [ws] = hosts.b.workspaces;
+    const openPrs = async ms => { await page.getByRole("button", { name: /^Pull requests/ }).filter({ visible: true }).last().click({ timeout: 10_000 }); await settle(ms); };
+    await goHome(hosts.a.serverId);
+    await openPrs(8000);
+    const listed = await prsList();
+    await page.goBack(); await settle(2000);
+    const home = page.url().replace(ORIGIN, "");
+    // Within the list's 30 s, so the new page reads nothing of its own.
+    await openPrs(2000);
+    await page.getByText(PR_SEED.find(p => p.n === 402).title).filter({ visible: true }).first().click({ timeout: 10_000 }); await settle(3000);
+    const prPage = page.url().replace(ORIGIN, "");
+    await page.screenshot({ path: join(out, `${mode}-14b3-before${TAG}.png`) });
+    await page.getByRole("button", { name: "Open workspace", exact: true }).filter({ visible: true }).first().click({ timeout: 10_000 }); await settle(5000);
+    return { listed, home, prPage, onHostB: page.url().includes(`/h/${hosts.b.serverId}/workspace/${ws.workspaceId}`) };
+  });
   const prsSteps = async () => {
+    if (argv.includes("--open-workspace")) return void await openWorkspaceStep();
     await step("14a-prs-host-a", "The Pull requests page on host A's route: each PR once, #402 with host B's workspace", async () => {
       await page.goto(prsUrl(hosts.a.serverId)); await closeSheets(); await settle(10_000);
       const b = await call(hosts.b, "follow.pr-inbox", {}).catch(e => ({ error: String(e?.message ?? e) }));
@@ -675,6 +694,7 @@ try {
       await page.goto(prsUrl(hosts.a.serverId, { item: "example/app#401" })); await closeSheets(); await settle(8000);
       return { detailReads: detailReads(), ...(await paneWords()) };
     });
+    await openWorkspaceStep();
     await step("14c-prs-host-b", "The same page on host B's route: the same rows", async () => { await page.goto(prsUrl(hosts.b.serverId)); await closeSheets(); await settle(8000); return prsList(); });
     for (const [size, viewport] of [["1440", { width: 1440, height: 1000 }], ["phone", { width: 390, height: 844 }]]) for (const scheme of ["light", "dark"]) {
       await page.setViewportSize(viewport); await page.emulateMedia({ colorScheme: scheme });

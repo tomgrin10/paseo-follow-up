@@ -54,6 +54,8 @@ import { seedOrder, seedClock } from "./seed-order.mjs";
 import { launchBrowser } from "./harness-browser.mjs";
 import { isNodesRead, isPageSearch, nodesReply, rememberSearch } from "./split-search-stub.mjs";
 import { loadScenes, seedConflict, traitsFor } from "./shots/index.mjs";
+import { connectorsClaude } from "./shots/connect-card.mjs";
+import { writeCodexHost } from "./codex-host.mjs";
 import { numberedLine } from "./numbered-line.mjs";
 
 import { linkRuntimeDeps } from "./plugin-deps.mjs";
@@ -81,7 +83,7 @@ const INLINE_TRAITS = {
 const wants = trait => only.some(n => (INLINE_TRAITS[n] ?? traitsOfScene(n)).includes(trait));
 const traitsOfScene = name => { const scene = SCENES.find(s => s.names.includes(name)); return scene ? traitsFor(scene, name) : []; };
 /** Pasted images and their Add image button share one harness setup (an Overseer and the fixture provider taking images). */
-const PASTE_LIKE = only => only.includes("paste-images") || only.includes("attach-images");
+const PASTE_LIKE = only => only.includes("paste-images") || only.includes("attach-images") || only.includes("image-alone");
 const only = arg("--only") ? arg("--only").split(",").map(s => s.trim()).filter(Boolean) : SHOTS;
 for (const name of only) if (![...SHOTS, ...REVIEW_SHOTS].includes(name)) fail(`unknown shot "${name}" (known: ${[...SHOTS, ...REVIEW_SHOTS].join(", ")})`);
 const scheme = arg("--scheme");
@@ -311,6 +313,8 @@ function pulls() {
       280: { title: "Add the ledger migration", state: "OPEN", author: "dana", conflict: true, checks: [ok("test"), ok("lint")] },
       281: { title: "Backfill ledger rows", state: "OPEN", author: "dana", conflict: true, checks: [ok("test"), ok("lint")] },
     } : {}),
+    // queue-needs-you only (invariant 1235): a PR its merge queue can't land; the scene moves its queue's line and label.
+    ...(only.includes("queue-needs-you") ? { 286: { title: "Round invoice totals to the cent", state: "OPEN", author: "dana", approved: true, reviewed: ["ravi"], checks: [ok("test"), ok("lint")] } } : {}),
     // closed-settled only (closed-prs-are-settled): an all-closed workspace and one with merged, closed and open PRs.
     ...(only.includes("closed-settled") ? {
       301: { title: "Parse the legacy CSV importer format", state: "CLOSED", author: "dana", checks: [ok("test"), ok("lint")] },
@@ -500,8 +504,12 @@ for (const m of query.matchAll(/(p\\d+):pullRequest\\(number:(\\d+)\\)/g)) {
     baseRef: { branchProtectionRule: base === "main" ? { requiredStatusCheckContexts: ["test", "lint"] } : null, associatedPullRequests: { nodes: base === "main" ? [] : [{ number: Number(base.slice(7)), headRefName: base, state: d[Number(base.slice(7))]?.state ?? "OPEN", headRepository: { nameWithOwner: p.repo ?? "example/app" } }] } },
     reviewThreads: { pageInfo: { hasNextPage: false }, nodes: Array.from({ length: p.threads ?? 0 }, (_, i) => ({ id: "thread-" + n + "-" + i, isResolved: false, comments: { nodes: [{ updatedAt: (p.replies && p.replies[i]) || "2026-03-04T08:30:00Z" }] } })) },
     commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { pageInfo: { hasNextPage: false }, nodes: p.checks ?? [] } } } }] },
+    ...(p.labels ? { labels: { nodes: p.labels.map(name => ({ name })) }, queueEvents: { nodes: (p.labelled ?? []).map(e => ({ __typename: "LabeledEvent", createdAt: e.at, label: { name: e.label }, actor: { __typename: "Bot" } })) } } : {}),
     ...(p.files ? { files: { nodes: p.files.map(path => ({ path })) } } : {}) };
 }
+// A label queue's next step, read for the one PR it can't land (server/queue-next.ts).
+const asked = /[^:]pullRequest\\(number:(\\d+)\\)/.exec(query);
+if (asked && query.includes("checkSuites(first:5")) repository.pullRequest = { commits: { nodes: [{ commit: { checkSuites: { nodes: [{ checkRuns: { nodes: [{ summary: d[asked[1]]?.next ?? "", startedAt: "2026-03-04T08:00:00Z" }] } }] } } }] } };
 // pr-stats-settings: the opt-in sheet's estimate (search issueCount + repository id, with GitHub's rateLimit).
 const stats = query.includes("search(") ? { search: { issueCount: d._statsSearch ?? 0 }, rateLimit: d._rate ?? { cost: 1, remaining: 4800, resetAt: new Date(Date.now() + 3600000).toISOString(), limit: 5000 } } : {};
 if (stats.search) repository.id = "R_kgDOexample";
@@ -7111,8 +7119,9 @@ function briefSinceQueue() {
 /** `stacks` (prs-group-by-stack, invariants 1003, 1101): the seats stack gets a second open PR, example/web a stack of two, and the roles stack splits over two sections. */
 /** `staleBase` (prs-stale-base, invariant 1014): #2236 merged into main, its branch kept; #2237 still based on it. */
 /** `queue` (prs-queue, invariant 829): example/app on a Graphite merge queue (label merge-queue), example/web on GitHub's. */
+/** `edit` (a scene's own open PRs, prs-label-queue): changes the list before it is answered. `detect`: a repository's rule and landed PRs, for server/label-queues.ts's read. `next`: the queue check's summary, for server/queue-next.ts. */
 /** `assistant` (assistant-cards, docs/assistant-cards.md): eight ready PRs nobody was asked on and five still running checks; `later` adds the live changes (one asked elsewhere, one merged). */
-const PRS_FIXTURE = { empty: false, reviewers: false, drafts: false, stackMerged: only.includes("prs-stack-merged") || only.includes("prs-group-by-stack"), stacks: only.includes("prs-group-by-stack"), staleBase: only.includes("prs-stale-base"), assistant: only.includes("assistant-cards"), later: false, queue: false, steady: { resort: false, gate: null } };
+const PRS_FIXTURE = { empty: false, reviewers: false, drafts: false, stackMerged: only.includes("prs-stack-merged") || only.includes("prs-group-by-stack"), stacks: only.includes("prs-group-by-stack"), staleBase: only.includes("prs-stale-base"), assistant: only.includes("assistant-cards"), later: false, queue: false, edit: null, detect: null, next: null, steady: { resort: false, gate: null } };
 /** The fake glab's fixture file when a GitLab flow (gitlab, prs-gitlab) shares the run, so the empty page can empty it too. */
 let GL_FIXTURE_FILE = null;
 /** prs only: the PRs left unread (the rest are marked read before the shots), so each section mixes read and unread rows. */
@@ -7198,6 +7207,7 @@ function prsSearchReply(variables = {}) {
   if (PRS_FIXTURE.queue) open.push(
     node({ repo: "example/web", n: 336, title: "Split the invoice totals helper", hours: 5, head: "kai/web-totals-1", decision: "APPROVED", merge: "CLEAN", reviews: [[omar, "APPROVED", 4]], add: 58, del: 21, files: 3 }),
     node({ repo: "example/web", n: 337, title: "Round invoice totals per line", hours: 4, base: "kai/web-totals-1", head: "kai/web-totals-2", decision: "APPROVED", merge: "CLEAN", reviews: [[omar, "APPROVED", 3]], add: 24, del: 6, files: 2 }));
+  PRS_FIXTURE.edit?.(open, { node, green, check, people: { dana, rin, omar, kai } });
   if (PRS_FIXTURE.assistant) {
     const running = [check("test", "RUNNING"), check("lint"), check("build", "RUNNING")];
     const ready = [
@@ -7668,6 +7678,8 @@ function prsHandle({ path, body }) {
   if (PRS_SEARCH_LIMITED && isPageSearch(body.query)) return { status: 200, headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(Math.floor(PRS_SEARCH_LIMITED / 1000)), "x-ratelimit-resource": "graphql" }, body: { errors: [{ type: "RATE_LIMITED", message: "API rate limit already exceeded for user ID 1." }] } };
   if (isPageSearch(body.query)) return { status: 200, body: rememberSearch(prsSearchReply(body.variables), PRS_KNOWN) };
   if (isNodesRead(body.query)) return { status: 200, body: nodesReply(body.variables?.ids, PRS_KNOWN) };
+  if (PRS_FIXTURE.next && /checkSuites\(first:5,filterBy/.test(body.query)) return { status: 200, body: { data: { repository: { pullRequest: { commits: { nodes: [{ commit: { checkSuites: { nodes: [{ checkRuns: { nodes: [{ summary: PRS_FIXTURE.next, startedAt: "2026-03-01T00:00:00Z" }] } }] } } }] } } } } } };
+  if (PRS_FIXTURE.detect && /\blanded:pullRequests\(/.test(body.query)) return { status: 200, body: { data: { repository: PRS_FIXTURE.detect } } };
   // prs-limit (invariant 438): GitHub's GraphQL limit, as it answers it (HTTP 200, RATE_LIMITED, x-ratelimit-reset).
   if (PRS_LIMIT_RESET && /\bbodyHTML\b/.test(body.query)) return { status: 200, headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(Math.floor(PRS_LIMIT_RESET / 1000)), "x-ratelimit-resource": "graphql" }, body: { errors: [{ type: "RATE_LIMITED", message: "API rate limit already exceeded for user ID 1." }] } };
   if (/\bbodyHTML\b/.test(body.query)) return { status: 200, body: prsDetailReply(Number(/pullRequest\(number: (\d+)\)/.exec(body.query)?.[1])) };
@@ -8534,9 +8546,10 @@ try {
   // A stranger's Paseo has its defaults: the agent MCP on, and Claude and Codex on, found on PATH or not. Each points at
   // this run's own path (the stand-in, or nothing), so the host's real CLI is never found.
   // Claude and Codex stay on (`real`) because their command is this run's own, never the host's.
-  const onboardingProviders = variant ? Object.keys(PROVIDER_TOOLS) : [];
+  // codex-host: Codex and Pi are on in this Paseo (Follow-up asks only the agent CLIs that are).
+  const onboardingProviders = variant ? Object.keys(PROVIDER_TOOLS) : wants("codex-host") ? ["codex", "pi"] : wants("claude-connectors") ? ["claude"] : [];
   await fs.writeFile(join(home, "config.json"), JSON.stringify(harnessConfig({ port, webUi: true, mcp: !!variant, real: onboardingProviders,
-    providers: Object.fromEntries(onboardingProviders.map(id => [id, { command: { mode: "replace", argv: [join(variant.providers.includes(id) ? bin : join(root, "not-installed"), id)] } }])) })));
+    providers: Object.fromEntries(onboardingProviders.map(id => [id, { command: { mode: "replace", argv: [join(!variant || variant.providers.includes(id) ? bin : join(root, "not-installed"), id)] } }])) })));
   // One pack at a time per checkout: prepack writes the shipped client entry (index.client.ts) into the checkout and
   // postpack deletes it, so a run packing beside another lost it to the other's postpack. Its tarball then had only the
   // source entry, and Paseo 0.21.5's build refused shared/own-version.ts's package.json import (outside-runs, 2026-12-18).
@@ -8586,7 +8599,7 @@ try {
     ...(only.includes("pr-sheet") || only.includes("gallery") ? { handle: prsDetailOnly, handleGraphql: true } : {}),
     ...(only.includes("own-repos") ? { owners: ["example", "acme", "dana-dev"], logins: ["dana-dev"] } : {}), ...(wants("fixture-owners") ? { owners: ["example", "acme", ...(only.includes("view-r") ? ["octo"] : [])] } : {}), ...(only.includes("brief-design") ? { owners: ["example", "acme"], logins: ["fixture-alice"] } : {}), ...(variant?.gh ? { handle: ({ path }) => path === "user" ? { status: 200, body: { login: "alice-example" } } : null } : {}),
     // overseer-setup: the day's GitHub read (review-requested:@me, as the active account) answers, with nothing asked.
-    ...(only.includes("overseer-setup") ? { active: "fixture-example", handle: ({ path }) => path.startsWith("search/issues") ? { status: 200, body: { total_count: 0, items: [] } } : path === "user" ? { status: 200, body: { login: "alice-example" } } : null } : {}),
+    ...(only.includes("overseer-setup") || wants("claude-connectors") ? { active: "fixture-example", handle: ({ path }) => path.startsWith("search/issues") ? { status: 200, body: { total_count: 0, items: [] } } : path === "user" ? { status: 200, body: { login: "alice-example" } } : null } : {}),
     ...(only.includes("prs-instant") ? { handle: prsSlowHandle, handleGraphql: true, logins: ["fixture-kai"] } : {}),
     ...(wants("prs-api") ? { handle: prsHandle, handleGraphql: true, logins: ["fixture-kai"] } : {}),
     ...(only.includes("prs-load") ? { handle: prsLoadHandle, handleGraphql: true, logins: ["fixture-kai"] } : {}),
@@ -8594,7 +8607,8 @@ try {
   if (variant?.gh) await fs.writeFile(join(root, "gh-auth"), `#!/bin/sh\n[ "$1" = auth ] && [ "$2" = token ] && echo fixture-token-example && exit 0\nexit 1\n`);
   // No mcpproxy for a stranger: harnessEnv's stub, which exits like a missing tool. overseer-setup: a teammate's host,
   // where mcpproxy isn't installed at all (ENOENT, below), so the agent reader is the host and the invite shows.
-  const noMcpproxy = !!variant || only.includes("overseer-setup");
+  const bareHost = only.includes("overseer-setup") || wants("codex-host") || wants("claude-connectors");
+  const noMcpproxy = !!variant || bareHost;
   await fs.writeFile(join(home, "linear-fixture.json"), JSON.stringify(linearIssues()));
   await fs.writeFile(join(home, "linear-list.json"), JSON.stringify(wants("linear-new-issues") ? newIssues() : []));
   if (!noMcpproxy) {
@@ -8607,6 +8621,10 @@ try {
   else if (only.includes("morning-brief")) { await fs.writeFile(join(bin, "claude"), fakeAskClaude()); await fs.chmod(join(bin, "claude"), 0o700); summariesOnClaude = true; }
   // overseer-setup: Claude Code with no MCP servers yet (`claude mcp list`), and nothing else it answers: no model runs.
   else if (only.includes("overseer-setup")) { await fs.writeFile(join(bin, "claude"), `#!/bin/sh\ncase "$1 $2" in "mcp list") echo "No MCP servers configured."; exit 0;; esac\ncase "$1" in --version|-v) echo "claude 1.0.0 (stand-in)"; exit 0;; esac\nexit 1\n`); await fs.chmod(join(bin, "claude"), 0o700); }
+  // connect-card: Claude Code with a claude.ai account, whose connectors the scene adds while it runs (a stand-in; no model runs).
+  else if (wants("claude-connectors")) { await fs.writeFile(join(bin, "claude"), connectorsClaude(join(home, "claude-world.json"))); await fs.chmod(join(bin, "claude"), 0o700); await exec(process.execPath, ["--check", join(bin, "claude")]).catch(e => fail(`connect-card's stand-in claude: ${e.message}`)); }
+  // any-source: a host with Codex and Pi, each with one invented MCP server of an odd shape, and no Claude Code.
+  else if (wants("codex-host")) await writeCodexHost({ bin, home, now: BASE + VIEW });
   else if (wants("compass-claude")) { await fs.writeFile(join(bin, "claude"), fakeCompassClaude()); await fs.chmod(join(bin, "claude"), 0o700); summariesOnClaude = true; }
   // switches only: every mcpproxy and claude run is logged (real ms, its arguments), for the off-means-off count.
   if (only.includes("switches")) for (const name of ["mcpproxy", "claude"]) {
@@ -8624,12 +8642,12 @@ try {
 
   // A scene's own environment for the daemon (merged-fold's fake production).
   const sceneEnv = Object.assign({}, ...await Promise.all(SCENES.filter(sc => sc.names.some(n => only.includes(n))).map(sc => sc.env?.({ bin, github }) ?? {})));
-  const env = harnessEnv(root, { home, strip: github.strip.filter(key => !(key in sceneEnv)), set: { ...github.env, ...sceneEnv, FOLLOW_UP_HOOKED_PROVIDERS: FIXTURE_PROVIDER, ...(process.env.FOLLOW_SHOTS_CGROUP ? { FOLLOW_SHOTS_CGROUP: process.env.FOLLOW_SHOTS_CGROUP } : {}), ...(argv.includes("--overseer-review") || PASTE_LIKE(only) || wants("overseer-provider") ? { FOLLOW_UP_OVERSEER_PROVIDER: "followup-fixture/fixture" } : {}), ...(PASTE_LIKE(only) || only.includes("your-questions") ? { FOLLOW_UP_HARNESS_IMAGE_PROVIDERS: "followup-fixture" } : {}), ...(only.includes("whats-new") ? { FOLLOW_UP_UPDATES_DEMO: "1" } : {}), ...(only.includes("send-setup") || only.includes("approvals") ? { FOLLOW_UP_SEND_TO_PASEO_SOURCE: join(root, "send-to-paseo-stub") } : {}), ...(only.includes("gitlab") || only.includes("prs-gitlab") ? { FOLLOW_UP_GLAB_BIN: fileURLToPath(new URL("../tests/fixtures/fake-glab.mjs", import.meta.url)), FAKE_GLAB_FIXTURE: join(root, "glab-fixture.json"), ...(GL_LOG ? { FAKE_GLAB_LOG: GL_LOG } : {}) } : {}), FOLLOW_SHOTS_IMAGES: join(root, "pr-images"), ...(process.env.FOLLOW_SHOTS_SLACK_API ? { FOLLOW_UP_SLACK_API: process.env.FOLLOW_SHOTS_SLACK_API } : {}), PASEO_DAEMON_URL: url, PASEO_SERVER_ID: "srv_followupshots", ...(wants("claude-labels") ? { FIXTURE_PROVIDER_LABEL: "Claude", FIXTURE_MODEL_LABEL: "Opus 5.6" } : { FIXTURE_MODEL_LABEL: "Agent" }), PASEO_RELAY_ENABLED: "false", PASEO_WEB_UI_ENABLED: "true", PATH: `${bin}:${process.env.PATH}`, ...((variant && !variant.gh) || (only.includes("prs-gitlab") && PRS_GL === "only") ? { FOLLOW_UP_GH_BIN: join(root, "no-such-dir", "gh") } : {}), FOLLOW_SHOTS_CLOCK: clockFile, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --require ${join(root, "clock.cjs")}`.trim(), TZ: "UTC" } });
+  const env = harnessEnv(root, { home, strip: github.strip.filter(key => !(key in sceneEnv)), set: { ...github.env, ...sceneEnv, FOLLOW_UP_HOOKED_PROVIDERS: FIXTURE_PROVIDER, ...(process.env.FOLLOW_SHOTS_CGROUP ? { FOLLOW_SHOTS_CGROUP: process.env.FOLLOW_SHOTS_CGROUP } : {}), ...(argv.includes("--overseer-review") || PASTE_LIKE(only) || wants("overseer-provider") ? { FOLLOW_UP_OVERSEER_PROVIDER: "followup-fixture/fixture" } : {}), ...(PASTE_LIKE(only) || only.includes("your-questions") ? { FOLLOW_UP_HARNESS_IMAGE_PROVIDERS: "followup-fixture" } : {}), ...(only.includes("whats-new") ? { FOLLOW_UP_UPDATES_DEMO: "1" } : {}), ...(only.includes("send-setup") || only.includes("approvals") ? { FOLLOW_UP_SEND_TO_PASEO_SOURCE: join(root, "send-to-paseo-stub") } : {}), ...(only.includes("gitlab") || only.includes("prs-gitlab") ? { FOLLOW_UP_GLAB_BIN: fileURLToPath(new URL("../tests/fixtures/fake-glab.mjs", import.meta.url)), FAKE_GLAB_FIXTURE: join(root, "glab-fixture.json"), ...(GL_LOG ? { FAKE_GLAB_LOG: GL_LOG } : {}) } : {}), FOLLOW_SHOTS_IMAGES: join(root, "pr-images"), ...(process.env.FOLLOW_SHOTS_TELEGRAM_API ? { FOLLOW_UP_TELEGRAM_API: process.env.FOLLOW_SHOTS_TELEGRAM_API } : {}), ...(process.env.FOLLOW_SHOTS_SLACK_API ? { FOLLOW_UP_SLACK_API: process.env.FOLLOW_SHOTS_SLACK_API } : {}), PASEO_DAEMON_URL: url, PASEO_SERVER_ID: "srv_followupshots", ...(wants("claude-labels") ? { FIXTURE_PROVIDER_LABEL: "Claude", FIXTURE_MODEL_LABEL: "Opus 5.6" } : { FIXTURE_MODEL_LABEL: "Agent" }), PASEO_RELAY_ENABLED: "false", PASEO_WEB_UI_ENABLED: "true", PATH: `${bin}:${process.env.PATH}`, ...((variant && !variant.gh) || (only.includes("prs-gitlab") && PRS_GL === "only") ? { FOLLOW_UP_GH_BIN: join(root, "no-such-dir", "gh") } : {}), FOLLOW_SHOTS_CLOCK: clockFile, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --require ${join(root, "clock.cjs")}`.trim(), TZ: "UTC" } });
   // No gh at all: harnessEnv stubs it with an exit-127 script, and a stranger's host has none.
   if (variant && !variant.gh) await fs.rm(join(root, ".harness-stubs", "gh"), { force: true });
   // overseer-setup: no mcpproxy anywhere on PATH (spawning it is ENOENT, as on a host that never installed it): the stub
   // goes, and so does every directory outside the run that holds a real one (the stubs still shadow claude, gh and the rest).
-  if (only.includes("overseer-setup")) {
+  if (bareHost) {
     await fs.rm(join(root, ".harness-stubs", "mcpproxy"), { force: true });
     // A directory that holds one is replaced by a copy of its links without it, so paseo, node and the rest still resolve.
     const dirs = [];

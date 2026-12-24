@@ -1,3 +1,4 @@
+import { dateFormat } from "./kept-intl";
 import { z } from "zod";
 import { type Clock, BRIEF_SETTINGS_DEFAULT, QUEUE_STATE_TYPES, SINCE_MODES, WEEKDAYS, briefSettingsSchema, isZone, type BriefSettings } from "./linear-queue";
 import { ASK, askCallSchema, askItemSchema } from "./ask";
@@ -88,13 +89,15 @@ export const morningBriefFileSchema = lazySchema(() => z.object({
     asked: z.record(z.string(), z.object({ at: z.string(), preview: z.boolean(), items: z.array(askItemSchema).max(ASK.items), calls: z.array(askCallSchema).max(ASK.calls), error: z.string().max(300).nullable() })).default({}),
     /** The MCP endpoint sources are read from first (shared/http-mcp.ts): a URL, a key file path (never the key) and the key's header. */
     endpoint: mcpEndpointSchema.nullable().default(null),
-  }).default({ on: {}, checkedAt: null, reads: {}, stepPlans: {}, asked: {}, endpoint: null }),
+    /** MCP Proxy's endpoint, read beside the usual host since a tool was connected through it (server/mcp-proxy.ts): its URL and key file path. */
+    linked: mcpEndpointSchema.nullable().default(null),
+  }).default({ on: {}, checkedAt: null, reads: {}, stepPlans: {}, asked: {}, endpoint: null, linked: null }),
   /** Compass (shared/compass.ts): the sources that set the developer's priorities, their reading notes, the glossary. */
   compass: compassSettingsSchema.default(emptyCompass),
 }));
 export type MorningBriefFile = z.infer<typeof morningBriefFileSchema>;
 export const emptyMorningBrief = (): MorningBriefFile => ({
-  version: 1, queue: { ...BRIEF_SETTINGS_DEFAULT }, plan: planSettingsSchema.parse({}), found: null, previous: null, importedAt: null, sources: { on: {}, checkedAt: null, reads: {}, stepPlans: {}, asked: {}, endpoint: null }, compass: emptyCompass(),
+  version: 1, queue: { ...BRIEF_SETTINGS_DEFAULT }, plan: planSettingsSchema.parse({}), found: null, previous: null, importedAt: null, sources: { on: {}, checkedAt: null, reads: {}, stepPlans: {}, asked: {}, endpoint: null, linked: null }, compass: emptyCompass(),
 });
 
 /** A claude.ai artifact link without a query string or fragment, so no share key travels. */
@@ -342,7 +345,7 @@ export function shortWhen(iso: string | null, now: number, timeZone: string): st
   const t = Date.parse(iso);
   if (Number.isNaN(t)) return null;
   const opts: Intl.DateTimeFormatOptions = now - t < 6 * 86_400_000 ? { weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" } : { month: "short", day: "numeric" };
-  try { return new Intl.DateTimeFormat("en-US", { ...opts, timeZone }).format(t).replace(",", ""); } catch { return null; }
+  try { return dateFormat("en-US", { ...opts, timeZone }).format(t).replace(",", ""); } catch { return null; }
 }
 
 export type PlanCard =

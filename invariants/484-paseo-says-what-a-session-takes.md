@@ -2,7 +2,10 @@
    `agent.open.before` capabilities (`openCapabilities`, `shared/provider-support.ts`) decide how Follow-up's
    instructions reach it: `appendSystemPrompt` true puts them in the system prompt (no `hostSupports` question; a
    Codex older than 0.121 is still asked), false puts them in `follow_session_instructions`, and with no plugin tools
-   (`tools` false) or that tool in `disabledTools` the first turn-end message carries them. `ACP_PROVIDERS`, Paseo's
+   (`tools` false) or that tool in `disabledTools` the first turn-end message carries them, and the same
+   text never comes again (`turn-end-instructions-come-once`: every plugin reload opens the session again, so the hash
+   of what a delivered message brought is kept in `hook-state/message-<agent>.json`; a dropped message counts as not
+   given. Guarded by `tests/turn-end-instructions-once.test.ts`). `ACP_PROVIDERS`, Paseo's
    config (`isAcp`) and the host check are only the fallback for a host that sends none. **A tool policy that blocks
    Follow-up is said plainly** (`a-blocked-tool-is-said-plainly`): Follow-up's own tools on that session (the ones it
    attached, never another plugin's) that the developer's Paseo tool policy blocks are named to the agent in its

@@ -30,6 +30,8 @@ loaded for an hour.
 - **Requested messages arrive.** A time trigger or `wait_for_checks` verdict resumes the agent even when its runtime
   was unloaded (`closed`), including after an hour idle, outside the window and the limit. A running turn waits; an
   archived workspace, archived agent or gone agent cancels. See invariants 1, 71, 121 and 133.
+- **A lost job reopens its agent.** With the stopped-task wakes live, an agent whose background job a restart ended gets
+  one message, which resumes it: it was waiting to go on. At most five a minute (`LOST_JOBS_PER_PASS`).
 - **Ask only when needed.** Provider subagents are asked about only when a send is due or awaiting
   acknowledgment, or completion is being checked.
 - **Finding what woke an agent.** Every wake goes through a timeline or subagent read: `paseo.agents.ref(id).timeline`
@@ -104,7 +106,7 @@ loaded for an hour.
   against `memory.high`, plus PSI memory and CPU pressure.
 - **Levels** (`governorLevel`):
   - `constrained`: memory ≥ 75 %, or pressure (memory ≥ 10, CPU ≥ 60). Background work waits: engine ticks,
-    auto-sends, AI jobs, the Assistant digest. A read the developer starts still goes (invariant 106): a workspace's
+    auto-sends, AI jobs, the Assistant digest. A due reminder goes to a loaded agent, one at a time (invariant 121). A read the developer starts still goes (invariant 106): a workspace's
     Refresh reads its PRs (no discovery, agent reads or sends), and PR stats' estimate and Refresh skip the governor
     step of the stats gate. `tests/developer-reads.test.ts` lists every `governor.allowsBackground()` in the worker
     with why no click goes through it.

@@ -4,6 +4,7 @@ import { testStore, rm, fileTempDir } from "./support/store-temp-dir";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { AgentToolContext, PluginSessionOpenRequest } from "@getpaseo/plugin/server";
@@ -18,6 +19,7 @@ import { PARITY } from "../server/agent-parity";
 import { parseAgentSettings } from "../shared/agent-settings";
 import { shipped } from "./support/shipped";
 import { hookEnv } from "./support/hook-env";
+import { until } from "./support/until";
 /** Paseo 0.16 requires `metadata` on hook agents and session requests; spread, so 0.15's types accept it too. */
 const withMetadata = { metadata: {} };
 /** Paseo 0.21 reports what each open supports; older hosts leave it out (the plugin then falls back to its provider list). */
@@ -39,7 +41,20 @@ const call = async (wait: Wait, name: string, input: unknown, ctx: AgentToolCont
   const t = wait.tools.find(t => t.name === name)!;
   return (await t.execute(await t.input.parseAsync(input), ctx)).structuredContent as Record<string, any>;
 };
-const run = (command: string) => new Promise<number | null>((ok, bad) => { const child = spawn("bash", ["-c", command]); child.once("error", bad); child.once("exit", ok); });
+const run = (command: string) => new Promise<number | null>((ok, bad) => { const child = spawn("bash", ["--norc", "-c", command]); child.once("error", bad); child.once("exit", ok); });
+/**
+ * A job the test holds open: its command writes `up` once its shell runs and ends only after `release()` removes that
+ * file, then runs `then`. No machine is too slow for it: the job can't start late unseen or finish before the test's
+ * checks. If the test fails first, removing its directory removes the file, so the job ends anyway.
+ */
+function heldJob(root: string, then: string) {
+  const up = join(root, "job-is-up");
+  return {
+    command: `touch '${up}'; while test -e '${up}'; do sleep 0.05; done; ${then}`,
+    started: () => until(() => existsSync(up), "the job's shell to run its command", 60_000),
+    release: () => rm(up),
+  };
+}
 
 test("Wait attaches its three native tools to interactive Claude sessions and keeps everything else", async t => {
   const root = await dir(t);
@@ -89,16 +104,19 @@ test("tools scope jobs by the daemon's agent identity and cwd, and complete only
   const root = await dir(t);
   const wait = new Wait(join(root, "wait"), { enabled: async () => true, config: async () => null }); t.after(() => wait.close());
   const me = context("agent-a", root);
-  const prepared = await call(wait, "wait_prepare_job", { description: "finite", command: "sleep 1.2; exit 3" }, me);
+  const job = heldJob(root, "exit 3");
+  const prepared = await call(wait, "wait_prepare_job", { description: "finite", command: job.command }, me);
   assert.match(prepared.bashCommand, /run-job\.sh/); assert.equal((await call(wait, "wait_get_job", { jobId: prepared.jobId }, me)).status, "prepared");
   await assert.rejects(call(wait, "wait_get_job", { jobId: prepared.jobId }, context("agent-b", root)), /Unknown job/, "another agent can't read it");
   await assert.rejects(call(wait, "wait_get_job", { jobId: prepared.jobId }, context("agent-a", "/elsewhere")), /ownership/, "nor the same id in another cwd");
   await assert.rejects(tool(wait, "wait_prepare_job").input.parseAsync({ description: "x", command: "true", agentId: "agent-b" }), "identity never comes from model input");
   await assert.rejects(tool(wait, "wait_for_job").input.parseAsync({ jobId: prepared.jobId, max_wait_seconds: 61 }), "60 s hard ceiling");
   const execution = run(prepared.bashCommand);
+  await job.started();
   const first = await call(wait, "wait_for_job", { jobId: prepared.jobId, max_wait_seconds: 1 }, me);
   assert.equal(first.outcome, "still_pending"); assert.equal(first.status, "running");
-  const done = await call(wait, "wait_for_job", { jobId: prepared.jobId, max_wait_seconds: 5 }, me);
+  await job.release();
+  const done = await call(wait, "wait_for_job", { jobId: prepared.jobId, max_wait_seconds: 60 }, me);
   assert.equal(done.outcome, "failed"); assert.equal(done.exitCode, 3); assert.equal(await execution, 3);
   // Records survive a reload: a new Wait over the same directory reads the receipt.
   const reloaded = new Wait(join(root, "wait"), { enabled: async () => true, config: async () => null }); t.after(() => reloaded.close());
@@ -109,20 +127,27 @@ test("Stop cancels the wait without killing the job; a new message ends observat
   const root = await dir(t);
   const wait = new Wait(join(root, "wait"), { enabled: async () => true, config: async () => null }); t.after(() => wait.close());
   const marker = join(root, "finished");
-  const prepared = await call(wait, "wait_prepare_job", { description: "long", command: `sleep 1.5; touch '${marker}'` }, context("a", root));
+  const job = heldJob(root, `touch '${marker}'`);
+  const prepared = await call(wait, "wait_prepare_job", { description: "long", command: job.command }, context("a", root));
   const execution = run(prepared.bashCommand);
+  await job.started();
   const stop = new AbortController();
-  const started = Date.now();
+  let ended = false;
   const waiting = call(wait, "wait_for_job", { jobId: prepared.jobId, max_wait_seconds: 60 }, context("a", root, { signal: stop.signal }));
+  const rejected = assert.rejects(waiting, /user stop/).finally(() => { ended = true; });
+  await until(() => wait.jobs.activeWaits === 1, "the wait to be holding");
   // abort(reason): typed as abort() in this lib target.
-  setTimeout(() => Reflect.apply(stop.abort, stop, [new Error("user stop")]), 200);
-  await assert.rejects(waiting, /user stop/); assert.ok(Date.now() - started < 1500);
+  Reflect.apply(stop.abort, stop, [new Error("user stop")]);
+  // One turn of the event loop, whatever the machine's speed: Stop ends the wait itself, not a later poll or the job.
+  await new Promise(r => setImmediate(r));
+  assert.equal(ended, true, "Stop ends the wait at once"); await rejected;
   assert.equal(wait.jobs.activeWaits, 0, "no timer outlives the wait");
   assert.equal((await call(wait, "wait_get_job", { jobId: prepared.jobId }, context("a", root))).status, "running", "the job keeps running");
-  let message: string | null = null;
-  setTimeout(() => { message = new Date().toISOString(); }, 200);
-  const released = await call(wait, "wait_for_job", { jobId: prepared.jobId, max_wait_seconds: 60 }, context("a", root, { lastUserMessageAt: () => message }));
+  // The message arrives while the wait is holding: its first look finds none, the next one does.
+  let looks = 0;
+  const released = await call(wait, "wait_for_job", { jobId: prepared.jobId, max_wait_seconds: 60 }, context("a", root, { lastUserMessageAt: () => ++looks > 1 ? new Date().toISOString() : null }));
   assert.equal(released.outcome, "new_message"); assert.equal(released.status, "running");
+  await job.release();
   assert.equal(await execution, 0);
   assert.equal((await call(wait, "wait_get_job", { jobId: prepared.jobId }, context("a", root))).status, "completed");
   await readFile(marker);
@@ -133,7 +158,7 @@ test("plugin teardown releases active waits and keeps the records", async t => {
   const wait = new Wait(join(root, "wait"), { enabled: async () => true, config: async () => null });
   const prepared = await call(wait, "wait_prepare_job", { description: "never run", command: "true" }, context("a", root));
   const waiting = call(wait, "wait_for_job", { jobId: prepared.jobId, max_wait_seconds: 60 }, context("a", root));
-  await new Promise(r => setTimeout(r, 100));
+  await until(() => wait.jobs.activeWaits === 1, "the wait to be holding");
   wait.close();
   await assert.rejects(waiting, /preserved/);
   const next = new Wait(join(root, "wait"), { enabled: async () => true, config: async () => null }); t.after(() => next.close());

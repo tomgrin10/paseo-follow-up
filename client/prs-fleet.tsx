@@ -26,24 +26,30 @@ export type PrsFleet = {
   batch(input: BatchInput): Promise<BatchReply>;
   seen(input: { key: string; updatedAt: number }): Promise<{ ok: boolean }>;
   saveSections(input: unknown): Promise<unknown>;
-  /** The client of the host a PR's actions and pane reads go to. */
+  /**
+   * Takes the owners of the list the page draws. It is often not this instance's own read: the query cache's, the list
+   * kept from the last session, or another instance's (the page mounted again, the Assistant's host chosen).
+   */
+  adopt(view: PrInboxView): void;
+  /** The host a PR's actions and pane reads go to, and its client. */
+  hostForKey(key: string): string;
   rpcForKey(key: string): PluginClientContext["rpc"];
-  /** The host whose workspace tracks a PR, by that workspace's id (Open workspace opens it there); null when unknown. */
-  hostOfWorkspace(workspaceId: string): string | null;
 };
 
 /** Page batch ids start past any worker's own sequence, so a page batch reads as newer than what a worker ran before. */
 let pageSeq = 1_000_000;
+/** Each host's last known boot, and its batch id → the page's batch it was part of: they outlive an instance, as the cached list does. */
+const boots = new Map<string, string | undefined>();
+const aliases = new Map<string, string>();
+const ownersOf = (view: PrInboxView): Record<string, string> => Object.fromEntries(view.prs.flatMap(p => p.host ? [[prKey(p), p.host]] : []));
 
 export function createPrsFleet(copies: readonly PrsCopy[], lead: () => string | null): PrsFleet | null {
   if (copies.length < 2) return null;
   let owners: Readonly<Record<string, string>> = {};
-  let workspaceHosts = new Map<string, string>();
-  const boots = new Map<string, string | undefined>();
-  /** A host's batch id → the page's batch it was part of. */
-  const aliases = new Map<string, string>();
+  let adopted: PrInboxView | null = null;
   const leadId = () => { const l = lead(); return copies.some(c => c.hostId === l) ? l! : copies[0]!.hostId; };
   const copyOf = (hostId: string) => copies.find(c => c.hostId === hostId) ?? copies.find(c => c.hostId === leadId())!;
+  const hostForKey = (key: string) => copyOf(owners[key] ?? leadId()).hostId;
   return {
     hosts: copies.map(c => c.hostId).sort().join("|"),
     async read(input) {
@@ -53,7 +59,6 @@ export function createPrsFleet(copies: readonly PrsCopy[], lead: () => string | 
       for (const v of views) boots.set(v.hostId, v.view.boot);
       const merged = mergeInboxViews(views, leadId(), (h, b) => aliases.get(`${h}:${b}`) ?? b);
       owners = merged.owners;
-      workspaceHosts = new Map(merged.view.prs.flatMap(p => p.workspace ? [[p.workspace, merged.owners[prKey(p)]!] as const] : []));
       return merged.view;
     },
     async batch(input) {
@@ -63,7 +68,7 @@ export function createPrsFleet(copies: readonly PrsCopy[], lead: () => string | 
       for (const { hostId, r } of replies) { if (r.batch) aliases.set(`${hostId}:${r.batch}`, id); boots.set(hostId, r.boot); }
       return {
         results: replies.flatMap(x => x.r.results), refused: replies.flatMap(x => x.r.refused), batch: id,
-        boot: mergedBoot([...boots].map(([hostId, boot]) => ({ hostId, boot }))),
+        boot: mergedBoot(copies.flatMap(({ hostId }) => boots.has(hostId) ? [{ hostId, boot: boots.get(hostId) }] : [])),
       };
     },
     // Read marks go to every host, so whichever host's row is drawn next reads the same.
@@ -73,8 +78,9 @@ export function createPrsFleet(copies: readonly PrsCopy[], lead: () => string | 
     },
     // The page's sections are the Assistant's host's (one-host since invariant 481's table).
     saveSections: input => call(copyOf(leadId()))(setPrSectionsRpc, input),
-    rpcForKey: key => copyOf(owners[key] ?? leadId()).rpc,
-    hostOfWorkspace: id => workspaceHosts.get(id) ?? null,
+    adopt(view) { if (view !== adopted) { adopted = view; owners = ownersOf(view); } },
+    hostForKey,
+    rpcForKey: key => copyOf(hostForKey(key)).rpc,
   };
 }
 
@@ -96,17 +102,25 @@ export function PrsFleetRouter({ fleet, children }: { fleet: PrsFleet | null; ch
   return <RouterContext.Provider value={fleet}>{children}</RouterContext.Provider>;
 }
 
+/** A pane read's own row (a PR the list doesn't hold, opened by its link) with the host that read it, whose workspace it names. */
+export const withHost = <T,>(reply: T, host: string): T => {
+  const pr = (reply as { pr?: object } | null)?.pr;
+  return pr ? { ...reply, pr: { ...pr, host } } : reply;
+};
+
 /**
  * The fleet's routed `useRpc` (fleet-sources-route-to-the-owner), sent to the PR's owner while the page is merged
- * over several hosts (inputs that name a PR `key`).
+ * over several hosts (inputs that name a PR: `key`, or a check added to repairs).
  */
 export function usePrRpc<C extends Parameters<typeof useRoutedRpc>[0]>(contract: C): ReturnType<typeof useRoutedRpc<RpcIn<C>, RpcOut<C>>> {
   const plain = useRoutedRpc(contract) as unknown as (input: unknown) => Promise<unknown>;
   const fleet = useContext(RouterContext);
   return useCallback((input: unknown) => {
-    const key = (input as { key?: unknown } | null)?.key;
+    const named = input as { key?: unknown; repairCheck?: { prKey?: unknown } } | null;
+    const key = named?.key ?? named?.repairCheck?.prKey;
     if (!fleet || typeof key !== "string") return plain(input);
-    return (fleet.rpcForKey(key) as unknown as Call)(contract, input);
+    const host = fleet.hostForKey(key);
+    return (fleet.rpcForKey(key) as unknown as Call)(contract, input).then(r => withHost(r, host));
   }, [fleet, plain, contract]) as never;
 }
 type RpcIn<C> = C extends { input: infer I } ? I extends import("zod").ZodType ? I : never : never;

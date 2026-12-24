@@ -1,4 +1,4 @@
-import { withDaemon, type Daemon } from "./daemon";
+import { apiOver, withDaemon, type Daemon } from "./daemon";
 import type { WorkspaceRow } from "./directory";
 
 /**
@@ -10,11 +10,15 @@ import type { WorkspaceRow } from "./directory";
  * - the API Paseo hands a plugin's handlers (`context.paseo`) can't: Paseo opens that connection itself and doesn't
  *   declare it. So a "none" from it is asked again on the worker's client. Lists have one owner, `DaemonDirectory`
  *   (invariant 501), never this API.
+ * Paseo refuses to create one there too ("Projectless workspaces require a newer client", 2026-12-23), so it is created,
+ * and gets its agents, on the worker's client.
  * Every handler gets its `paseo` through `wholeServer`, so no caller has to know. A host without the feature is never
  * asked twice.
  */
 type Refreshed = { refresh(...args: unknown[]): Promise<unknown> };
-type Api = { agents: { ref(id: string): Refreshed }; workspaces?: { ref?(id: string): Refreshed } };
+type Api = { agents: { ref(id: string): Refreshed }; workspaces?: { ref?(id: string): Refreshed; create?(options: Created): Promise<unknown> } };
+type Created = { source?: { kind?: string } } & Record<string, unknown>;
+type Making = { workspaces: { create(o: Created): Promise<{ id: string }>; ref(id: string): { agents: { create(o: unknown): Promise<unknown> } } } };
 type Connect = <T>(work: (client: Daemon) => Promise<T>) => Promise<T>;
 type Server = { on(...args: never[]): unknown; before(...args: never[]): unknown; handle(...args: never[]): unknown };
 type ProjectlessClient = Daemon & {
@@ -50,9 +54,15 @@ async function asked(connect: Connect, id: string, read: (client: ProjectlessCli
   } catch (cause) { throw new Error(`Paseo didn't answer for ${id}. Try again.`, { cause }); }
 }
 
+/** A new workspace without a project, made on the worker's connection; its `agents.create` runs there as well. */
+async function createProjectless(connect: Connect, over: (client: Daemon) => object, options: Created): Promise<unknown> {
+  const made = await connect(client => (over(client) as Making).workspaces.create(options));
+  return { id: made.id, agents: { create: (o: unknown) => connect(client => (over(client) as Making).workspaces.ref(made.id).agents.create(o)) } };
+}
+
 const wrapped = new WeakMap<object, object>();
 /** The plugin API, with the agents and workspaces it leaves out. One wrapper per API object. */
-export function wholePaseo<P extends object>(paseo: P, connect: Connect = withDaemon): P {
+export function wholePaseo<P extends object>(paseo: P, connect: Connect = withDaemon, over: (client: Daemon) => object = apiOver): P {
   const known = wrapped.get(paseo);
   if (known) return known as P;
   const api = paseo as unknown as Api;
@@ -65,6 +75,7 @@ export function wholePaseo<P extends object>(paseo: P, connect: Connect = withDa
   });
   if (api.workspaces?.ref) members.workspaces = withMembers(api.workspaces, {
     ref: (id: string) => ref(id, api.workspaces!.ref!(id), async client => await client.findWorkspace?.(id)),
+    ...(api.workspaces.create ? { create: (o: Created) => o?.source?.kind === "managed_directory" ? createProjectless(connect, over, o) : api.workspaces!.create!(o) } : {}),
   });
   const whole = withMembers(paseo, members);
   wrapped.set(paseo, whole); wrapped.set(whole, whole);

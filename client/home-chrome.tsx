@@ -9,13 +9,14 @@ import { useHoverWithin } from "./hover-within";
 import { useComposerDictation } from "./dictation";
 import { insertDictated } from "../shared/dictation";
 import { Platform, View, type TextInput } from "react-native";
-import { AttachImageButton, ImageField, useImageAttachments, type ImageAttachments } from "./image-attach";
+import { unsentWords } from "../shared/send-behavior";
+import { AttachImageButton, ImageField, sendable, sentImages, wordsToSend, useImageAttachments, type ImageAttachments } from "./image-attach";
 import { OVERSEER_ASK_KEY } from "./unsent-images";
 import { Pressable, Text } from "./text";
 import { Icon, ScrollView, useToast } from "@getpaseo/plugin/client/ui";
 import { HOME_GROUPS, type HomeCounts, type HomeGroupId, type HomeModel } from "../shared/home";
 import type { HomeFilter } from "../shared/list-entries";
-import { filterStop, layoutHint, homeSearchDocs, homeSearchResults, indexDocs, defaultActive, type OmniboxItem, type OmniboxProvider } from "../shared/search";
+import { filterStop, layoutHint, homeSearchDocs, homeSearchResults, indexDocs, defaultActive, ASK_KEY, type AskItem, type OmniboxItem, type OmniboxProvider } from "../shared/search";
 import { fullPlaceholder, type Placeholder } from "../shared/placeholder-fit";
 import { DEFAULT_SORT, isMenuSort, MENU_SORTS, SORT_HINT, SORT_LABEL, type SortMode } from "../shared/sort";
 import { elsewhereText, filterOn, filterParts, narrowParts, unfiltered } from "../shared/filters";
@@ -126,6 +127,14 @@ export function useOmnibox(model: HomeModel, sources: HomeSources, extraProvider
   };
   return { query, setQuery, setPhysical, layoutHint: hint, results, active: shownActive, enterItem, move, inputRef, onSearchLayout, focusSearch, askOn, images };
 }
+
+/** An image on the search with nothing typed is an ask of its own (an-image-alone-is-enough): Enter and its button send it. */
+/** Taken as an ask to the Assistant starts; called with the search as it is once it landed, it clears what went. Whether something was added meanwhile. */
+export const askHeld = (o: Pick<Omnibox, "query" | "images">) => {
+  const pictures = sentImages(o.images), had = o.images.images.length;
+  return (now: Pick<Omnibox, "query" | "setQuery" | "images">): boolean => { const left = unsentWords(now.query, o.query); pictures(); now.setQuery(left); return !!left || now.images.reading || now.images.images.length > had; };
+};
+export const imageAsk = (o: Pick<Omnibox, "query" | "images" | "askOn">): AskItem | null => o.askOn && !o.query.trim() && sendable("", o.images) ? { provider: "overseer", key: ASK_KEY, ask: wordsToSend("", o.images, "message") } : null;
 
 type DomKey = { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; target: unknown; preventDefault(): void };
 /** `/` focuses the search while this surface is on screen (web and desktop; native has no global keys). */
@@ -257,7 +266,7 @@ export function SearchField({ theme, omnibox, dense, onEnter, anywhereKey, sideb
   if (askOn) return <View style={{ flex: 1, minWidth: 0 }} {...within.props}><ImageField model={omnibox.images} theme={theme} compact={dense} row={false} attach="inline" style={{ flex: 1, minWidth: 0 }}><QueryField theme={theme} onLayoutQuery={omnibox.setPhysical} value={query} onChange={setQuery} placeholder={placeholder} icon="Search" dense={dense} inputRef={inputRef} onLayout={omnibox.onSearchLayout} slashHint={chip}
     trailing={tools ? <>{mic.button}<AttachImageButton model={omnibox.images} theme={theme} compact={dense} label={tr("home.searchField.addImageForTheAssistant")} /></> : null} onFocusChange={setInputFocused}
     slashTitle={chipTitle}
-    onSubmit={() => { const item = omnibox.enterItem(); if (item || !query.trim()) onEnter(item ?? null); }} onArrow={move} listKeys={!query.trim()} /></ImageField>
+    onSubmit={() => { const item = omnibox.enterItem() ?? imageAsk(omnibox); if (item || !query.trim()) onEnter(item ?? null); }} onArrow={move} listKeys={!query.trim()} /></ImageField>
     {/* The bar: on a phone in the page's flow, so it pushes what's below down instead of drawing over it; on a desktop
         it floats under the row on an opaque card (its tint is see-through), over the strip and meters. */}
     {mic.bar && (dense ? <View style={{ marginTop: 6 }}>{mic.bar}</View>

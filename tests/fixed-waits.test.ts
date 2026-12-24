@@ -48,10 +48,9 @@ const KEPT: Record<string, { count: number; why: string }> = {
   "telegram-inbound.test.ts": { count: 3, why: "windows where nothing may happen: no second delivery after the one input, no reaction while they're off, nothing delivered after a replayed command" },
   "telegram-pairing.test.ts": { count: 2, why: "windows where the bot must stay silent: a replayed update and a second /start within the hint pause" },
   "telegram-poller.test.ts": { count: 3, why: "windows where nothing may happen: no requests with no token, after disconnect, and against a refused token" },
+  "image-alone-is-enough.test.ts": { count: 1, why: "flushes the native stand-in's renders inside act" },
   "unsent-images.test.ts": { count: 1, why: "flushes the native stand-in's renders inside act" },
   "updater.test.ts": { count: 1, why: "a window where a rolled-back update must not install" },
-  "wait-jobs.test.ts": { count: 4, why: "deadline polls on a real child process, and a running job given time before it is signalled" },
-  "wait.test.ts": { count: 1, why: "a wait left running before teardown (teardown is what's checked)" },
   "worker-lock.test.ts": { count: 1, why: "a lock wait left running before close (close is what's checked)" },
 };
 

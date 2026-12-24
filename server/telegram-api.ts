@@ -14,7 +14,7 @@ export type TgUser = { id: number; is_bot: boolean; first_name: string; last_nam
 export type TgChat = { id: number; type: "private" | "group" | "supergroup" | "channel"; title?: string; username?: string; first_name?: string };
 export type TgVoice = { file_id: string; file_unique_id: string; duration: number; mime_type?: string; file_size?: number };
 /** A file a message holds; Follow-up names it. */
-export type TgFileInfo = { file_id?: string; file_name?: string; title?: string };
+export type TgFileInfo = { file_id?: string; file_name?: string; title?: string; mime_type?: string; file_size?: number };
 /** Who wrote a forwarded message, and where, as far as their privacy settings let Telegram say. */
 export type TgOrigin = { date: number } & (
   { type: "user"; sender_user: TgUser } | { type: "hidden_user"; sender_user_name: string }
@@ -130,18 +130,19 @@ export function telegramApi({ token, base = TELEGRAM_API, fetch = globalThis.fet
     const timer = setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs + waitS * 1000);
     const stop = () => controller.abort();
     if (signal?.aborted) controller.abort(); else signal?.addEventListener("abort", stop, { once: true });
-    let response: Response;
+    let response: Response, json: { ok?: boolean; result?: T; description?: string; parameters?: { retry_after?: number } } | null;
     try {
       response = await fetch(`${base}/bot${token}/${method}`, {
         method: "POST", signal: controller.signal,
         // An upload is multipart; everything else is JSON.
         ...(body.multipart === true ? (({ type, body: bytes }) => ({ headers: { "content-type": type }, body: bytes }))(encode(body as Multipart)) : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
       });
+      // Read within the limit: a body that stalls after its headers is no answer either. A refusal's status says enough.
+      json = await response.json().catch((error: unknown) => { if (response.ok && controller.signal.aborted) throw error; return null; }) as typeof json;
     } catch (error) {
       if (signal?.aborted) throw new TelegramError(0, "Stopped.");
       throw new TelegramError(0, timedOut ? `No answer from Telegram in ${Math.round(timeoutMs / 1000 + waitS)} s.` : `Couldn't reach Telegram (${redact(String((error as Error)?.message ?? error), token)}).`);
     } finally { clearTimeout(timer); signal?.removeEventListener("abort", stop); }
-    const json = await response.json().catch(() => null) as { ok?: boolean; result?: T; description?: string; parameters?: { retry_after?: number } } | null;
     if (!response.ok || !json?.ok) {
       const description = redact(String(json?.description ?? response.statusText ?? "no description"), token).slice(0, 300);
       throw new TelegramError(response.status || 500, description, json?.parameters?.retry_after ?? null);

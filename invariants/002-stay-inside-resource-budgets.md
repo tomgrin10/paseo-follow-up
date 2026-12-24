@@ -3,6 +3,7 @@
    - No polling while the app is hidden.
    - Background work (scans, auto-sends, AI jobs) waits while the governor reports the VM constrained
      (Paseo's cgroup working set ≥ 75 %, or pressure). A read the developer starts is not background work (invariant 106).
+     A reminder that is due goes at constrained to an agent already loaded, one at a time, never at critical (invariant 121).
    - Extras stop at critical (≥ 85 %).
    - `test:scale` budgets (the gate in `verify`), on the realistic seed (`--realistic`: 140 workspaces, ~280 agents,
      three PRs with full snapshots per workspace, a fake GitHub with live-sized PR bodies): **`REALISTIC_PEAK_BUDGET_MB` peak RSS**
@@ -36,9 +37,9 @@
      inside a 240 s window), so `scale-diag` carries `idleSettles` (seconds from the window's start, and the drop) and a
      low reading can be told from a settled one (`idleInPhase`); invariant 474 keeps settles out of the window.
      **The idle budget follows main** (`idle-budget-follows-main`): CI's `scale-drift` job (every push to main,
-     `scripts/scale-readings.mjs --drift`) fails when the median of main's latest `DRIFT_WINDOW` (15) idle readings
-     moves past its limit either way, judged per runner image (invariant 404, `idleDriftVerdicts`): each known image
-     against its own median, and the pooled window against `CI_IDLE_P50_MB` at `DRIFT_LIMIT_MB`. Then find what grew,
+     `scripts/scale-readings.mjs --drift`) fails when main's latest `DRIFT_WINDOW` (15) forced floors
+     move past `FLOOR_DRIFT_LIMIT_MB` either way, each against its own kind's level, early or late
+     (`drift-reads-the-forced-floor`, invariant 404); the idle medians are printed beside it. Then find what grew,
      or, for an intended cost or a runner shift, re-derive from readings after the step (`scale-readings.mjs --since
      <date> --branch all --write`).
      2026-12-10: main crept 231 → 238 with no code step: paired probes read the 12-04 tree the same as main on the same
@@ -210,7 +211,11 @@
      open holds every new one for `REOPEN_GAP_MS` (a little under the queue's `PROBE_MS`, scaled with it in a
      harness), so the tick, the outage probe and every RPC together try about one connection per 15 s, and a call in
      between fails at once as its own try would have. 2026-12-05 (check-message-queue): the tick and the probe each
-     opened one every 15 s, offset by 6 s, 7 tries in 43 s. Guarded by `tests/daemon-connection.test.ts`.
+     opened one every 15 s, offset by 6 s, 7 tries in 43 s. Before a worker's first connection Paseo is still starting,
+     so the hold after a quick refusal (`QUICK_REFUSAL_MS`) begins at `FIRST_OPEN_RETRY_MS` and doubles up to the same
+     gap (14 tries in two minutes). An open that hung until its timeout, and any failure after the first connection,
+     holds the whole gap at once. Guarded by
+     `tests/daemon-connection.test.ts`.
    - **A worker builds one daemon client** (`a-worker-builds-one-daemon-client`): every daemon call the worker makes
      (`withDaemon`: turn-end and inbox reads, usage meters, permission events, server info) runs on that shared
      connection; `openDaemon` in `server/daemon.ts` is the only place a `DaemonClient` is built. 2026-11-13 live copy

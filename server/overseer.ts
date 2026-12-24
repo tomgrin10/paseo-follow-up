@@ -1,3 +1,4 @@
+import { sendToAgent } from "../shared/send-behavior";
 import { clipText } from "../shared/clip-text";
 import { picksOwnMode, withoutFacts, type HelperLaunch } from "../shared/launch-mode";
 import { workspaceName } from "../shared/workspace-name";
@@ -18,8 +19,8 @@ import { flagHeadline } from "../shared/headline";
 import { rowFlagHeadline, tailSteps, HOME_GROUPS, type PaseoWorkspaceLite, type TailStep } from "../shared/home";
 import { isOpen as questionOpen } from "../shared/questions";
 import { classify, latestPrompt, ledgerSender, type Sources } from "./inbox-classifier";
-import { relayPrompt, type RelayOrigin } from "../shared/relay";
-import { channelOf, CHANNEL_NAMES } from "../shared/channel";
+import { answerThere, noticeOrigin, noticeThreads, relayPrompt, type RelayOrigin } from "../shared/relay";
+import { channelOf, threadOf, threadsOf } from "../shared/channel";
 import {
   EMPTY_OVERSEER, OVERSEER_LABEL, OVERSEER_TITLE, LEGACY_OVERSEER_TITLE, approvalCovers, asksForWork, developerNote, startApproval, workRefs, startRefusal, branchFor, digestFile, forwardText, forwardedSender, linearKeys,
   overseerStateSchema, pageRows, type DigestFile, routeDecision, scoreCandidates, workspaceTitleFor, workstreams, type OverseerState, type WorkstreamRow,
@@ -67,8 +68,22 @@ export type OverseerDispatch = {
 };
 
 
+/** A turn's own prompt is recorded a moment before the turn is said to have started. */
+const TURN_SLACK_MS = 10_000;
+const wordsOf = (text: string) => new Set(text.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? []);
+/** The prompt a turn's forward passes on: the newest, unless an earlier one holds most of its words and the newest doesn't. */
+function promptFor(prompts: readonly string[], words: string): string | null {
+  const asked = [...wordsOf(words)], latest = prompts.at(-1) ?? null;
+  if (!latest || !asked.length) return latest;
+  const share = (text: string) => { const has = wordsOf(text); return asked.filter(w => has.has(w)).length / asked.length; };
+  const [best, at] = prompts.reduce<[string, number]>((a, p) => share(p) >= a[1] ? [p, share(p)] : a, [latest, 0]);
+  return at >= 0.5 && share(latest) < at / 2 ? best : latest;
+}
+
 export type OverseerDeps = {
   directory: string;
+  /** When the turn an agent runs now started, or null: a message steered into it isn't what the turn before it was about. */
+  turnStart?: (agentId: string) => number | null;
   /**
    * The Assistant's handoffs (server/handoffs.ts, assistant-hands-big-work-to-a-workspace): a start with pr=false is
    * recorded with where it was asked, so the workspace's start, Done and asks come back there. Absent (tests): not kept.
@@ -182,7 +197,7 @@ export const OVERSEER_INPUT: Record<OverseerTool, z.ZodType> = {
   workstreams: z.strictObject({ page: z.number().int().min(1).optional(), size: z.number().int().min(1).max(100).optional(), group: z.enum(HOME_GROUPS).optional(), query: z.string().trim().max(200).optional() }),
   agent_digest: z.strictObject({ agentId: id, steps: z.number().int().min(1).max(30).optional() }),
   route_candidates: z.strictObject({ ask: z.string().trim().min(1).max(4000) }),
-  send_to_agent: z.strictObject({ agentId: id, text: z.string().trim().min(1).max(20_000), reply_to_ask: z.boolean().optional(), question: z.boolean().optional() }),
+  send_to_agent: z.strictObject({ agentId: id, text: z.string().trim().min(1).max(20_000), reply_to_ask: z.boolean().optional(), question: z.boolean().optional(), thread: z.string().trim().max(40).optional() }),
   rerank: z.strictObject({}),
   start_workspace: z.strictObject({ task: z.string().trim().min(1).max(20_000).optional(), title: z.string().trim().min(1).max(80).optional(), project: id.optional(), linear_key: z.string().trim().max(30).optional(), base: z.string().trim().max(200).optional(),
     // The new agent (invariant 369), as Dispatch's Agent chip: ids or labels from agent_settings; absent, New's default agent.
@@ -296,8 +311,15 @@ export class Overseer {
     const ask = text.trim();
     if (!ask) throw new Error("Type what you want the Assistant to do.");
     const s = await this.begin(paseo);
-    await paseo.agents.ref(s.agentId!).send(ask, ...(images?.length ? [{ images }] : []));
+    await sendToAgent(paseo.agents.ref(s.agentId!), ask, images?.length ? { images } : {});
     return s;
+  }
+
+  /** Why it can't take a message until the developer changes something, in words for them; null when it can. */
+  async away(): Promise<string | null> {
+    if (!await this.d.enabled()) return "The Assistant is off. Turn it on in Follow-up settings.";
+    const host = this.d.fleet?.elsewhere();
+    return host ? `The Assistant runs on ${host}. Ask it there.` : null;
   }
 
   /**
@@ -305,9 +327,8 @@ export class Overseer {
    * caller that sends through the keyed message queue (Telegram), so a retry never sends twice.
    */
   async begin(paseo: OverseerPaseo): Promise<OverseerState> {
-    if (!await this.d.enabled()) throw new Error("The Assistant is off. Turn it on in Follow-up settings.");
-    const away = this.d.fleet?.elsewhere();
-    if (away) throw new Error(`The Assistant runs on ${away}. Ask it there.`);
+    const away = await this.away();
+    if (away) throw new Error(away);
     let s = await this.state();
     if (!s.agentId) s = await this.start(paseo);
     else if (!await this.alive(paseo, s)) { await this.ensure(paseo); s = await this.state(); }
@@ -518,7 +539,7 @@ export class Overseer {
         const { confident, top } = routeDecision(scoreCandidates(args.ask, await this.workstreams(true), this.now()));
         return { confident, candidates: top, next: confident ? `Send it with send_to_agent to ${top[0].agentId} (${top[0].title}), then tell the developer in one line.` : "Not sure: ask the developer with needs_you kind=decision, these candidates plus \"New workspace\"." };
       }
-      case "send_to_agent": return this.send(paseo, s, args as { agentId: string; text: string; reply_to_ask?: boolean; question?: boolean });
+      case "send_to_agent": return this.send(paseo, s, args as { agentId: string; text: string; reply_to_ask?: boolean; question?: boolean; thread?: string });
       case "start_workspace": return args.confirm ? this.confirm(args.planId) : this.dispatcher ? this.planDispatch(paseo, this.dispatcher, s, args) : this.planWorkspace(paseo, s, args);
       case "rerank": { if (!this.d.rerank) throw new Error("Re-ranking isn't available on this host."); return this.d.rerank(); }
     }
@@ -556,7 +577,7 @@ export class Overseer {
   }
 
   /** Forward the developer's words. The inbox ledger records who sent it (the forwarded-message rule). */
-  private async send(paseo: OverseerPaseo, s: OverseerState, args: { agentId: string; text: string; reply_to_ask?: boolean; question?: boolean }) {
+  private async send(paseo: OverseerPaseo, s: OverseerState, args: { agentId: string; text: string; reply_to_ask?: boolean; question?: boolean; thread?: string }) {
     if (args.agentId === s.agentId) throw new Error("That's you. Pick the agent that owns the work.");
     const agent = (await paseo.agents.ref(args.agentId).refresh().catch(() => null))?.agent;
     // An agent on another host (the app's rows say so): queued, delivered through that host's copy the next time the
@@ -572,10 +593,10 @@ export class Overseer {
     const sender = forwardedSender({ replyToAsk: !!args.reply_to_ask, targetFlagged: !!row?.needs && !row.snooze });
     // a-relay-carries-its-id-and-how-to-answer: what the developer asked (anything from a channel, or a question typed
     // to the Assistant, `question`) is a request with an id, and the message names it and the call that answers it, so
-    // the answer goes back to where it was asked (Telegram, or Your questions). Where it was asked comes from the
-    // prompt the Assistant is answering. The developer's answer to the agent's own ask and the Assistant's task
+    // the answer comes back to the Assistant with where it was asked (answers-come-back-to-the-assistant). Where it was
+    // asked comes from the prompt the Assistant is answering, or with several Slack threads open from `thread`. The developer's answer to the agent's own ask and the Assistant's task
     // forwards stay plain forwards: no request, no row, no unread answer.
-    const origin = args.reply_to_ask || !this.d.relay ? null : await this.relayOrigin(paseo, s.agentId!);
+    const origin = args.reply_to_ask || !this.d.relay ? null : await this.relayOrigin(paseo, s.agentId!, args.text, args.thread);
     const developerAsked = !args.reply_to_ask && (!!origin || !!args.question);
     const relay = developerAsked && this.d.relay ? await this.d.relay({ agentId: args.agentId, ask: args.text, origin }) : null;
     const request = relay && "id" in relay ? relay.id : null;
@@ -589,32 +610,50 @@ export class Overseer {
     // bubble, never a bubble that reads as the developer's typing; the words still open with whose they are.
     if (this.d.enqueue) this.d.enqueue(args.agentId, text, messageId, sender === "developer" ? "developer" : undefined, s.agentId ?? undefined);
     else {
-      try { await paseo.agents.ref(args.agentId).send(text, { messageId }); }
+      try { await sendToAgent(paseo.agents.ref(args.agentId), text, { messageId }); }
       catch (error) { if (conversationGone(error)) throw new Error(`${agent.title ?? args.agentId}'s conversation is gone; it can't take messages. Offer the developer a new workspace instead.`); throw error; }
     }
     const lites = await this.d.workspaces().catch(() => []);
     const where = lites.find(l => l.id === agent.workspaceId)?.name ?? agent.title ?? args.agentId;
     const who = agent.title ?? where;
-    const asked = origin ? ` Its answer goes back to them on ${CHANNEL_NAMES[origin.channel]} when it comes.` : request ? " Its answer lands in their Your questions." : "";
+    // A question's answer comes back as a message, and only then is there something to say. Handed-over work gets its one line.
+    const later = `on't say where it went: when ${where} answers, Follow-up sends you the answer, and you tell them what matters ${answerThere(origin)}. Say now only what you already know about it, if anything.`;
+    const next = !request ? `Tell the developer in one line: "Sent to ${where}${woke ? ` (waking ${who})` : ""}."`
+      : args.question ? `D${later}` : `If this hands over work, tell the developer ${answerThere(origin)} in one line that ${where} is on it. If they asked a question, d${later}`;
     return {
       sent: true, queued: !!this.d.enqueue, agentId: args.agentId, workspace: where, woke, clearsNeedsYou: sender === "developer",
       ...(request ? { requestId: request, origin: origin?.channel ?? "paseo" } : {}),
       ...(relay && "refused" in relay ? { answersBack: false, why: relay.refused } : {}),
-      next: `Tell the developer in one line: "Sent to ${where}${woke ? ` (waking ${who})` : ""}."${asked}${relay && "refused" in relay ? " That agent can't answer with context_reply, so its answer stays in its chat: say so." : ""}`,
+      next: `${next}${relay && "refused" in relay ? " That agent can't answer with context_reply, so its answer stays in its chat: say so." : ""}`,
     };
   }
 
   /**
-   * Where the developer asked what the Assistant is relaying: the channel of the prompt it is answering (its latest,
-   * shared/channel.ts `channelOf`), or null for Paseo. One timeline read of the Assistant's own tail, on the tool call
-   * only; mid-turn the Assistant is loaded, and an unreadable tail counts as Paseo.
+   * Where the developer asked what the Assistant is relaying: the channel, and Slack's thread, of the prompt it is
+   * answering (`channelOf`, or a notice's first line, `noticeOrigin`), or null for Paseo. That is its latest prompt,
+   * unless another one of this turn holds the words it passes on: a message steered in from another line never takes a
+   * question over. `thread`: the one the Assistant names with several open, taken only when a recent prompt came from
+   * it. One timeline read of the Assistant's own tail, on the tool call only; mid-turn the Assistant is loaded, and an
+   * unreadable tail counts as Paseo.
    */
-  private async relayOrigin(paseo: OverseerPaseo, agentId: string): Promise<RelayOrigin | null> {
+  private async relayOrigin(paseo: OverseerPaseo, agentId: string, words: string, thread?: string): Promise<RelayOrigin | null> {
     const page = await paseo.agents.ref(agentId).timeline.refetch({ direction: "tail", limit: 40, projection: "canonical" }).catch(() => null);
-    const items = page ? [...page.entries].sort((a, b) => a.seqStart - b.seqStart).map(e => e.item) : [];
-    const text = latestPrompt(items)?.message?.text;
-    const channel = text ? channelOf(text) : null;
-    return channel ? { channel } : null;
+    const entries = page ? [...page.entries].sort((a, b) => a.seqStart - b.seqStart) as { item: unknown; timestamp?: string }[] : [];
+    const items = entries.map(e => e.item);
+    if (thread) {
+      const texts = items.map(i => i as { type?: string; text?: unknown }).filter(i => i.type === "user_message").map(i => String(i.text ?? ""));
+      if (!texts.some(t => channelOf(t) === "slack" && threadsOf(t).includes(thread) || noticeThreads(t).includes(thread))) throw new Error(`No recent message came from Slack thread ${thread}. Use the id a message's "Slack thread" line names, or leave thread out.`);
+      return { channel: "slack", thread };
+    }
+    const start = this.d.turnStart?.(agentId) ?? null;
+    const turn = start === null ? [] : entries.filter(e => (e.item as { type?: string }).type === "user_message" && Date.parse(e.timestamp ?? "") >= start - TURN_SLACK_MS)
+      .map(e => latestPrompt([e.item])?.message?.text).filter((t): t is string => !!t);
+    const text = promptFor(turn, words) ?? latestPrompt(items)?.message?.text;
+    if (!text) return null;
+    const channel = channelOf(text);
+    if (!channel) return noticeOrigin(text);
+    const from = channel === "slack" ? threadOf(text) : null;
+    return { channel, ...(from ? { thread: from } : {}) };
   }
 
   /**
@@ -698,7 +737,7 @@ export class Overseer {
     if (where.kind === "other") { const { agent, ...rest } = input; return this.planRemote(paseo, where, { ...rest, ...(agent ? { agent } : {}), ...(args.project ? { projectId: project?.name ?? args.project } : {}) }, key); }
     const p = await dispatcher.preview(input, actor);
     const blockers = [...p.blockers];
-    const origin = args.pr === false ? await this.relayOrigin(paseo, s.agentId!) : null;
+    const origin = args.pr === false ? await this.relayOrigin(paseo, s.agentId!, args.task ?? "") : null;
     if (wanted && !project) blockers.unshift(`No project "${args.project}".`);
     const plan = { title: p.title, branch: p.branch, base: p.base?.name ?? null, project: p.where.projectName, ...(p.agent ? { agent: p.agent } : {}), firstMessage: p.instructions };
     const planId = blockers.length ? null : randomUUID();
@@ -764,7 +803,7 @@ export class Overseer {
       const providerId = own?.pick.provider ?? fallback;
       const selection = own?.pick.model ? `${providerId}/${own.pick.model}` : await providerModel(paseo, providerId);
       const agent = await w.agents.create({ config: { provider: selection, ...await this.launch(providerId, providerId === "claude" ? "bypassPermissions" : picksOwnMode(providerId) ? null : own?.pick.mode), ...(own?.pick.thinking ? { thinkingOptionId: own.pick.thinking } : {}) }, title, prompt: plan.firstMessage });
-      const origin = args.pr === false ? await this.relayOrigin(paseo, s.agentId!) : null;
+      const origin = args.pr === false ? await this.relayOrigin(paseo, s.agentId!, args.task ?? "") : null;
       if (args.pr === false) await this.d.handoffs?.started({ workspaceId: w.id, agentId: agent.id, title, origin }).catch(() => undefined);
       return { started: true, workspaceId: w.id, agentId: agent.id, title, branch, ...(args.pr === false ? { note: handoffNote(title, origin) } : {}) };
     } });

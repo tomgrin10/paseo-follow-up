@@ -1,77 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  CALLBACK_PATH, CONNECTORS_URL, checkCallback, connectCommand, connectInputSchema, countRead, explainLines, inviteShown, loginLink, scanCard, setupCard, signInButtons,
+  countRead, inviteShown, scanCard, setupCard,
   SETUP_TOOLS, setupToolName, testLine, type ScanView,
 } from "../shared/source-setup";
-import { loginArgv } from "../server/source-setup";
 import { foldTurn } from "../shared/turn";
 import type { BriefSource } from "../shared/brief-sources";
+import { AGENT_TOOLS } from "../server/agent-actions";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 
 // Setup by conversation (docs/morning-brief.md#setup-by-conversation). Every server name, URL, port and count below is
 // invented.
-
-test("connect: the exact `claude mcp add` argv, user scope by default; an http server needs https (localhost may be http)", () => {
-  const plan = connectCommand(connectInputSchema.parse({ name: "acme-cal", url: "https://cal.example.com/mcp" }));
-  assert.ok(plan.ok);
-  assert.deepEqual(plan.argv, ["mcp", "add", "--transport", "http", "--scope", "user", "acme-cal", "https://cal.example.com/mcp"]);
-  assert.equal(plan.command, "claude mcp add --transport http --scope user acme-cal https://cal.example.com/mcp");
-  assert.match(plan.scope, /every project/i);
-  const local = connectCommand(connectInputSchema.parse({ name: "acme-local", url: "http://127.0.0.1:7801/mcp", transport: "sse", scope: "local" }));
-  assert.ok(local.ok);
-  assert.deepEqual(local.argv, ["mcp", "add", "--transport", "sse", "--scope", "local", "acme-local", "http://127.0.0.1:7801/mcp"]);
-  const stdio = connectCommand(connectInputSchema.parse({ name: "acme-docs", command: "npx", args: ["-y", "@acme/docs-mcp"] }));
-  assert.ok(stdio.ok);
-  assert.deepEqual(stdio.argv, ["mcp", "add", "--scope", "user", "acme-docs", "--", "npx", "-y", "@acme/docs-mcp"]);
-  // Refusals: plain http to another host, a name with spaces or a leading dash, neither url nor command, both.
-  for (const bad of [{ name: "acme-cal", url: "http://cal.example.com/mcp" }, { name: "acme cal", url: "https://cal.example.com/mcp" }, { name: "-x", url: "https://cal.example.com/mcp" },
-    { name: "acme-cal" }, { name: "acme-cal", url: "https://cal.example.com/mcp", command: "npx" }, { name: "acme-cal", url: "file:///etc/passwd" }]) {
-    const parsed = connectInputSchema.safeParse(bad);
-    assert.ok(!parsed.success || !connectCommand(parsed.data).ok, JSON.stringify(bad));
-  }
-  // An argument that would read as an option of `claude mcp add` itself never comes before the `--`.
-  const sneaky = connectCommand(connectInputSchema.parse({ name: "acme-docs", command: "--scope", args: [] }));
-  assert.ok(!sneaky.ok);
-});
-
-test("sign-in: the link comes from the login's own output, and its redirect port is the only one a paste may use", () => {
-  const out = "Open this URL to authorize:\nhttps://auth.example.com/authorize?client_id=x&redirect_uri=http%3A%2F%2Flocalhost%3A41873%2Fcallback&state=s1\nPaste the URL you were redirected to:";
-  const link = loginLink(out);
-  assert.equal(link?.url.startsWith("https://auth.example.com/authorize"), true);
-  assert.equal(link?.port, 41873);
-  assert.equal(link?.path, CALLBACK_PATH);
-  assert.equal(loginLink("nothing here"), null);
-  // A link with no localhost redirect takes no paste.
-  assert.equal(loginLink("https://auth.example.com/authorize?x=1")?.port, null);
-});
-
-test("sign-in callback (invariant 341): only http://localhost or 127.0.0.1 on that port, path /callback, once", () => {
-  const expected = { port: 41873, path: CALLBACK_PATH };
-  const ok = "http://localhost:41873/callback?code=abc&state=s1";
-  assert.deepEqual(checkCallback(ok, expected, new Set()), { ok: true, url: ok });
-  assert.ok(checkCallback("http://127.0.0.1:41873/callback?code=abc", expected, new Set()).ok);
-  const refused = (pasted: string, used = new Set<string>()) => { const r = checkCallback(pasted, expected, used); assert.ok(!r.ok, pasted); return (r as { error: string }).error; };
-  assert.match(refused("http://evil.example.com:41873/callback?code=abc"), /localhost/);
-  assert.match(refused("http://localhost:41874/callback?code=abc"), /port/);
-  assert.match(refused("http://localhost/callback?code=abc"), /port/);
-  assert.match(refused("https://localhost:41873/callback?code=abc"), /http:/);
-  assert.match(refused("http://localhost:41873/other?code=abc"), /callback/);
-  assert.match(refused("http://user:pw@localhost:41873/callback?code=abc"), /localhost/);
-  assert.match(refused("http://localhost:41873/callback"), /code/);
-  assert.match(refused("http://localhost.example.com:41873/callback?code=abc"), /localhost/);
-  assert.match(refused("http://[::1]:41873/callback?code=abc"), /localhost/);
-  assert.match(refused("not a url"), /address/);
-  // Reused: the same address a second time is refused, whatever happened the first time.
-  assert.match(refused(ok, new Set([ok])), /already used/);
-});
-
-test("the sign-in card shows only the button that applies: Finish once a paste is there, else I signed in; a connector has no paste", () => {
-  assert.deepEqual(signInButtons({ paste: true }, ""), ["signed-in"]);
-  assert.deepEqual(signInButtons({ paste: true }, "  "), ["signed-in"]);
-  assert.deepEqual(signInButtons({ paste: true }, "http://localhost:41873/callback?code=x"), ["finish"]);
-  assert.deepEqual(signInButtons({ paste: false }, "anything"), ["signed-in"]);
-  assert.equal(CONNECTORS_URL, "https://claude.ai/settings/connectors");
-});
 
 test("a test read is a count, never content: issues, meetings, mail, else items", () => {
   assert.deepEqual(countRead("linear", JSON.stringify({ issues: [{ id: 1 }, { id: 2 }, { id: 3 }] })), { count: 3, noun: "issues" });
@@ -93,7 +33,7 @@ test("What I found: each server with how it's reached and its health in plain wo
     sources: [
       src({ id: "mcp:claude.ai Ovenbird Tracker", label: "Linear", recipe: "linear", via: "claude", health: "off" }),
       src({ id: "mcp:claude.ai Ovenbird Chat", label: "claude.ai Ovenbird Chat", kind: "skipped", via: "claude", health: "sign-in" }),
-      src({ id: "mcp:acme-cal", label: "acme-cal", kind: "skipped", via: "codex", health: "off", detail: "Reads need Claude Code or mcpproxy." }),
+      src({ id: "mcp:acme-cal", label: "acme-cal", kind: "skipped", via: "codex", health: "off" }),
       src({ id: "gh", label: "GitHub", kind: "builtin", server: null, via: null, on: true, health: "ok" }),
       src({ id: "paseo", label: "Paseo", kind: "builtin", server: null, via: null, on: true, health: "ok", canToggle: false }),
     ],
@@ -104,13 +44,12 @@ test("What I found: each server with how it's reached and its health in plain wo
   assert.deepEqual(card.found.map(r => [r.label, r.via, r.state, r.tone]), [
     ["Ovenbird Tracker", "claude.ai connector", "Connected", "ok"],
     ["Ovenbird Chat", "claude.ai connector", "Needs sign-in", "warn"],
-    ["acme-cal", "Codex", "Reads need Claude Code", "off"],
+    ["acme-cal", "Codex", "Connected", "ok"],
   ]);
   assert.equal(card.found[0].tested, "Read 23 issues");
   assert.equal(card.github, "Already on: merges and reviews asked of you");
-  const words = JSON.stringify([card, explainLines()]);
+  const words = JSON.stringify(card);
   assert.doesNotMatch(words, /Compass|mcpproxy|Morning brief/);
-  assert.ok(explainLines().some(l => /Linear/.test(l.kind) && /Open a workspace/.test(l.gives)));
 });
 
 test("the invite: only with Follow-up data, no source ever on, never removed, and not on a host whose sources are on by default", () => {
@@ -125,27 +64,27 @@ test("the invite: only with Follow-up data, no source ever on, never removed, an
 });
 
 test("setup tool calls render as cards in the Assistant's chat, never as raw tool steps", () => {
-  assert.deepEqual([...SETUP_TOOLS], ["sources_scan", "source_test", "source_connect", "source_sign_in", "set_compass"]);
-  const scan = { explain: explainLines(), found: [{ server: "acme-cal", label: "acme-cal", via: "Claude Code", state: "Connected", tone: "ok", tested: null }], github: "Already on: merges and reviews asked of you" };
+  assert.deepEqual([...SETUP_TOOLS], ["sources_scan", "source_test", "set_compass"]);
+  const scan = { found: [{ server: "acme-cal", label: "acme-cal", via: "Claude Code", state: "Connected", tone: "ok", tested: null }], github: "Already on: merges and reviews asked of you" };
   const items = [
     { type: "user_message", text: "Set up my sources" },
     { type: "tool_call", name: "mcp__paseo__follow_sources_scan", status: "completed", detail: { input: {}, output: JSON.stringify(scan) } },
     { type: "tool_call", name: "mcp__paseo__follow_source_test", status: "completed", detail: { input: { server: "acme-cal" }, output: JSON.stringify({ server: "acme-cal", label: "acme-cal", ok: true, count: 3, noun: "meetings", line: "Read 3 meetings" }) } },
+    { type: "tool_call", name: "mcp__paseo__follow_source_test", status: "completed", detail: { input: { server: "acme-chat" }, output: JSON.stringify({ server: "acme-chat", label: "acme-chat", ok: false, count: null, noun: "items", line: "Couldn't read it: it timed out" }) } },
     { type: "assistant_message", text: "Calendar reads fine." },
   ];
   const turn = foldTurn(items, false, { full: true });
   const kinds = turn.rows.map(r => r.kind);
   assert.deepEqual(kinds, ["you", "setup", "setup", "reply"]);
   const cards = turn.rows.filter(r => r.kind === "setup").map(r => (r as { card: { kind: string } }).card.kind);
-  assert.deepEqual(cards, ["found", "test"]);
+  // One card says what is connected: a test that passed is its green row, one that failed keeps its reason.
+  assert.deepEqual(cards, ["connect", "test"]);
+  // Looked at again later in the turn: the card moves down, it is never there twice.
+  const again = foldTurn([...items.slice(0, 2), items[4], items[1]], false, { full: true });
+  assert.deepEqual(again.rows.map(r => r.kind), ["you", "reply", "setup"]);
   // A running or failed call stays a step (nothing to draw yet), and an output that isn't the card's shape too.
   assert.equal(setupCard("source_test", { status: "running" }), null);
   assert.equal(setupCard("source_test", { status: "completed", output: "not json" }), null);
-  // The connect dry run is the planned-change card, with the exact command and its plan.
-  const plan = setupCard("source_connect", { status: "completed", input: { name: "acme-cal", url: "https://cal.example.com/mcp" },
-    output: JSON.stringify({ dryRun: true, planId: "p1", tool: "source_connect", change: { name: "acme-cal", url: "https://cal.example.com/mcp" }, before: { command: "claude mcp add --transport http --scope user acme-cal https://cal.example.com/mcp", scope: "Your user settings: every project", name: "acme-cal" } }) });
-  assert.equal(plan?.kind, "connect");
-  assert.equal((plan as { command?: string }).command, "claude mcp add --transport http --scope user acme-cal https://cal.example.com/mcp");
 });
 
 test("setup's Turn on is set_compass's dry run of switches only: a Ready card; any other Compass change stays a step", () => {
@@ -164,16 +103,12 @@ test("setup's Turn on is set_compass's dry run of switches only: a Ready card; a
   assert.equal(setupToolName("mcp__paseo__follow_set_compass"), "set_compass");
 });
 
-test("loginLink reads a terminal's output: the OSC 8 hyperlink and colours around the link are not part of it", () => {
-  const url = "https://auth.example.com/authorize?redirect_uri=http%3A%2F%2Flocalhost%3A41873%2Fcallback&state=s1";
-  const l = loginLink(`Visit this URL to authorize:\r\n  \x1b]8;;${url}\x1b\\\x1b[4m${url}\x1b[24m\x1b]8;;\x1b\\\r\n`);
-  assert.deepEqual(l, { url, port: 41873, path: "/callback" });
-});
-
-test("the CLI login runs under a pseudo-terminal (claude mcp login exits without one), an argument array end to end", () => {
-  const a = loginArgv("claude", ["mcp", "login", "--no-browser", "acme-auth"], "darwin");
-  assert.equal(a.command, "python3");
-  assert.equal(a.pty, true);
-  assert.deepEqual(a.args.slice(2), ["claude", "mcp", "login", "--no-browser", "acme-auth"]);
-  assert.deepEqual(loginArgv("claude", ["mcp"], "win32"), { command: "claude", args: ["mcp"], pty: false });
+test("setup only finds connections (invariant 1298): no code adds a server to an agent CLI or signs one in, and no setup tool does", () => {
+  const files = ["server", "shared", "client"].flatMap(dir => (readdirSync(dir, { recursive: true }) as string[]).filter(f => /\.(tsx?|mjs)$/.test(f)).map(f => join(dir, f)));
+  assert.ok(files.length > 200, "the scan reads the source tree");
+  const runs = files.filter(f => /["'`]mcp["'`]\s*,\s*["'`](?:add|add-json|login)["'`]/.test(readFileSync(f, "utf8")));
+  assert.deepEqual(runs, []);
+  assert.deepEqual(AGENT_TOOLS.filter(t => /^sources?_/.test(t)).sort(), ["source_test", "sources_scan"]);
+  // A chat from before keeps its old setup calls: they draw as plain steps, never as a card with buttons.
+  for (const old of ["source_connect", "source_sign_in"]) assert.equal(setupToolName(`mcp__paseo__follow_${old}`), null);
 });

@@ -1,4 +1,6 @@
-import { agentNoteId, forwardUnderSender } from "../shared/message-sender";
+import { isRunningStatus, isSlashCommand, LIVE_TURN_ROWS, sendBehavior, sendWith, TurnBusy, type SendBehavior } from "../shared/send-behavior";
+import { agentNoteId, forwardUnderSender, messageSender } from "../shared/message-sender";
+import { sentAgainFor } from "../shared/full-conversation";
 import type { OutsideRuns } from "./outside-runs";
 import { MAIN_UNAVAILABLE } from "../shared/coordination";
 import type { OutsideRun } from "../shared/outside-run";
@@ -6,6 +8,7 @@ import { daemonAccess, daemonFailure, daemonPasswords, daemonUrl, socketBesideCl
 import { imageSupport, imagesLeftOff } from "./image-support";
 import { taskAgentStates, waitedAgent } from "../shared/task-status";
 import { moverAgentIds } from "../shared/task-movers";
+import type { AgentRow } from "../shared/quiet-agents";
 import { wakeLadderIds } from "../shared/task-wakes";
 import type { EndedJobs } from "./task-movers";
 import { settleWithin, type Deadline } from "./teardown";
@@ -111,7 +114,7 @@ export interface Daemon {
   fetchWorkspaces(options?: unknown): Promise<{ entries: WorkspaceRow[]; pageInfo: { hasMore: boolean; nextCursor: string | null } }>;
   fetchAgentTimeline(id: string, options: unknown): Promise<{ entries: { item: unknown; seqStart: number; timestamp?: string }[]; startCursor: { epoch: string; seq: number } | null; endCursor?: { epoch: string; seq: number } | null; epoch?: string; reset?: boolean; hasOlder: boolean; hasNewer?: boolean; error: string | null; gap: boolean; staleCursor: boolean }>;
   listProviderSubagents(id: string): Promise<{ subagents: { status: string }[]; error?: string | null }>;
-  sendMessage(id: string, text: string, options: { messageId: string; activeTurnBehavior: "steer"; sourceAgentId?: string }): Promise<void>;
+  sendMessage(id: string, text: string, options: { messageId: string; activeTurnBehavior: SendBehavior; sourceAgentId?: string }): Promise<void>;
   setWorkspaceLabel(input: { workspaceId: string; label: { name: string; color: "emerald" }; assigned: boolean }): Promise<unknown>;
   invokePluginRpc(id: string, method: string, input: unknown): Promise<unknown>;
   listPlugins?(): Promise<{ id: string; path: string; status?: string; error?: string; source?: string; installation?: { identity: { kind: string; registry?: unknown }; currentRevision?: string } }[]>;
@@ -164,6 +167,14 @@ export const SHARED_CLIENT_MAX_MS = 30 * 60_000;
 /** Called when a daemon connection opens after the last one failed or dropped (the message queue retries at once). */
 let reopened: () => void = () => {};
 export function onDaemonReconnect(note: () => void): void { reopened = note; }
+/** Called when any daemon connection has opened. */
+let connected: () => void = () => {};
+export function onDaemonConnect(note: () => void): void { connected = note; }
+/**
+ * The connection the worker has now, or null: for a question that may never open one itself. A failed open refuses
+ * every call for a while, so a question asked before Paseo listens would hold up the ones that need an answer.
+ */
+export function openConnection(): Daemon | null { return [...clients].at(-1) ?? null; }
 /**
  * While Paseo is down, a failed open holds every new one this long (one-connect-per-probe-while-paseo-is-down): the
  * engine's tick, the queue's outage probe and any RPC together try about one connection per PROBE_MS, and a call in
@@ -172,6 +183,17 @@ export function onDaemonReconnect(note: () => void): void { reopened = note; }
  * each opened one every 15 s, offset by 6 s (7 tries in 43 s).
  */
 export const REOPEN_GAP_MS = PROBE_MS - 1_000;
+/**
+ * Before a worker's first connection a failed open means Paseo isn't listening yet (it loads its plugins first), so it
+ * holds new ones only this long, twice as long after each failure, up to the gap above. 2026-12-24: the full gap from a
+ * start-up read's failed open left every workspace opened in the next 14 s unfollowed.
+ */
+export const FIRST_OPEN_RETRY_MS = 250;
+/**
+ * Only an open refused this quickly means "not listening yet". One that hung until its connect timeout (Paseo accepts
+ * and doesn't answer) holds the whole gap: a retry right after would keep every caller waiting out another timeout.
+ */
+export const QUICK_REFUSAL_MS = 2_000;
 let reopenGapMs = REOPEN_GAP_MS;
 /** The worker scales the gap with the queue's harness time scale (FOLLOW_UP_QUEUE_TIME_SCALE), as it does the probe. */
 export function daemonReopenGap(ms: number): void { reopenGapMs = ms; }
@@ -184,7 +206,9 @@ export function sharedDaemon(open: () => Promise<Daemon> = openDaemon, o: { maxM
   let current: Shared | null = null;
   let lost = false;
   /** When the last open failed, and why: a new open waits out gapMs from it. */
-  let failed: { at: number; error: unknown } | null = null;
+  let failed: { at: number; error: unknown; startingUp: boolean } | null = null;
+  let everOpened = false, refusals = 0;
+  const holdMs = () => failed?.startingUp ? Math.min(gapMs(), FIRST_OPEN_RETRY_MS * 2 ** (refusals - 1)) : gapMs();
   // A failed open logs its real cause once (callers like deliverTo only say "Paseo unreachable"); the same cause
   // again is quiet until a connection opens or the cause changes.
   let logged: string | null = null;
@@ -200,13 +224,13 @@ export function sharedDaemon(open: () => Promise<Daemon> = openDaemon, o: { maxM
     if (current && now() - current.opened >= maxMs) { current.retired = true; const old = current; current = null; settle(old); }
     if (!current) {
       // Paseo was down a moment ago: this call fails as the last try did, without a socket of its own.
-      if (failed && cacheAge(now(), failed.at) < gapMs()) { daemonGate.refused++; throw failed.error; }
-      const client = open().then(c => { if (stopped) { void c.close().catch(() => undefined); throw new Error("Follow-up is stopping"); } clients.add(c); logged = null; failed = null; if (lost) { lost = false; reopened(); } return c; });
+      if (failed && cacheAge(now(), failed.at) < holdMs()) { daemonGate.refused++; throw failed.error; }
+      const client = open().then(c => { if (stopped) { void c.close().catch(() => undefined); throw new Error("Follow-up is stopping"); } clients.add(c); everOpened = true; logged = null; failed = null; if (lost) { lost = false; reopened(); } connected(); return c; });
       const entry: Shared = { client, opened: now(), users: 0, retired: false };
       current = entry;
       void client.catch(error => {
         lost = true; if (current === entry) current = null;
-        if (!stopped) failed = { at: now(), error };
+        if (!stopped) { const startingUp = !everOpened && now() - entry.opened < QUICK_REFUSAL_MS; if (startingUp) refusals++; failed = { at: now(), error, startingUp }; }
         const line = error instanceof Error ? error.message : String(error);
         if (!stopped && line !== logged) { logged = line; log(`[follow-up] ${line}`); }
       });
@@ -252,6 +276,10 @@ async function openDaemon(): Promise<Daemon> {
   try { await client.connect(); return client; }
   catch (error) { await client.close().catch(() => undefined); throw new DaemonConnectError(String(options.url), error); }
 }
+/** Paseo's own API over one of the worker's clients: what a handler's `paseo` is, on a connection that sees everything. */
+export function apiOver(client: Daemon): object {
+  return (require(["@getpaseo", "client"].join("/")) as { createPaseoApi(client: unknown): object }).createPaseoApi(client);
+}
 /** A daemon connection that didn't open, with the client's own reason (logged once by sharedDaemon). */
 export class DaemonConnectError extends Error {
   constructor(readonly url: string, readonly reason: unknown) { super(daemonFailure(url, reason)); this.name = "DaemonConnectError"; }
@@ -286,6 +314,11 @@ export async function compactionJustDelivered(agentId: string, endedAt: number):
     return raw as { items: any[] };
   });
   return !!queue && compactionDelivered(queue.items, agentId, endedAt);
+}
+/** The pause Session Guard holds this agent with, or undefined. `anchorResetsAt`: when its usage window resets. */
+export async function sessionGuardHolds(agentId: string): Promise<{ anchorResetsAt?: string } | undefined> {
+  const guard = new SessionGuard(join(paseoHome, "plugin-data/session-guard"));
+  return guard.waiting(await guard.read(), { agentIds: [agentId] });
 }
 export async function sessionGuardOwnsInterruption(agentId: string, interruption: { turnId: string | null; at: string; kind: "canceled" | "failed" }): Promise<boolean> {
   const guard = new SessionGuard(join(paseoHome, "plugin-data/session-guard"));
@@ -644,6 +677,24 @@ export class PaseoGateway implements Gateway {
     const index = agentIndex(rows.agents);
     return ws.filter(w => paseoShowsLive(w.id, rows.workspaces.find(row => row.id === w.id), index.byId.get(w.mainAgentId))).map(w => w.id);
   }
+  /**
+   * Every agent, for the ones that go quiet (shared/quiet-agents.ts): from the directory's rows only, no request. Null
+   * before their first read. `waiting` are the agents something else will bring back (a check watch, an open question).
+   */
+  async agentRows(waiting: ReadonlySet<string>): Promise<AgentRow[] | null> {
+    const rows = this.directory.snapshot();
+    if (!rows) return null;
+    const pauses = await this.guard.read();
+    return rows.agents.map(r => r.agent).filter(a => !isRecovery(a.labels)).map(a => {
+      const beats = Number((a.backgroundWork as { heartbeatCount?: unknown } | null | undefined)?.heartbeatCount ?? 0) || 0;
+      return {
+        id: a.id, title: a.title ?? null, parentAgentId: a.parentAgentId ?? a.labels?.["paseo.parent-agent-id"] ?? null, workspaceId: a.workspaceId ?? null, archived: !!a.archivedAt,
+        live: ["running", "initializing"].includes(a.status), waits: waitingCount(a) > 0 || beats > 0 || a.pendingPermissions.length > 0 || waiting.has(a.id),
+        // A heartbeat is counted with the jobs, and comes back after a restart.
+        jobs: Math.max(0, backgroundCount(a) - beats), held: !!this.guard.waiting(pauses, { agentIds: [a.id] }), failed: a.status === "error",
+      };
+    });
+  }
   async observe(w: Workspace, fresh = false): Promise<Runtime> {
     const [rows, compacting, pauses] = await Promise.all([this.directory.read(fresh ? { fresh: "agents" } : {}), this.compacting(w.mainAgentId), this.guard.read()]);
     const { agents, workspaces } = rows;
@@ -761,7 +812,8 @@ export class PaseoGateway implements Gateway {
       if (guarded) throw new DeliveryDeferred("Waiting for Session Guard to resume the assigned session.");
       if (conversationGone(a.lastError)) throw new ConversationGone(recipient, a.lastError!);
       await beforeSend(recipient, batch.messageId).catch(() => undefined);
-      try { await client.sendMessage(recipient, text, { messageId: batch.messageId, activeTurnBehavior: "steer" }); }
+      // Idle when it was read: `queue` starts at once, and never replaces a turn that started since (a-send-never-replaces-a-turn).
+      try { await sendWith("queue", false, activeTurnBehavior => client.sendMessage(recipient, text, { messageId: batch.messageId, activeTurnBehavior })); }
       catch (error) { if (conversationGone(error)) throw new ConversationGone(recipient, error instanceof Error ? error.message : String(error)); throw error; }
     });
   }
@@ -782,6 +834,11 @@ export class PaseoGateway implements Gateway {
         if (guarded) throw new DeliveryDeferred("waiting for Session Guard to resume the agent");
         if (a.pendingPermissions.length) throw new DeliveryDeferred("waiting for the agent's permission prompt");
         if (conversationGone(a.lastError)) throw new ConversationGone(id, a.lastError!);
+        // a-send-never-replaces-a-turn: a turn that shows nothing yet can't take a message, and Paseo would drop its prompt.
+        // It waits here, so the agent still reads it soon after; a slash command waits in Paseo until the turn ends.
+        const running = isRunningStatus(a.status), command = isSlashCommand(text);
+        const behavior = running && !command ? sendBehavior({ status: a.status, turnId: turnIdOf(a.activeTurn) }, await liveRows(client, id), text) : "queue";
+        if (running && !command && behavior === "queue") throw new DeliveryDeferred(TURN_STARTING);
         attempted = true;
         await beforeSend(id, messageId, by).catch(() => undefined);
         // Paseo 0.17.2+ answers with a receipt (queued behind the turn, or the behavior a provider fell back to); kept on
@@ -793,9 +850,11 @@ export class PaseoGateway implements Gateway {
         // As the sender only where Paseo can name it (assistant-forwards-come-from-the-assistant); otherwise today's plain
         // message with the long line, never dropped and never an error.
         const sender = from && await namedSender(client, from) ? from : null;
-        const body = sender ? forwardUnderSender(words) : words;
-        try { receipt = await client.sendMessage(id, body, { messageId, activeTurnBehavior: "steer", ...(sender ? { sourceAgentId: sender } : {}), ...(images?.length && support?.ok ? { images } : {}) }); }
-        catch (error) { if (conversationGone(error)) throw new ConversationGone(id, error instanceof Error ? error.message : String(error)); throw error; }
+        // An agent's own message sent again (server/full-conversations.ts) must never read as the developer's: with no header to say so, its first line does.
+        const unsigned = !sender && !!from && by === `agent:${from}` && messageSender(words).kind === "developer";
+        const body = sender ? forwardUnderSender(words) : unsigned ? sentAgainFor(from!, (await client.fetchAgent(from!).catch(() => null))?.agent?.title ?? null, words) : words;
+        try { receipt = await sendWith(behavior, running, activeTurnBehavior => client.sendMessage(id, body, { messageId, activeTurnBehavior, ...(sender ? { sourceAgentId: sender } : {}), ...(images?.length && support?.ok ? { images } : {}) })); }
+        catch (error) { if (error instanceof TurnBusy) throw new DeliveryDeferred("waiting for the agent's turn to end"); if (conversationGone(error)) throw new ConversationGone(id, error instanceof Error ? error.message : String(error)); throw error; }
         return { to: id, receipt: deliveryReceipt(receipt) };
       }
       throw new DeliveryDeferred("no agent in this workspace can take it right now");
@@ -959,6 +1018,14 @@ async function namedSender(client: Daemon, agentId: string): Promise<boolean> {
     const a = (await client.fetchAgent(agentId))?.agent;
     return !!a && !a.archivedAt && isLoaded(a);
   } catch { return false; }
+}
+/** Why a message waits while its agent's turn is starting. */
+export const TURN_STARTING = "the agent's turn is still starting";
+/** A running agent's newest rows. A read that fails is Paseo not answering: nothing was sent, so the message waits. */
+async function liveRows(client: Daemon, agentId: string) {
+  const page = await client.fetchAgentTimeline(agentId, { direction: "tail", limit: LIVE_TURN_ROWS, projection: "canonical", timeout: 10_000 }).catch(() => null);
+  if (!page || page.error) throw new DeliveryDeferred("the agent's chat couldn't be read");
+  return page.entries as { item: unknown; turnId?: string }[];
 }
 async function timelineHas(client: Daemon, agentId: string, messageId: string, sinceMs: number): Promise<boolean | null> {
   let cursor: Cursor | null = null;

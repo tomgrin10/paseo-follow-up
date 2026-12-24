@@ -26,16 +26,17 @@ import onboarding from "./text/onboarding";
 import prs from "./text/prs";
 import settings from "./text/settings";
 import slack from "./text/slack";
+import telegram from "./text/telegram";
 import workspace from "./text/workspace";
 
 /**
  * Every area's text, one file each in shared/text/ (each key `[English, note]`), as a function that builds it on first
  * use. An area's top-level keys are its own namespaces; `tests/i18n.test.ts` fails when two areas claim the same one.
  */
-export const AREAS = { app, cards, common, compass, dispatch, githubSignIn, home, issues, moves, needsYou, onboarding, prs, settings, slack, workspace };
+export const AREAS = { app, cards, common, compass, dispatch, githubSignIn, home, issues, moves, needsYou, onboarding, prs, settings, slack, telegram, workspace };
 type Defs = ReturnType<typeof app> & ReturnType<typeof cards> & ReturnType<typeof common> & ReturnType<typeof compass>
   & ReturnType<typeof dispatch> & ReturnType<typeof githubSignIn> & ReturnType<typeof home> & ReturnType<typeof issues> & ReturnType<typeof moves> & ReturnType<typeof needsYou>
-  & ReturnType<typeof onboarding> & ReturnType<typeof prs> & ReturnType<typeof settings> & ReturnType<typeof slack> & ReturnType<typeof workspace>;
+  & ReturnType<typeof onboarding> & ReturnType<typeof prs> & ReturnType<typeof settings> & ReturnType<typeof slack> & ReturnType<typeof telegram> & ReturnType<typeof workspace>;
 /** English's shape: every area's keys, nested. */
 export type EnglishText = TextOf<Defs>;
 

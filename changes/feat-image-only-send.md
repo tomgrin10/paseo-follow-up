@@ -1,0 +1,1 @@
+- An image on its own is now enough to send: answers, replies, notes, asks to the Assistant and new work no longer need words beside it. The answered card shows the picture you sent.

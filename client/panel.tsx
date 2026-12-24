@@ -508,7 +508,7 @@ function AgentPermissions({ agentId, theme, compact }: { agentId: string; theme:
     catch (e) { toast.error(errorText(e)); } finally { setBusy(null); }
   };
   return <>{agent.permissions.map(p => <View key={p.id} style={{ padding: compact ? 14 : 12, borderTopWidth: 1, borderTopColor: theme.colors.border }}>
-    <PermissionBlock p={p} theme={theme} compact={compact} busy={busy === p.id} primary note="Allow runs it once. Deny stops it." onRespond={r => void respond(p.id, r)} />
+    <PermissionBlock agentId={agentId} p={p} theme={theme} compact={compact} busy={busy === p.id} primary note="Allow runs it once. Deny stops it." onRespond={r => void respond(p.id, r)} />
   </View>)}</>;
 }
 

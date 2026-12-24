@@ -3,7 +3,7 @@ import { realPrError } from "../shared/pr-error";
 import { followUpObligations } from "../shared/follow-up";
 import { taskSchedule } from "../shared/task-trigger";
 import { STOP_WAIT_MS, settleWithin, type Deadline } from "./teardown";
-import { DEVELOPER, type Actor } from "../shared/actor";
+import { answeredBy, DEVELOPER, type Actor } from "../shared/actor";
 import { randomUUID } from "node:crypto";
 import { AUTO_BASELINE_MAX, AUTO_BASELINE_SETTLE_MS, completionBlockers, completionCheck, completionGate, DONE_CHECK_DECLARED, revokesDone, type CompletionGate, type Workspace, type State, type Batch, type Task, ASSISTANT_KEY, holderOf, questionHolders } from "../shared/model";
 import { Store } from "./store";
@@ -12,7 +12,7 @@ import { forgeOf, sameRepo } from "../shared/forge";
 import { prRoutes } from "../shared/coordination";
 import { batchPrompt, messageText, tasksFor, isRecovery, needsPrObservations, type TaskWording } from "./tasks";
 import { answerRecipients, archivedAnswerError, developerAnswer, dismissQuestion, undoDismiss, syncTaskQuestions, type AnswerAction } from "./questions";
-import { answerMessage, isOpen as isOpenQuestion, type Question } from "../shared/questions";
+import { answerMessage, isOther, isOpen as isOpenQuestion, type Question } from "../shared/questions";
 import { reconcileSubmittedStacks } from "./submissions";
 import { applyDiscovery, interruptionHold, startsWithAutoSend, type DiscoveredWorkspace } from "./discovery";
 import { ACTIVE_SCOPE_MIGRATION, followsByDefault, migrateActiveScope, turnAutoSendOn } from "../shared/settings";
@@ -20,15 +20,17 @@ import { replyRecorded } from "../shared/communication";
 import type { CheckWatches } from "./check-watches";
 import type { ScheduledTasks } from "./scheduled-tasks";
 import type { TaskWakes } from "./task-wakes";
+import type { TaskUpdates } from "./task-updates";
 import type { LandedCloses } from "./landed-closes";
 import type { MessageQueue, Resolution, Target } from "./message-queue";
-import type { ImageRef } from "../shared/images";
+import { wordsOrImages, type ImageRef } from "../shared/images";
+import type { ImageStore } from "./image-store";
 import { PASEO_UNREACHABLE, deliveryOf, type NewQueueItem, type QueueItem, type QueueItemInput } from "../shared/queue";
 import { recordSnapshot } from "./deployment-anchor";
 import { askRefusal } from "../shared/reopen";
 import { pruneUnsent } from "./batch-archive";
 import { holdSuperseded, liftHold } from "../shared/status";
-import { agentAnswered, autoSentLastHour, changeRequestOnly, noProgressSends, paceExempt, autoTurnsPerHour, DEFAULT_MAX_AUTO_SENDS, runningAutoTurns, changedNotGone, conditionId, holdsQueue, inProgressHolds, IN_PROGRESS_MAX_MS, isCapped, MAIN_WAIT, movedOnReason, personHeld, personPart, QUIET_WAIT, readSince, repairWait, sendDecision, settleGoneParts, settleUnacknowledged, stillApplies, stuckRepair, UNACKNOWLEDGED_MS, type MainWait } from "../shared/send-decision";
+import { agentAnswered, autoSentLastHour, changeRequestOnly, noProgressSends, paceExempt, autoTurnsPerHour, DEFAULT_MAX_AUTO_SENDS, runningAutoTurns, changedNotGone, conditionId, holdsQueue, inProgressHolds, IN_PROGRESS_MAX_MS, isCapped, MAIN_WAIT, movedOnReason, personHeld, personPart, queueRetrying, QUIET_WAIT, readSince, repairWait, sendDecision, settleGoneParts, settleUnacknowledged, stillApplies, stuckRepair, UNACKNOWLEDGED_MS, type MainWait } from "../shared/send-decision";
 import { isRepair } from "../shared/task-rows";
 import { outsideQuestions, parseOutsideId, type OutsideRun } from "../shared/outside-run";
 import { dismissItem, undoDismissItem } from "./dismiss";
@@ -250,6 +252,21 @@ export class Engine {
       }
     });
   }
+  /**
+   * Reads one workspace's PRs from their host now and returns the workspace with them; throws when one didn't answer.
+   * A reader answers with the last known status, and no error, when it held back or a closed PR's check failed: only a
+   * merge is final, so anything else must have been read just now (a read others made in the last minute counts).
+   */
+  async readPrsNow(w: Workspace): Promise<Workspace> {
+    if (!w.prs.length) return w;
+    const from = this.now() - 60_000;
+    const observations = await this.github.observe(w.prs, { background: true, fresh: new Set(w.prs.map(p => p.key)) });
+    const failed = w.prs.find(p => { const o = observations.get(p.key); return !o || o.error || !o.snapshot || o.snapshot.state !== "MERGED" && !(Date.parse(o.checkedAt ?? o.snapshot.observedAt) >= from); });
+    // GitHub off answers with its own error, for GitHub's PRs only: a GitLab or Forgejo one is read all the same.
+    if (failed) { const why = observations.get(failed.key)?.error; throw new Error(why ? `${failed.key} couldn't be read: ${why}` : `${failed.key} didn't answer`); }
+    await this.store.mutateWorkspace(w.id, current => { for (const p of current.prs) { const o = observations.get(p.key); if (o?.snapshot) { p.error = null; recordSnapshot(p, o.snapshot, this.now()); } } });
+    return findWorkspace(await this.store.snapshot(), w.id);
+  }
   private nudged: Set<string> | "all" | null = null;
   private nudgeTimer: ReturnType<typeof setTimeout> | null = null;
   private nudgeWaiters: (() => void)[] = [];
@@ -280,6 +297,9 @@ export class Engine {
       // while the machine was busy.
       const asked = !o.background && !o.affected && o.workspaceId ? (await this.store.snapshot()).workspaces.find(w => w.id === o.workspaceId && w.enable_tracking && !w.archived) : undefined;
       if (asked) await this.refreshPrs(asked); else this.skipped++;
+      // A reminder has its time (invariant 121): the held pass still looks for due ones, which reads nothing but the
+      // agent a due one is for, and ScheduledTasks says which may go on a busy machine. Nothing else runs here.
+      if (this.scheduledTasks && !this.stopped) await this.scheduledTasks.evaluate(o.affected).catch(error => console.warn(`[follow-up] couldn't send the scheduled tasks: ${error instanceof Error ? error.message : String(error)}`));
       return;
     }
     this.gateway.tickStarted?.();
@@ -476,6 +496,8 @@ export class Engine {
   scheduledTasks: Pick<ScheduledTasks, "evaluate"> | null = null;
   /** A stopped task wakes its owner (server/task-wakes.ts): planned after every pass, at most once a minute. */
   taskWakes: Pick<TaskWakes, "evaluate"> | null = null;
+  /** The task is the report (server/task-updates.ts): looked at after every pass, at most once a minute. */
+  taskUpdates: Pick<TaskUpdates, "evaluate"> | null = null;
   /** Landed work closes itself (server/landed-closes.ts): planned after every pass, at most every 5 min. */
   landedCloses: Pick<LandedCloses, "evaluate"> | null = null;
   /** The git part of `finished` (server/finish-git.ts): a few checkouts read after every pass, each at most every 10 min. */
@@ -485,6 +507,7 @@ export class Engine {
     if (this.checkWatches) await this.checkWatches.evaluate(affected).catch(error => console.warn(`[follow-up] couldn't check the waits for checks: ${error instanceof Error ? error.message : String(error)}`));
     if (this.scheduledTasks && !this.stopped) await this.scheduledTasks.evaluate(affected).catch(error => console.warn(`[follow-up] couldn't send the scheduled tasks: ${error instanceof Error ? error.message : String(error)}`));
     if (this.taskWakes && !this.stopped) await this.taskWakes.evaluate();
+    if (this.taskUpdates && !this.stopped) await this.taskUpdates.evaluate();
     if (this.landedCloses && !this.stopped) await this.landedCloses.evaluate();
     if (this.finishGit && !this.stopped) await this.finishGit.evaluate().catch(error => console.warn(`[follow-up] couldn't read git for finished workspaces: ${error instanceof Error ? error.message : String(error)}`));
   }
@@ -585,8 +608,12 @@ export class Engine {
   laterAnswers?: () => Promise<boolean>;
   /** The developer's IANA zone, for a "later" answer's "tomorrow" (index.server.ts sets it). Unset: the host's. */
   timeZone?: () => string | null | undefined;
+  /** The pictures kept with recorded answers (index.server.ts sets it), so Send again on an outside answer takes them along. */
+  answerPictures?: Pick<ImageStore, "kept" | "restore">;
   /** Records the developer's answer, then queues it unless they chose to copy it or put it in chat. */
   async answer(workspaceId: string, questionId: string, choice: string, words: string | undefined, action: AnswerAction, actor: Actor = DEVELOPER, images: ImageRef[] = [], asked?: string, askedText?: string): Promise<{ workspace: Workspace; question: Question }> {
+    // an-image-alone-is-enough: Something else with only an image is answered by the image, said in words.
+    if (isOther(choice)) words = wordsOrImages(words, images.length, "answer") || undefined;
     if (parseOutsideId(questionId)) return this.answerOutside(workspaceId, questionId, choice, words, action, actor, images);
     // parked-names-its-wake: a "later" answer keeps its question for later (Parked work names its wake, gate parked-wakes:later).
     const later = action === "send" && await (this.laterAnswers?.() ?? Promise.resolve(false)).catch(() => false);
@@ -594,6 +621,8 @@ export class Engine {
       if (w.archived) throw new Error(archivedAnswerError(questionId));
       if (!w.enable_tracking) throw new Error("Follow-up isn't following this workspace. Turn it back on in Follow-up settings, under Workspace exceptions.");
       developerAnswer(w, questionId, choice, words, action, this.now(), actor, { later, timeZone: this.timeZone?.() ?? null, asked, askedText });
+      const answered = w.questions.find(q => q.id === questionId)?.answer;
+      if (answered && images.length) answered.images = images;
       if (!w.questions.some(isOpenQuestion)) w.updatedAt = new Date(this.now()).toISOString();
     });
     // Recorded: the reply goes back now. The message goes through the queue (server/message-queue.ts), which saves it
@@ -639,12 +668,18 @@ export class Engine {
     if (!before.enable_tracking) throw new Error("Follow-up isn't following this workspace. Turn it back on in Follow-up settings, under Workspace exceptions.");
     const fresh = this.gateway.outsideRun ? await this.gateway.outsideRun(before).catch(() => before.outsideRun) : before.outsideRun;
     const run = fresh === undefined ? before.outsideRun ?? null : fresh;
+    // Send again sends the recorded answer, its pictures included.
+    if (action === "resend") {
+      const recorded = before.outsideAnswers?.find(a => a.questionId === questionId)?.answer.images ?? [];
+      images = await this.answerPictures?.kept(recorded) ?? recorded;
+    }
     let item: NewQueueItem | null = null;
     await this.store.mutateWorkspace(workspaceId, w => {
       applyOutsideRun(w, run);
-      item = recordOutsideAnswer(w, run, questionId, choice, words, action, actor, this.now());
+      item = recordOutsideAnswer(w, run, questionId, choice, words, action, actor, this.now(), images);
     });
-    if (item && this.queue) this.queue.enqueue({ ...(item as NewQueueItem), ...(images.length ? { images } : {}) });
+    if (item && action === "resend") await this.answerPictures?.restore(images);
+    if (item && this.queue) this.queue.enqueue(item);
     const workspace = findWorkspace(await this.store.snapshot(), workspaceId);
     // Retry or Try now on a send still on the queue: the queue item keeps its own state and goes now.
     const waiting = !item && action === "resend" ? workspace.outsideAnswers?.find(a => a.questionId === questionId)?.answer.delivery.messageId : null;
@@ -692,7 +727,7 @@ export class Engine {
   private answerItem(workspaceId: string, q: Question, now = false): NewQueueItem {
     const a = q.answer!;
     return { id: answerItemId(workspaceId, q), kind: "answer", key: workspaceId, ref: { workspaceId, questionId: q.id }, messageId: a.delivery.messageId!,
-      text: answerMessage(q, a.choice, a.words), priority: "now", state: "queued", ...(now ? { nextAt: new Date(this.now()).toISOString() } : {}) };
+      text: answerMessage(q, a.choice, a.words), by: answeredBy(a), priority: "now", state: "queued", ...(now ? { nextAt: new Date(this.now()).toISOString() } : {}) };
   }
   /**
    * Every start: an answer its record still shows as on its way, with no queue item, joins the queue (the upgrade from
@@ -999,7 +1034,7 @@ export class Engine {
       ? { batchId: check.id, reason: check.unacknowledged ? "" : check.result.trim().slice(0, 500) }
       : null;
     if (w.doneCheckResult?.batchId !== result?.batchId || w.doneCheckResult?.reason !== result?.reason) w.doneCheckResult = result;
-    const open = tasks.filter(t => !delivered.has(conditionId(t)));
+    const open = tasks.filter(t => !delivered.has(conditionId(t)) && !queueRetrying(w, t, this.now()));
     // One rule for every task in a message (Q49): a task the developer keeps for themselves, or a condition that went
     // out NO_PROGRESS_CAP times unchanged, stays out of it; only that task waits, the rest go out.
     const manual = new Set(w.manualTasks ?? []);

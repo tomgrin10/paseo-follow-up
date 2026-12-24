@@ -3,12 +3,14 @@ import { createHash, randomInt, timingSafeEqual } from "node:crypto";
 import { lstat, readFile, realpath, rm } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 import { writeFileAtomic } from "./atomic-write";
+import { homeScreen } from "./slack-text";
 import { appKey, SlackSocket, type Envelope, type SocketLike } from "./slack-socket";
 import { slackContent, type SlackContent } from "./slack-content";
 import { redactAll, SlackError, slackApi, worthRetry, SLACK_API, type SlackApi, type SlackAuth } from "./slack-api";
 import { UnreadableVoice } from "./slack-voice";
+import { collect, PictureRefused } from "./line-images";
 import { TRANSPORT_OFF, type SlackPaste, type SlackStatus } from "../shared/channel";
-import { APP_ID, APP_TOKEN_SHAPE, BOT_SCOPES, BOT_TOKEN_SHAPE, MEMBER_ID, SLACK_APP_TOKEN, SLACK_BOT_TOKEN, TEAM_ID, slackBackoffReason, slackCreateLink, slackDmLink, slackDmUrl, slackManifest, slackSenderIs } from "../shared/slack";
+import { APP_ID, APP_TOKEN_SHAPE, BOT_SCOPES, BOT_TOKEN_SHAPE, MEMBER_ID, SLACK_APP_TOKEN, SLACK_BOT_TOKEN, TEAM_ID, slackBackoffReason, slackChatLink, slackCreateLink, slackDmLink, slackDmUrl, slackManifest, slackSenderIs } from "../shared/slack";
 import { cacheAge } from "../shared/cache-age";
 import { appPages, cleanName, explainSlackError, readToken } from "../shared/slack-setup/index.mjs";
 
@@ -38,9 +40,9 @@ const JOURNAL_FILE = "inbox.json";
 export class MemberChanged extends Error {
   constructor() { super("The line's member changed: nothing meant for the member before is sent."); this.name = "MemberChanged"; }
 }
-/** How many redirects a clip download follows (each one checked). */
+/** How many redirects a file download follows (each one checked). */
 const CLIP_HOPS = 3;
-/** The local fake Slack's host (tests): the one place a clip may come over plain HTTP. */
+/** The local fake Slack's host (tests): the one place a file may come over plain HTTP. */
 const LOOPBACK = /^(127\.0\.0\.1|localhost|\[::1\])$/;
 
 type Line = {
@@ -93,6 +95,8 @@ export type SlackChannelOptions = {
   onPress?: (press: SlackPress) => Promise<void>;
   /** The code just named the member, or they sent it again: greet them in that DM. */
   onPaired?: (m: { dm: string; ts: string; user: string }) => Promise<void>;
+  /** The member's DM with this app, once they wrote in it, or null. Shown only inside the status's link, never logged. */
+  dm?: () => Promise<string | null>;
   /** Whether ffmpeg runs on this host (AAC clips), or null while unknown: it returns at once and starts the one check. */
   ffmpeg?: () => boolean | null;
   /** A first name to suggest for the app's names, known without asking anyone (gitFirstName), or null. */
@@ -129,9 +133,17 @@ export function codeIn(text: unknown): string | null {
   return t.length === CODE_LENGTH && [...t].every(c => CODE_ALPHABET.includes(c)) ? t : null;
 }
 
+/** The app may read files, and Slack still doesn't serve this one (a forwarded message's, from a chat it isn't in). */
+export class NoFileAccess extends Error {
+  constructor() { super("Slack doesn't let the app open that file."); this.name = "NoFileAccess"; }
+}
+/** A link outside Slack's file host: never asked. */
+export class NotSlackFile extends Error {
+  constructor() { super("A file link that isn't Slack's: not downloaded."); this.name = "NotSlackFile"; }
+}
 /** The app has no files:read scope (made before voice): the developer is told how to add it. */
 export class MissingFilesScope extends Error {
-  constructor() { super("Voice clips need the files:read scope"); this.name = "MissingFilesScope"; }
+  constructor() { super("Files need the files:read scope"); this.name = "MissingFilesScope"; }
 }
 
 export class SlackChannel {
@@ -209,20 +221,22 @@ export class SlackChannel {
   }
 
   /**
-   * A clip's bytes as they download, with the bot token: only from Slack's file host (or the API's own host, for the
-   * local fake), at most `max` bytes by its declared size and again while it streams. Only the developer's clips get
+   * A file's bytes (a clip's, an image's) as they download, with the bot token: only from Slack's file host (or the
+   * local fake's own), at most `max` bytes by its declared size and again while it streams. Only the developer's files get
    * here (the one-user rule runs in handle, before onMessage).
    */
-  async *download(clip: SlackClip, max: number, signal?: AbortSignal): AsyncGenerator<Uint8Array> {
-    if (clip.size > max) throw new UnreadableVoice(`larger than ${Math.round(max / 1024 / 1024)} MB`);
+  async *download(clip: SlackClip | Pick<SlackClip, "url" | "size">, max: number, signal?: AbortSignal, tooLarge = (): Error => new UnreadableVoice(`larger than ${Math.round(max / 1024 / 1024)} MB`)): AsyncGenerator<Uint8Array> {
+    if (clip.size > max) throw tooLarge();
     const url = new URL(clip.url);
     const apiHost = new URL(this.o.base ?? process.env.FOLLOW_UP_SLACK_API ?? SLACK_API).host;
     // The bot token goes only over HTTPS to Slack's file host. Plain HTTP only to the local fake (a loopback API base).
-    const slackFile = (u: URL) => u.protocol === "https:" ? u.host === "files.slack.com" || u.host === apiHost
+    const slackFile = (u: URL) => u.protocol === "https:" ? u.host === "files.slack.com"
       : u.protocol === "http:" && u.host === apiHost && LOOPBACK.test(u.hostname);
-    if (!slackFile(url)) throw new Error("A clip link that isn't Slack's: not downloaded.");
+    if (!slackFile(url)) throw new NotSlackFile();
     const bot = await this.botToken();
     if (!bot) throw new Error("Slack isn't connected.");
+    // Already over (its deadline passed, or the line stopped, while it waited its turn or the token was read): its event is gone.
+    if (signal?.aborted) throw new Error("The download was stopped before it began.");
     const abort = new AbortController();
     const timer = setTimeout(() => abort.abort(), 120_000);
     const stop = () => abort.abort();
@@ -233,33 +247,45 @@ export class SlackChannel {
     let at = url, res: Response;
     for (let hop = 0; ; hop++) {
       res = await (this.o.fetch ?? fetch)(at, { headers: { authorization: `Bearer ${bot}` }, redirect: "manual", signal: abort.signal }).catch((error: unknown) => {
-        throw new Error(`Slack didn't serve the clip: ${redactAll(errorText(error), [bot]).slice(0, 200)}`);
+        throw new Error(`Slack didn't serve the file: ${redactAll(errorText(error), [bot]).slice(0, 200)}`);
       });
       const location = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
       if (!location) break;
       await res.body?.cancel();
-      if (hop >= CLIP_HOPS) throw new Error("Slack sent the clip through too many redirects: not downloaded.");
+      if (hop >= CLIP_HOPS) throw new Error("Slack sent the file through too many redirects: not downloaded.");
       const next = new URL(location, at);
       if (!slackFile(next)) {
         if (next.protocol === "https:" && /(^|\.)slack\.com$/.test(next.hostname)) throw new MissingFilesScope();
-        throw new Error("A clip link that isn't Slack's: not downloaded.");
+        throw new NotSlackFile();
       }
       at = next;
     }
     // Without files:read Slack answers with its sign-in page, not the file.
     if (res.status === 401 || res.status === 403 || (res.headers.get("content-type") ?? "").startsWith("text/html")) { await res.body?.cancel(); throw new MissingFilesScope(); }
-    if (!res.ok || !res.body) { await res.body?.cancel(); throw new Error(`Slack didn't serve the clip (HTTP ${res.status}).`); }
-    if (Number(res.headers.get("content-length") ?? 0) > max) { await res.body.cancel(); throw new UnreadableVoice(`larger than ${Math.round(max / 1024 / 1024)} MB`); }
+    if (!res.ok || !res.body) { await res.body?.cancel(); throw new Error(`Slack didn't serve the file (HTTP ${res.status}).`); }
+    if (Number(res.headers.get("content-length") ?? 0) > max) { await res.body.cancel(); throw tooLarge(); }
     let total = 0;
     for await (const piece of res.body as unknown as AsyncIterable<Uint8Array>) {
       total += piece.length;
-      if (total > max) throw new UnreadableVoice(`larger than ${Math.round(max / 1024 / 1024)} MB`);
+      if (total > max) throw tooLarge();
       yield piece;
     }
     } catch (error) {
       if (error instanceof Error) { error.message = redactAll(error.message, [bot]); if (error.stack) error.stack = redactAll(error.stack, [bot]); }
       throw error;
     } finally { clearTimeout(timer); signal?.removeEventListener("abort", stop); abort.abort(); }
+  }
+
+  /**
+   * An image's bytes, under the same rules. Slack answers its sign-in page both without the files:read scope and for a
+   * file the app may not see, so the token's own scopes say which.
+   */
+  async image(url: string, max: number, signal: AbortSignal): Promise<Uint8Array> {
+    try { return await collect(this.download({ url, size: 0 }, max, signal, () => new PictureRefused(`it is larger than ${Math.round(max / 1024 / 1024)} MB`)), max); } catch (error) {
+      if (!(error instanceof MissingFilesScope)) throw error;
+      const auth = await this.withApi(api => api.authTest()).catch(() => null);
+      throw auth?.scopes?.includes("files:read") ? new NoFileAccess() : error;
+    }
   }
 
   /** The connected app's key (the inbound state is per app), or null. */
@@ -288,9 +314,10 @@ export class SlackChannel {
     const why = appBox === "refused" ? explainSlackError(later(transport.reason), "app") : botBox === "refused" ? explainSlackError(later(this.botRefused), "bot") : null;
     const open = connected && l.code ? l.code : null;
     const state = !open ? null : open.expiresAt <= this.now() || !this.shown ? "expired" : "open";
+    const dm = connected ? await this.o.dm?.().catch(() => null) ?? null : null;
     return {
       connected, team: connected ? l.team : null, app: connected ? l.app : null, user: l.user,
-      dmLink: connected ? slackDmLink(l.team?.id, l.app) : null, dmUrl: connected ? slackDmUrl(l.team?.id, appId) : null, dropped: l.dropped.count,
+      dmLink: connected ? slackDmLink(l.team?.id, l.app, dm) : null, homeScreen: connected ? homeScreen(slackChatLink(l.team?.id, dm)) : null, dmUrl: connected ? slackDmUrl(l.team?.id, appId) : null, dropped: l.dropped.count,
       aacVoice: aacVoice(connected ? this.o.ffmpeg?.() ?? null : null),
       setup: name === null ? null : { name, manifest: slackManifest(name), link: slackCreateLink(name) },
       tokens: { app: appBox, bot: botBox, why, pages: appPages(next.app ? next.app.appId : appId) },

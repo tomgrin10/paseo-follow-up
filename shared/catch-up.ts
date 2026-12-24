@@ -438,9 +438,9 @@ export const contextRequestSchema = lazySchema(() => z.object({
   task: z.object({ id: z.string().max(80), at: iso, by: z.string().max(120) }).nullable().default(null),
   /**
    * Where the developer asked it when the Assistant relayed it (`via: "assistant"`, shared/relay.ts): a channel such as
-   * Telegram, whose side sends the answer back there once the request settles. Null: asked in Paseo.
+   * Telegram, and Slack's thread. The Assistant gets the answer with it, and tells them there. Null: asked in Paseo.
    */
-  origin: z.object({ channel: z.enum(CHANNELS) }).nullable().default(null),
+  origin: z.object({ channel: z.enum(CHANNELS), thread: z.string().max(40).nullish() }).nullable().default(null),
 }));
 export type ContextRequest = z.infer<typeof contextRequestSchema>;
 /** `context.json`. v1 (no `version`) had card-bound asks only; it is migrated on load (`migrateContext`). */

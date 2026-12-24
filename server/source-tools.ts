@@ -1,11 +1,12 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { fitArgs, matchServers, parseReadTools, parseUpstreams, recipe, selfIdFrom, toolFor, type Matched, type ReadTool, type RecipeId, type Upstream } from "../shared/brief-sources";
+import { fitArgs, matchServers, parseReadTools, parseUpstreams, recipe, selfIdFrom, toolFor, unrecognized, unrecognizedLine, type Matched, type ReadTool, type RecipeId, type Upstream } from "../shared/brief-sources";
 import { cacheAge } from "../shared/cache-age";
 import { isWriteShaped } from "../shared/source-hosts";
 import { shapeArgs, ToolArgsError } from "../shared/tool-args";
 import type { UsageTrigger } from "../shared/usage-record";
 import type { AgentReader, ListScope } from "./source-hosts";
+import { linearArgs, linearData, linearReply } from "./linear-agent";
 import { EndpointUnreachable, type HttpMcpHost } from "./http-mcp";
 
 /**
@@ -25,6 +26,10 @@ import { EndpointUnreachable, type HttpMcpHost } from "./http-mcp";
  * (`hostStats`), so source health can show which one served them. The worker has one directory (`sourceDirectory()`), so
  * every reader shares this chain, its discovery and its counts (one-source-host-chain).
  *
+ * **MCP Proxy beside the usual host** (`useLinked`, connect-through-mcp-proxy): once the developer connected a tool through
+ * the MCP Proxy plugin, its endpoint's servers join what mcpproxy or the agent reader found, named "MCP Proxy <server>", and
+ * a read goes to the one its server came from. The endpoint a developer set themselves still serves alone.
+ *
  * Discovery is one `mcpproxy tools list --risk read` call (or the agent reader's lists), made the first time a reader needs a tool and again when
  * asked (Settings → Morning brief opening, Check sources again, the morning run): never on its own timer. It heals
  * itself: a reader that finds no server for its recipe asks again first (at most once per `MISS_REDISCOVER_MS`), so an
@@ -35,9 +40,11 @@ import { EndpointUnreachable, type HttpMcpHost } from "./http-mcp";
 export function mcpproxyText(stdout: string): string {
   const at = stdout.search(/\{\s*"content"\s*:/);
   if (at < 0) throw new Error("mcpproxy returned no result");
-  const data = JSON.parse(stdout.slice(at)) as { content?: { text?: string }[]; isError?: boolean };
+  const data = JSON.parse(stdout.slice(at)) as { content?: { text?: string }[]; isError?: boolean; structuredContent?: unknown };
   const text = (data.content ?? []).map(b => b.text ?? "").join("\n");
   if (data.isError) throw new Error(text.slice(0, 200) || "mcpproxy tool error");
+  const linear = linearData(data.structuredContent);
+  if (linear) return linear;
   const wrapped = /^\[map\[text:([\s\S]*) type:text\]\]$/.exec(text.trim());
   return wrapped ? wrapped[1] : text;
 }
@@ -52,6 +59,11 @@ export class NoSourceError extends Error {
   constructor(id: RecipeId, role: string) { super(`${recipe(id).label} tools not found (no connected read-only server has ${role}).`); this.name = "NoSourceError"; }
 }
 
+/** A server is connected, but none of its tools are ones Follow-up knows (it renamed them, say): never "isn't connected". */
+export class ToolsUnknownError extends Error {
+  constructor(id: RecipeId) { super(unrecognizedLine(id)); this.name = "ToolsUnknownError"; }
+}
+
 /** The host that served a discovery. */
 export type HostKind = "http" | "mcpproxy" | "agent";
 /** Which host served the last discovery, the reads each host served since the worker started (counts, no data), and the endpoint's last error. */
@@ -59,6 +71,10 @@ export type HostStats = { served: HostKind | null; reads: Record<HostKind, numbe
 const missingCommand = (e: unknown) => (e as { code?: unknown })?.code === "ENOENT";
 
 export type Discovery = { at: number; tools: ReadTool[]; matched: Matched[]; host: HostKind };
+
+/** A server MCP Proxy serves beside the usual host carries this before its name, so it never meets the same name there. */
+export const LINKED_PREFIX = "MCP Proxy ";
+const linkedName = (server: string) => server.startsWith(LINKED_PREFIX) ? server.slice(LINKED_PREFIX.length) : null;
 
 /** A recipe no server has: discovery older than this is asked again before the reader gets NoSourceError. */
 export const MISS_REDISCOVER_MS = 10 * 60_000;
@@ -80,6 +96,7 @@ export class SourceDirectory {
   discoveries = 0;
   private agent: AgentReader | null = null;
   private http: HttpMcpHost | null = null;
+  private linked: HttpMcpHost | null = null;
   private reads: Record<HostKind, number> = { http: 0, mcpproxy: 0, agent: 0 };
   private endpointError: string | null = null;
   constructor(private run: Run = liveRun, private now: () => number = Date.now) {}
@@ -88,6 +105,8 @@ export class SourceDirectory {
   useAgent(reader: AgentReader | null): void { this.agent = reader; }
   /** The MCP endpoint host (the worker sets it once; it serves only while an endpoint is set). */
   useHttp(host: HttpMcpHost | null): void { this.http = host; }
+  /** MCP Proxy's endpoint, read beside the usual host while it is linked (the worker sets it once). */
+  useLinked(host: HttpMcpHost | null): void { this.linked = host; }
   /** Which host served, and each host's read count: source health's "read through" line. */
   hostStats(): HostStats { return { served: this.host(), reads: { ...this.reads }, endpointError: this.endpointError }; }
   /** What served the last discovery (null before the first). */
@@ -128,6 +147,14 @@ export class SourceDirectory {
           tools = await this.agent.tools({ fresh: !!fresh, list });
         }
         if (!tools) throw new Error("No host listed any tools.");
+        // MCP Proxy down: the usual host's servers still serve, and its own read "not connected" (upstreams).
+        if (host !== "http" && this.linked && await this.linked.endpoint()) {
+          try { tools = [...tools, ...(await this.linked.tools()).map(t => ({ ...t, server: LINKED_PREFIX + t.server }))]; this.linkedDown = null; }
+          catch (e) {
+            this.linkedDown = httpFailure(e, 0).message;
+            tools = [...tools, ...(this.found?.tools ?? []).filter(t => linkedName(t.server) !== null)];
+          }
+        }
         this.found = { at: this.now(), tools, matched: matchServers(tools), host };
         this.failed = null;
         return this.found;
@@ -145,15 +172,49 @@ export class SourceDirectory {
       const d = this.found?.host === "http" && !fresh ? this.found : await this.discover().catch(() => null);
       if (d?.host === "http") return endpointUpstreams(d.tools);
     }
-    try { return parseUpstreams(await this.run("mcpproxy", ["upstream", "list", "-o", "json", "--log-level=error"], 30_000)).map(u => ({ ...u, host: "mcpproxy" as const })); }
-    catch (e) { if (!this.agent || !missingCommand(e)) throw e; return this.agent.upstreams(fresh); }
+    const linked = this.linkedUpstreams();
+    try { return [...parseUpstreams(await this.run("mcpproxy", ["upstream", "list", "-o", "json", "--log-level=error"], 30_000)).map(u => ({ ...u, host: "mcpproxy" as const })), ...linked]; }
+    catch (e) { if (!this.agent || !missingCommand(e)) throw e; return [...await this.agent.upstreams(fresh), ...linked]; }
+  }
+  private linkedDown: string | null = null;
+  /** The linked MCP Proxy's servers as the last discovery found them; when it doesn't answer, each says so. */
+  private linkedUpstreams(): Upstream[] {
+    const rows = endpointUpstreams((this.found?.tools ?? []).filter(t => linkedName(t.server) !== null));
+    return this.linkedDown ? rows.map(u => ({ ...u, connected: false, summary: `MCP Proxy didn't answer: ${this.linkedDown}` })) : rows;
+  }
+
+  /** `allowed`, narrowed to what the host may read: the agent reader reads only servers the developer turned on, whoever asks (nothing-runs-unset). */
+  private async readable(d: Discovery, allowed?: (server: string) => boolean): Promise<((server: string) => boolean) | undefined> {
+    if (d.host !== "agent" || !this.agent) return allowed;
+    const on = await this.agent.wantedNow();
+    return s => on.has(s) && (!allowed || allowed(s));
+  }
+
+  /**
+   * Every server a recipe matches, by name, so the host's listing order never matters (every-linear-server-feeds-the-queue).
+   * A discovery older than MISS_REDISCOVER_MS is asked again first: one server found says nothing about another that was
+   * down then. Not on the agent reader, unless it found none: its morning check lists again beside the sweep, and waiting
+   * on it would split the morning's one turn (a-morning-is-one-read).
+   */
+  async servers(id: RecipeId): Promise<string[]> {
+    const has = (x: Discovery) => x.matched.filter(m => m.recipe === id).map(m => m.server);
+    let d = await this.discover();
+    if (cacheAge(this.now(), d.at) >= MISS_REDISCOVER_MS && (d.host !== "agent" || !has(d).length)) d = await this.discover(true).catch(() => d);
+    const allowed = await this.readable(d);
+    return has(d).filter(s => !allowed || allowed(s)).sort();
+  }
+  /** The connected servers that are (`known`) or look like this recipe's, but whose tools don't match it. */
+  async unrecognized(id: RecipeId, known: readonly string[] = []): Promise<string[]> { return unrecognized((await this.discover()).matched, id, known); }
+  /** Which of these servers the host still has set up, connected or not. A host that can't tell (the endpoint lists only what answers): all of them. */
+  async configured(names: readonly string[]): Promise<string[]> {
+    const up = this.host() === "http" ? null : await this.upstreams().catch(() => null);
+    return up ? names.filter(n => up.some(u => u.name === n && u.enabled)) : [...names];
   }
 
   /** `server:tool` for a recipe's role, or null when no server has it. `allowed` narrows the servers (the brief's switches). */
   async tool(id: RecipeId, role: string, allowed?: (server: string) => boolean): Promise<string | null> {
     let d = await this.discover();
-    // The agent reader reads only servers the developer turned on, whoever asks (nothing-runs-unset).
-    if (d.host === "agent" && this.agent) { const on = await this.agent.wantedNow(); const outer = allowed; allowed = s => on.has(s) && (!outer || outer(s)); }
+    allowed = await this.readable(d, allowed);
     // No server has it at all (not merely switched off): the first discovery may have run while its upstream was
     // down, so ask again, at most once per MISS_REDISCOVER_MS.
     if (!toolFor(d.matched, id, role) && cacheAge(this.now(), d.at) >= MISS_REDISCOVER_MS) d = await this.discover(true).catch(() => d);
@@ -161,15 +222,14 @@ export class SourceDirectory {
   }
   /** The tool's schema as discovery listed it (null when it isn't listed). */
   async schema(qualified: string): Promise<ReadTool | null> {
-    const at = qualified.indexOf(":");
-    return (await this.discover()).tools.find(x => x.server === qualified.slice(0, at) && x.name === qualified.slice(at + 1)) ?? null;
+    return (await this.discover()).tools.find(x => `${x.server}:${x.name}` === qualified) ?? null;
   }
   /** The tool's inputs, so a call carries only what it takes. */
   async props(qualified: string): Promise<string[]> { return (await this.schema(qualified))?.props ?? []; }
   /** The developer's own chat id, from the chat server's tool descriptions. */
   async selfId(allowed?: (server: string) => boolean): Promise<string | null> {
     const d = await this.discover();
-    if (d.host === "agent" && this.agent) { const on = await this.agent.wantedNow(); const outer = allowed; allowed = s => on.has(s) && (!outer || outer(s)); }
+    allowed = await this.readable(d, allowed);
     const servers = new Set(d.matched.filter(m => m.recipe === "chat" && (!allowed || allowed(m.server))).map(m => m.server));
     return selfIdFrom(d.tools.filter(t => servers.has(t.server)));
   }
@@ -195,9 +255,15 @@ export class SourceDirectory {
    * on either host (invariant 441).
    */
   private async read(tool: string, json: Record<string, unknown>, opts: { reason: string; timeoutMs: number; fresh?: boolean; trigger: UsageTrigger }, resolve?: Resolve, retried = false): Promise<string> {
-    const at = tool.indexOf(":");
+    // A server's own name may hold a colon (a Claude Code plugin's), so the listing says where it ends.
+    const at = this.found?.tools.find(x => `${x.server}:${x.name}` === tool)?.server.length ?? tool.indexOf(":");
     // A name with a write shape is refused on every host, even when a recipe names it (sources-are-read-only).
     if (isWriteShaped(tool.slice(at + 1))) throw new Error(`${tool.slice(at + 1)} changes things, so Follow-up never calls it.`);
+    const linked = this.found?.host !== "http" && this.linked ? linkedName(tool.slice(0, at)) : null;
+    if (linked !== null) {
+      try { const text = await this.linked!.call(linked, tool.slice(at + 1), json, opts.timeoutMs); this.reads.http++; return text; }
+      catch (e) { throw httpFailure(e instanceof EndpointUnreachable ? e.reason : e, opts.timeoutMs); }
+    }
     if (this.found?.host === "http" && this.http) {
       let text: string;
       try { text = await this.http.call(tool.slice(0, at), tool.slice(at + 1), json, opts.timeoutMs); }
@@ -236,12 +302,16 @@ export class SourceDirectory {
       if (!tool) return null;
       const schema = await this.schema(tool);
       // Arguments built from the tool's own inputs (a chat search's two shapes, chatSearchArgs), then shaped to its schema.
-      const built = typeof args === "function" ? args(schema?.props ?? []) : args;
+      const given = typeof args === "function" ? args(schema?.props ?? []) : args, built = id === "linear" ? linearArgs(role, schema, given) : given;
       return { tool, json: schema ? shapeArgs(schema, built, { fit: opts.fit }) : opts.fit === false ? built : fitArgs([], built) };
     };
     const first = await resolve();
-    if (!first) throw new NoSourceError(id, role);
-    return this.read(first.tool, first.json, opts, resolve);
+    if (!first) {
+      const matched = this.found?.matched ?? [];
+      throw !matched.some(m => m.recipe === id) && unrecognized(matched, id).length ? new ToolsUnknownError(id) : new NoSourceError(id, role);
+    }
+    const text = await this.read(first.tool, first.json, opts, resolve);
+    return id === "linear" ? linearReply(text) : text;
   }
 }
 
@@ -290,10 +360,11 @@ const oneLine = (e: unknown) => {
 
 /** Source health's line for an endpoint that couldn't serve: plain words and the reason (never the key or any data). */
 export function endpointError(e: unknown): string {
-  const name = (e as { name?: string })?.name;
-  const reason = name === "TimeoutError" || name === "AbortError" ? "it didn't answer in time" : oneLine(e).replace(/\.$/, "");
-  return `Couldn't read through the MCP endpoint, so sources are read the usual way: ${reason}.`;
+  return `Couldn't read through the MCP endpoint, so sources are read the usual way: ${timedOut(e) ? "it didn't answer in time" : endpointReason(e)}.`;
 }
+const timedOut = (e: unknown) => ["TimeoutError", "AbortError"].includes((e as { name?: string })?.name ?? "");
+/** Why alone, as a sentence without its full stop. */
+export const endpointReason = (e: unknown): string => timedOut(e) ? "The endpoint didn't answer in time" : oneLine(e).replace(/\.$/, "");
 
 /** The MCP endpoint's servers as the Sources card's health reads them: named by its listing, connected. */
 export function endpointUpstreams(tools: readonly ReadTool[]): Upstream[] {

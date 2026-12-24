@@ -14,7 +14,8 @@ import { text, type Theme } from "./kit";
 import { withAlpha } from "./theme";
 import { imageSupportRpc } from "../shared/contracts";
 import { ImageViewer, refocus, type ViewedImage } from "./image-viewer";
-import { base64Bytes, IMAGE_TYPES, imageRefusal, MAX_IMAGES, imageTargetKey, mb, type ImageSupport, type ImageTarget, type ImageUpload } from "../shared/images";
+import { replyDraftKey, type ReplyImageTarget } from "../shared/item-reply";
+import { base64Bytes, IMAGE_TYPES, imageRefusal, MAX_IMAGES, imageTargetKey, mb, wordsOrImages, type ImageLineKind, type ImageSupport, type ImageTarget, type ImageUpload } from "../shared/images";
 import { unsentImages, updateUnsentImages } from "./unsent-images";
 import { keptImages, loadImages, setImages as saveDraftImages } from "./reply-draft";
 import { hoverTitle } from "./hover-title";
@@ -60,6 +61,8 @@ export type ImageAttachments = {
   refusal: string | null;
   /** Set while images are attached and the recipient can't take them: the field shows it and Send is disabled. */
   blocked: string | null;
+  /** An added image is still being read: Send waits for it (an-image-alone-is-enough). */
+  reading: boolean;
   add(incoming: IncomingImage[]): Promise<void>;
   /** Shows a refusal on the field's line (Add image pressed at the cap), as a refused paste does. */
   refuse(why: string): void;
@@ -68,7 +71,7 @@ export type ImageAttachments = {
   /** The RPC field: undefined with no images, so nothing changes for a send without them. */
   uploads(): ImageUpload[] | undefined;
   /** The recipient changed (New's agent pick): the support line is asked again for it. */
-  target: ImageTarget | null;
+  target: ImageTarget | ReplyImageTarget | null;
 };
 
 /** One answer per recipient per client: asked when the first image is added, never on a timer. */
@@ -84,15 +87,20 @@ const uploadsOf = (images: readonly AttachedImage[]): ImageUpload[] => images.ma
  * `keep`: the key a send under way keeps its images under (client/unsent-images.ts) until it is confirmed; a field
  * that mounts again under that key starts with them, so a failed send's images come back with its Retry.
  */
-export function useImageAttachments({ target, keep, draft }: { target: ImageTarget | null; keep?: string;
+export function useImageAttachments({ target, keep, draft }: { target: ImageTarget | ReplyImageTarget | null; keep?: string;
   /** An agent whose reply draft keeps these images (client/reply-draft.ts): restored on mount, saved on every change. */
   draft?: string }): ImageAttachments {
   const initial = () => { const u = keep ? unsentImages(keep) : []; return (u.length ? u : draft ? keptImages(draft) ?? [] : []).map(attached); };
   const [images, setImages] = useState<AttachedImage[]>(initial);
   const keptKey = useRef(`${keep}|${draft}`);
+  // Which filling of the field a read belongs to: one still under way when the field is cleared (Cancel) or turns to
+  // another key is dropped when it ends, so its picture never lands in the next answer and never holds its Send.
+  const filling = useRef(0);
+  const [reads, setReads] = useState(0);
+  const dropReads = () => { filling.current++; setReads(0); };
   useEffect(() => {
     if (keptKey.current === `${keep}|${draft}`) return;
-    keptKey.current = `${keep}|${draft}`; setImages(initial());
+    keptKey.current = `${keep}|${draft}`; dropReads(); setImages(initial());
   }, [keep, draft]); // eslint-disable-line react-hooks/exhaustive-deps
   // A draft not read this session yet comes from the device (IndexedDB) once; anything pasted meanwhile wins.
   const touched = useRef(false);
@@ -114,13 +122,14 @@ export function useImageAttachments({ target, keep, draft }: { target: ImageTarg
   // Keyed by the target it answers, so a new pick (New's agent) never shows the last one's answer.
   const [support, setSupport] = useState<{ key: string; s: ImageSupport } | null>(null);
   const ask = useRpc(imageSupportRpc);
-  const key = target ? imageTargetKey(target) : null;
+  const key = !target ? null : target.kind === "reply" ? replyDraftKey(target.about) : imageTargetKey(target);
   const current = useRef(images); current.current = images;
   useEffect(() => {
     if (!key || !target || !images.length) return;
     let live = true;
-    let p = supportCache.get(key);
-    if (!p) { p = ask({ target }).catch(() => ({ ok: true, provider: null, reason: null })); supportCache.set(key, p); }
+    // Who reads a Reply can change while its item waits (an agent archived), so its answer is never kept.
+    let p = target.kind === "reply" ? undefined : supportCache.get(key);
+    if (!p) { p = ask({ target }).catch(() => ({ ok: true, provider: null, reason: null })); if (target.kind !== "reply") supportCache.set(key, p); }
     void p.then(s => { if (live) setSupport({ key, s }); });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -131,10 +140,13 @@ export function useImageAttachments({ target, keep, draft }: { target: ImageTarg
     if (why) { setRefusal(why); return; }
     setRefusal(null);
     const read: AttachedImage[] = [];
-    for (const i of incoming) {
+    const mine = filling.current;
+    setReads(n => n + 1);
+    try { for (const i of incoming) {
       try { const data = await i.read(); read.push({ id: `img${++seq}`, name: i.name, mimeType: i.mimeType, bytes: i.bytes, data, uri: `data:${i.mimeType};base64,${data}` }); }
-      catch { setRefusal(`${i.name} couldn't be read.`); return; }
-    }
+      catch { if (mine === filling.current) setRefusal(`${i.name} couldn't be read.`); return; }
+    } } finally { if (mine === filling.current) setReads(n => n - 1); }
+    if (mine !== filling.current) return;
     // Checked again against what's there now (two pastes in a row).
     const again = imageRefusal(current.current, read);
     if (again) { setRefusal(again); return; }
@@ -142,14 +154,29 @@ export function useImageAttachments({ target, keep, draft }: { target: ImageTarg
   }, []);
   const refuse = useCallback((why: string) => setRefusal(why), []);
   const remove = useCallback((id: string) => { setRefusal(null); setImages(list => list.filter(i => i.id !== id)); }, []);
-  const clear = useCallback(() => { setRefusal(null); setImages([]); }, []);
+  const clear = useCallback(() => { dropReads(); setRefusal(null); setImages([]); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const ready = support && support.key === key ? support.s : null;
   const blocked = images.length && ready && !ready.ok ? ready.reason : null;
   return useMemo(() => ({
-    images, refusal, blocked, add, refuse, remove, clear, target,
+    images, refusal, blocked, reading: reads > 0, add, refuse, remove, clear, target,
     uploads: () => images.length ? uploadsOf(images) : undefined,
-  }), [images, refusal, blocked, add, refuse, remove, clear, target]);
+  }), [images, refusal, blocked, reads > 0, add, refuse, remove, clear, target]);
 }
+
+type SendModel = Pick<ImageAttachments, "images" | "blocked" | "reading">;
+/**
+ * The one rule for whether a field can send (an-image-alone-is-enough): words or an image, no image still being read,
+ * and a recipient that takes them. Every field whose words reach an agent asks this, never its words alone.
+ */
+export const sendable = (words: string | null | undefined, img: SendModel | null | undefined) => !img?.blocked && !img?.reading && (!!words?.trim() || !!img?.images.length);
+/** What that field sends: its words, else the plain line naming the attached images. */
+export const wordsToSend = (words: string | null | undefined, img: Pick<ImageAttachments, "images"> | null | undefined, kind: ImageLineKind) => wordsOrImages(words, img?.images.length ?? 0, kind);
+/** Taken as a send starts; called once it landed, it takes off what went. An image added meanwhile stays. */
+export const sentImages = (img: Pick<ImageAttachments, "images" | "remove">) => { const ids = img.images.map(i => i.id); return () => { for (const id of ids) img.remove(id); }; };
+/** Why a second question's image is refused on a card, whose images all go with one answer. */
+export const ONE_ANSWER_IMAGES = "The image on this card goes with another answer. Send or remove that one first.";
+/** Why a send pressed while an image is still being read did not go. */
+export const STILL_READING = "The image is still being added. Send again in a moment.";
 
 /** Image items of a paste's clipboardData or a drop's dataTransfer, as the model takes them. */
 export function incomingFrom(data: { items?: ArrayLike<{ kind: string; type: string; getAsFile(): File | null }>; files?: ArrayLike<File> } | null | undefined): IncomingImage[] {

@@ -1,3 +1,4 @@
+import { CONNECT_SERVICES, connectViewSchema } from "./connect-tools";
 import { TEXT_MAX } from "./ask-text";
 import { STILL_NEEDED_CHOICES, STILL_NEEDED_HIDES } from "./still-needed-setting";
 import { archiveOutcomeSchema } from "./finish";
@@ -15,8 +16,8 @@ import { queueViewSchema } from "./queue";
 import { QUESTION_REF } from "./outside-run";
 import type { Turn } from "./turn";
 import { briefPlanInputSchema, compassSetSchema, planChangeSchema, queueChangeSchema } from "./morning-brief";
-import { connectInputSchema } from "./source-setup";
 import { sourcesChangeSchema } from "./brief-sources";
+import { endpointKeyAnswerSchema, endpointKeyInputSchema } from "./http-mcp";
 import { noteActionSchema } from "./compass";
 import { projectSchema } from "./settings";
 import { renameResultSchema, renameStatusSchema } from "./rename";
@@ -27,7 +28,7 @@ import { sendingSchema } from "./sending";
 import { usageSchema } from "./usage";
 import { aboutViewSchema } from "./about";
 import { LINKED_KINDS, linkedItemSchema } from "./linked";
-import { AGENT_ROLES, agentMessagesPerHourSchema, agentSettingsViewSchema, savedRoleSchema, turnDispositionSettingsSchema } from "./agent-settings";
+import { AGENT_ROLES, agentMessagesPerHourSchema, agentSettingsViewSchema, savedRoleSchema, taskUpdateSettingsSchema, turnDispositionSettingsSchema } from "./agent-settings";
 import { prStatsInputSchema, prStatsOutputSchema, setPrStatsInputSchema, statsRepoName, statsSettingsViewSchema, statsStatusSchema } from "./pr-stats-settings";
 import { defineRpc, type PluginSubscriptionContract } from "@getpaseo/plugin";
 import { reviewActSchema, reviewPlanSchema, reviewResultSchema, reviewViewSchema } from "./pr-review";
@@ -36,7 +37,7 @@ import { CONTEXT_ANSWER_MAX, CONTEXT_TARGETS, NOTE_STATES, contextRequestSchema,
 import { HISTORY_FILTERS, QUESTION_ACTIONS } from "./your-questions";
 import { ONBOARDING_ACTIONS, stepSchema, checksSchema, onboardingViewSchema } from "./onboarding";
 import { sendToPaseoViewSchema } from "./send-to-paseo";
-import { REDACTION_RULES_MAX, redactionRuleSchema, slackPasteSchema, slackStatusSchema, telegramStatusSchema } from "./channel";
+import { REDACTION_RULES_MAX, redactionRuleSchema, slackPasteSchema, slackStatusSchema, telegramPasteSchema, telegramStatusSchema } from "./channel";
 import { githubSignInSchema } from "./github-signin";
 import { WORKS_WELL_IDS, worksWellViewSchema } from "./works-well";
 import { z } from "zod";
@@ -60,9 +61,11 @@ import { hostsSeenSchema } from "./hosts-seen";
 import { usageHostsSchema, usageSeenSchema } from "./usage-fleet";
 import { releaseNotesViewSchema } from "./changelog";
 import { SCALE } from "./scale";
+import { REPLY_MAX as ITEM_REPLY_MAX, replyImageTargetSchema, replyTargetSchema } from "./item-reply";
 import { IMAGE_TYPES, imageSupportSchema, imageTargetSchema, imageUploadsSchema } from "./images";
 import { actionPlanSchema, actionResultSchema, browserCommandSchema, browserExchangeSchema, browserPrSchema, browserStatusSchema, prActionKind } from "./pr-actions";
 import { agentCommandSchema, COMMAND_SOURCES } from "./agent-commands";
+import { REVIEW_ACTIONS, archiveReviewSettingSchema, archiveReviewViewSchema } from "./archive-review";
 import { FIELD_VALUE_MAX, alertSchema, attentionSetInput, attentionSetOutput } from "./alerts";
 import { GITHUB_REPO, prKeySchema, repoSchema } from "./forge";
 import { wakeSettingsSchema } from "./task-wakes";
@@ -81,7 +84,7 @@ const agentCommunicationSchema = lazySchema(() => z.strictObject({
  * Tracked workspaces. 1.3.0-beta.4: pass the `revision` you hold as `since` to get only what changed (`full` false,
  * plus `removed` ids). Without it, or when it's too old, the answer is the full list.
  */
-export const listRpc = defineRpc({ name: "follow.list", input: lazySchema(() => z.object({ since: z.number().optional(), patch: z.boolean().optional() })), output: lazySchema(() => z.object({ workspaces: z.array(listEntrySchema), patches: z.array(entryPatchSchema).optional(), error: z.string().nullable(), revision: z.number().optional(), since: z.number().optional(), full: z.boolean().optional(), removed: z.array(z.string()).optional(), reads: readStampsSchema.optional(),
+export const listRpc = defineRpc({ name: "follow.list", input: lazySchema(() => z.object({ since: z.number().optional(), patch: z.boolean().optional(), maps: z.boolean().optional() })), output: lazySchema(() => z.object({ workspaces: z.array(listEntrySchema), patches: z.array(entryPatchSchema).optional(), error: z.string().nullable(), revision: z.number().optional(), since: z.number().optional(), full: z.boolean().optional(), removed: z.array(z.string()).optional(), reads: readStampsSchema.optional(),
   /** The list schemas' fingerprint (shared/list-trust.ts, invariant 908): a client built with the same one skips the full parse. */
   fingerprint: z.string().optional() })) });
 export const getRpc = defineRpc({ name: "follow.get", input: lazySchema(() => z.object({ workspaceId: idSchema })), output: lazySchema(() => z.object({ workspace: workspaceSchema.nullable(), revision: z.number().optional(), error: z.string().nullable() })) });
@@ -133,6 +136,9 @@ export const agentStatusRpc = defineRpc({ name: "follow.agent-status", input: la
  */
 export const agentTurnRpc = defineRpc({ name: "follow.agent-turn", input: lazySchema(() => z.strictObject({ agentId: idSchema, turns: z.number().int().min(1).max(8).optional() })),
   output: lazySchema(() => z.object({ turn: z.custom<Turn>(v => !!v && typeof v === "object" && Array.isArray((v as Turn).rows)).nullable(), at: z.string().nullable() })) });
+/** Smart Session asks who tells the developer and who resends: `card`: Follow-up shows this agent's full conversation; `compactIds`: the /compact messages Follow-up sent it in the last day, whose refused messages Follow-up sends again. Any agent, followed or not. */
+export const fullConversationRpc = defineRpc({ name: "follow.full-conversation", input: lazySchema(() => z.strictObject({ agentId: idSchema })),
+  output: lazySchema(() => z.object({ card: z.boolean(), compactIds: z.array(z.string()) })) });
 /**
  * The reply box's `/` list: the agent's slash commands and skills (shared/agent-commands.ts). Asked of Paseo only while
  * the agent is loaded (never waking it, invariant 1), else the last list it gave while loaded. `fresh` asks again even
@@ -216,6 +222,10 @@ const followSettingsSchema = lazySchema(() => z.object({
   activeWindowDays: z.number().int().optional(),
   /** Invariant 133: the most Auto-send turns running at once, machine-wide (Settings -> Following -> Advanced). */
   maxAutoSends: z.number().int().optional(),
+  /** The weekly archive review's day and hour (shared/archive-review.ts), on the developer's own clock; null: Off. */
+  archive_review: archiveReviewSettingSchema.nullable().optional(),
+  /** Why no review can run on the provider it would use (server/archive-review.ts `reviewUnguarded`); null: it can. */
+  review_blocked: z.string().nullable().optional(),
   workspaces: z.array(z.object({ id: idSchema, title: z.string(), enable_tracking: z.boolean(), enable_auto_sends: z.boolean(), optedOut: z.boolean(), dormant: z.boolean().optional(), parked: z.boolean().optional() })),
 }));
 export const followSettingsRpc = defineRpc({ name: "follow.follow-settings", input: lazySchema(() => z.object({})), output: followSettingsSchema });
@@ -223,6 +233,7 @@ export const setFollowSettingsRpc = defineRpc({ name: "follow.set-follow-setting
   enable_follow_every: z.boolean().optional(), enable_auto_sends_default: z.boolean().optional(),
   activeWindowDays: z.number().int().min(1).max(60).optional(),
   maxAutoSends: z.number().int().min(1).max(10).optional(),
+  archive_review: archiveReviewSettingSchema.nullable().optional(),
   workspace: z.object({ workspaceId: idSchema, follow: z.boolean().optional(), enable_auto_sends: z.boolean().optional() }).optional(),
   /** Several workspaces' exceptions in one write (Settings' "Change N followed", setup's Auto-send): one store write, not N. */
   workspaces: z.array(z.object({ workspaceId: idSchema, follow: z.boolean().optional(), enable_auto_sends: z.boolean().optional() })).max(SCALE.workspaces).optional(),
@@ -236,8 +247,9 @@ export const setFollowSettingsRpc = defineRpc({ name: "follow.set-follow-setting
  * home feed, and on 0.15 the priorities poll: never a read of its own.
  */
 export const queueNeedsSchema = lazySchema(() => z.object({
-  needs: z.array(z.object({ key: z.string(), title: z.string(), url: z.string().nullable(), due: z.string().nullable(), raisedTo: z.number().nullable(), at: z.string(),
-    reasons: z.array(z.object({ from: z.enum(["queue", "compass"]), line: z.string(), source: z.string(), note: z.string().nullable() })).min(1) })),
+  needs: z.array(z.object({ key: z.string(), title: z.string(), url: z.string().nullable(), ref: z.string().optional(), start: z.string().optional(), due: z.string().nullable(), raisedTo: z.number().nullable(), at: z.string(),
+    reasons: z.array(z.object({ from: z.enum(["queue", "compass"]), line: z.string(), source: z.string(), note: z.string().nullable() })).min(1),
+    /** Its Reply (shared/item-reply.ts): the Assistant can answer it, and when the developer last wrote about it. */ canReply: z.boolean().optional(), repliedAt: z.string().optional() })),
   timeZone: z.string(),
   revision: z.string(),
   /** "1 from Dana": what Compass heard since the brief's point, for Home's brief row; null: nothing new. */
@@ -315,8 +327,9 @@ export const dismissQuestionRpc = defineRpc({ name: "follow.dismiss-question", i
  * agentId. Sends nothing to any agent. `name` is what the toast calls it ("Q3", or the row's title).
  */
 export const dismissRpc = defineRpc({ name: "follow.dismiss", input: lazySchema(() => z.strictObject({ workspaceId: idSchema.optional(), key: z.string().min(1).max(400).optional(), agentId: idSchema.optional(),
-  /** A "Nobody's on it" row (it has no workspace), by its issue key: the queue's raise and Compass's asks on it alike. */
-  issue: z.string().regex(/^[A-Za-z][A-Za-z0-9]*-\d+$/).max(30).optional(),
+  /** A "Nobody's on it" row (it has no workspace), by its issue key: the queue's raise and Compass's asks on it alike. Two
+   * organizations' issues with one key are told apart as `<organization>/<key>` (shared/linear-queue.ts issueId). */
+  issue: z.string().regex(/^(?:[^/\s]{1,200}\/)?[A-Za-z][A-Za-z0-9]{0,20}-\d{1,9}$/).optional(),
   /** One Compass suggestion, by its note id (New's Remove, or a row Compass alone put in Needs you). */
   compass: z.string().min(1).max(80).optional(),
   /** A Home-level row another plugin sent (no workspace Follow-up tracks), as `<source>/<key>` (shared/alerts.ts). */
@@ -508,7 +521,9 @@ export const settingsUseHostRpc = defineRpc({ name: "follow.settings-use-host", 
  * readAttachmentImage); every other source is refused.
  */
 export const attachmentImageRpc = defineRpc({ name: "follow.attachment-image", input: lazySchema(() => z.strictObject({ src: z.string().min(1).max(4096) })), output: lazySchema(() => z.object({ mimeType: z.enum(IMAGE_TYPES), data: z.string() })) });
-export const imageSupportRpc = defineRpc({ name: "follow.image-support", input: lazySchema(() => z.strictObject({ target: imageTargetSchema })), output: imageSupportSchema });
+/** A recorded answer's picture (an-image-alone-is-enough), by its ref; `workspaceId` or `agentId` names the host that holds it. */
+export const answerImageRpc = defineRpc({ name: "follow.answer-image", input: lazySchema(() => z.strictObject({ workspaceId: z.string().max(200).nullable().optional(), agentId: z.string().max(200).nullable().optional(), id: z.string().uuid(), mimeType: z.enum(IMAGE_TYPES) })), output: lazySchema(() => z.object({ mimeType: z.enum(IMAGE_TYPES), data: z.string() })) });
+export const imageSupportRpc = defineRpc({ name: "follow.image-support", input: lazySchema(() => z.strictObject({ target: z.union([imageTargetSchema, replyImageTargetSchema]) })), output: imageSupportSchema });
 // Your questions and Catch up's More context (docs/needs-you.md#your-questions): ask an agent, list the questions, act
 // on one, and the asked agent's reply. The ask answers once it is recorded; the send goes through the message queue.
 // With a cardKey it is More context about that card (its workspace's main agent answers); without one it is a free
@@ -573,10 +588,11 @@ export const agentSettingsRpc = defineRpc({ name: "follow.agent-settings", input
  * A role's saved entry, or the load threshold (`agent_messages_per_hour`, null for the default), or a stopped task's
  * wakes (`task_wakes`: dry_run and the thresholds, merged onto what is saved; null for every default), or landed work
  * closing itself (`landed_closes`: dry_run, settle_hours, release_sources, merged the same way), a request with no task
- * (`turn_dispositions`: dry_run; false says the line to the agent), or several.
+ * (`turn_dispositions`: dry_run; false says the line to the agent), or task updates heard together (`task_updates`:
+ * dry_run; false says them), or several.
  */
-export const setAgentSettingRpc = defineRpc({ name: "follow.set-agent-setting", input: lazySchema(() => z.strictObject({ role: z.enum(AGENT_ROLES).optional(), entry: savedRoleSchema.nullable().optional(), agent_messages_per_hour: agentMessagesPerHourSchema.nullable().optional(), task_wakes: wakeSettingsSchema.nullable().optional(), landed_closes: landedSettingsSchema.nullable().optional(), turn_dispositions: turnDispositionSettingsSchema.nullable().optional() })
-  .refine(i => i.role ? i.entry !== undefined : i.entry === undefined && (i.agent_messages_per_hour !== undefined || i.task_wakes !== undefined || i.landed_closes !== undefined || i.turn_dispositions !== undefined), { message: "Give role with entry, agent_messages_per_hour, task_wakes, landed_closes, or turn_dispositions." })), output: agentSettingsViewSchema });
+export const setAgentSettingRpc = defineRpc({ name: "follow.set-agent-setting", input: lazySchema(() => z.strictObject({ role: z.enum(AGENT_ROLES).optional(), entry: savedRoleSchema.nullable().optional(), agent_messages_per_hour: agentMessagesPerHourSchema.nullable().optional(), task_wakes: wakeSettingsSchema.nullable().optional(), landed_closes: landedSettingsSchema.nullable().optional(), turn_dispositions: turnDispositionSettingsSchema.nullable().optional(), task_updates: taskUpdateSettingsSchema.nullable().optional() })
+  .refine(i => i.role ? i.entry !== undefined : i.entry === undefined && (i.agent_messages_per_hour !== undefined || i.task_wakes !== undefined || i.landed_closes !== undefined || i.turn_dispositions !== undefined || i.task_updates !== undefined), { message: "Give role with entry, agent_messages_per_hour, task_wakes, landed_closes, turn_dispositions, or task_updates." })), output: agentSettingsViewSchema });
 /** Settings -> Agents -> Wait for background jobs (1.4.0-beta.24). Applies to sessions opened afterwards. */
 export const setWaitRpc = defineRpc({ name: "follow.set-wait", input: lazySchema(() => z.strictObject({ enable_wait: z.boolean() })), output: agentSettingsViewSchema });
 /**
@@ -618,23 +634,32 @@ export const sendToPaseoRpc = defineRpc({ name: "follow.send-to-paseo", input: l
 /** Install: Paseo installs the plugin from npm; turn-on: an installed plugin that is turned off in Paseo. */
 /** The Telegram channel (docs/channels.md#settings-and-tools): connect a bot from an attached secret, pair, disconnect. */
 export const telegramStatusRpc = defineRpc({ name: "follow.telegram-status", input: lazySchema(() => z.object({})), output: telegramStatusSchema });
-/** connect (`secret_file`: the file Attach Secrets wrote), pair (a one-time code), unpair (`who`, or everyone), disconnect, redaction (`enable_redaction`, `rules`), reactions, questions (`enable_questions`). */
+/** connect (`secret_file`: the file Attach Secrets wrote), pair (a one-time code), unpair (`who`: a name, a user id or a pairing's `at`; or everyone), disconnect, redaction (`enable_redaction`, `rules`), reactions, questions (`enable_questions`). */
 export const telegramActRpc = defineRpc({ name: "follow.telegram-act", input: lazySchema(() => z.strictObject({ action: z.enum(["connect", "pair", "unpair", "disconnect", "redaction", "reactions", "questions"]), secret_file: z.string().trim().min(1).max(4096).optional(), who: z.string().trim().min(1).max(80).optional(), enable_redaction: z.boolean().optional(), enable_reactions: z.boolean().optional(), enable_questions: z.boolean().optional(), rules: z.array(redactionRuleSchema).max(REDACTION_RULES_MAX).optional() })), output: telegramStatusSchema });
+/** A bot token from Settings' masked box, straight to the worker (docs/channels.md#the-token): checked with Telegram, never answered back. */
+export const telegramTokenRpc = defineRpc({ name: "follow.telegram-token", input: lazySchema(() => z.strictObject({ text: z.string().max(4000) })), output: lazySchema(() => z.object({ paste: telegramPasteSchema, status: telegramStatusSchema })) });
 /**
  * An agent's message to the developer on Telegram (telegram_send, docs/channels.md#outbound): HTML, once per `key`,
  * with up to 10 images (a path in the sender's folder or a card picture's hash, each with an optional caption),
- * to `to` (a paired person's name) or whoever wrote last. A reply to it comes back to the sender.
+ * to `to` (a paired person's name) or whoever wrote last. A reply to it goes to the Assistant, with what it answers.
  */
 /** Telegram's largest album (sendMediaGroup): one message's own pictures, never a list that grows with a workspace. */
 export const TELEGRAM_ALBUM_MAX = 10;
-/** telegram_send's input: text, images or both (invariant 1077). */
+/** Decisions the Assistant's message puts to the developer (docs/channels.md#decisions): a button per option goes under it. */
+export const SENT_DECISIONS_MAX = 5;
+const sentDecisionsSchema = lazySchema(() => z.array(z.strictObject({ workspaceId: z.string().trim().min(1).max(200), questionId: z.string().trim().min(1).max(80) })).min(1).max(SENT_DECISIONS_MAX, `${SENT_DECISIONS_MAX} decisions is the most one message takes.`));
+/** Room under the words for how each decision ends, within Telegram's 4096 characters. */
+const SENT_DECISIONS_TEXT_MAX = 3000;
+/** telegram_send's input: text, images or both (invariant 1077), or text with decisions. */
 export const telegramSendInputSchema = lazySchema(() => z.strictObject({
   text: z.string().trim().max(4096).optional(),
   key: z.string().trim().min(1).max(120),
   to: z.string().trim().min(1).max(80).optional(),
   images: z.array(z.strictObject({ path: z.string().trim().min(1).max(4096).optional(), hash: z.string().trim().min(1).max(128).optional(), caption: z.string().trim().max(4096).optional() })
     .refine(i => !!i.path !== !!i.hash, "Each image is a path or a card picture's hash, not both.")).max(TELEGRAM_ALBUM_MAX, `${TELEGRAM_ALBUM_MAX} images is the most one album takes.`).optional(),
-}).refine(i => !!i.text || !!i.images?.length, "Send text, images or both."));
+  decisions: sentDecisionsSchema.optional(),
+}).refine(i => !!i.text || !!i.images?.length, "Send text, images or both.")
+  .refine(i => !i.decisions || !!i.text && !i.images?.length && i.text.length <= SENT_DECISIONS_TEXT_MAX, `With decisions, send text of at most ${SENT_DECISIONS_TEXT_MAX} characters and no images: their cards' pictures go with them.`));
 export const telegramSendRpc = defineRpc({ name: "follow.telegram-send", input: telegramSendInputSchema,
   output: lazySchema(() => z.object({ sent: z.boolean(), messageId: z.number().int().nullable(), duplicate: z.literal(true).optional(), filtered: z.literal(true).optional(), plain: z.literal(true).optional(), pictures: z.number().int().optional(), fallback: z.literal(true).optional(), notes: z.array(z.string()).optional() })) });
 /** The Slack channel (docs/channels.md#slack): its state, never a token. Refused while the line is off (shared/features.mjs `slack`). */
@@ -650,9 +675,15 @@ export const slackActRpc = defineRpc({ name: "follow.slack-act", input: lazySche
 export const slackTokenRpc = defineRpc({ name: "follow.slack-token", input: lazySchema(() => z.strictObject({ text: z.string().max(4000).nullable(), box: z.enum(["app", "bot"]) })), output: lazySchema(() => z.object({ paste: slackPasteSchema.nullable(), status: slackStatusSchema })) });
 /**
  * An agent's message to the developer on Slack (slack_send, docs/channels.md#slack-conversation): mrkdwn, once per
- * `key`, in the thread of the developer's newest DM. A reply in that thread comes back to the sender.
+ * `key`, in the thread of the developer's newest DM, or in `thread` (one the line knows). A reply there goes to the
+ * Assistant, with what it answers.
  */
-export const slackSendRpc = defineRpc({ name: "follow.slack-send", input: lazySchema(() => z.strictObject({ text: z.string().trim().min(1).max(3000), key: z.string().trim().min(1).max(120) })),
+export const slackSendInputSchema = lazySchema(() => z.strictObject({
+  text: z.string().trim().min(1).max(3000), key: z.string().trim().min(1).max(120),
+  thread: z.string().trim().regex(/^\d+\.\d+$/, "thread is a Slack thread's id, as in 1700000000.000100.").optional(),
+  decisions: sentDecisionsSchema.optional(),
+}));
+export const slackSendRpc = defineRpc({ name: "follow.slack-send", input: slackSendInputSchema,
   output: lazySchema(() => z.object({ sent: z.boolean(), ts: z.string().nullable(), duplicate: z.literal(true).optional(), filtered: z.literal(true).optional() })) });
 export const setUpSendToPaseoRpc = defineRpc({ name: "follow.set-up-send-to-paseo", input: lazySchema(() => z.strictObject({ action: z.enum(["install", "turn-on"]) })), output: sendToPaseoViewSchema });
 /**
@@ -697,9 +728,9 @@ export const prSectionsRpc = defineRpc({ name: "follow.pr-sections", input: lazy
 export const setPrSectionsRpc = defineRpc({ name: "follow.set-pr-sections", input: prSectionsSchema, output: prSectionsSchema });
 /** Pick reviewers... (invariant 371): add_reviewers asks these logins (or org/team) instead of the saved list. */
 const batchReviewers = lazySchema(() => z.array(reviewerLoginSchema).min(1).max(MAX_REVIEWERS).optional());
-export const prBatchPlanRpc = defineRpc({ name: "follow.pr-batch-plan", input: lazySchema(() => z.object({ action: batchKindSchema, keys: z.array(prKeyInput).min(1).max(BATCH_KEYS_MAX), reviewers: batchReviewers })), output: lazySchema(() => z.object({ action: batchKindSchema, runs: z.array(z.object({ key: z.string(), head: z.string(), reviewers: z.array(z.string()).optional() })), refused: z.array(refusalSchema), first: z.array(z.string()) })) });
-/** ack: reply once queued; the rows and the Undo then follow follow.pr-inbox's outcomes for `batch` (a-page-batch-replies-once-queued). card: the Assistant card pressed (docs/assistant-cards.md). */
-export const prBatchRpc = defineRpc({ name: "follow.pr-batch", input: lazySchema(() => z.object({ action: batchKindSchema, keys: z.array(prKeyInput).min(1).max(BATCH_KEYS_MAX), reviewers: batchReviewers, ack: z.boolean().optional(), card: cardIdSchema.optional() })), output: lazySchema(() => z.object({ results: z.array(z.object({ key: z.string(), state: z.string(), result: z.string(), reviewers: z.array(z.string()).optional() })), refused: z.array(refusalSchema), batch: z.string().optional(), boot: z.string().optional() })) });
+export const prBatchPlanRpc = defineRpc({ name: "follow.pr-batch-plan", input: lazySchema(() => z.object({ action: batchKindSchema, keys: z.array(prKeyInput).min(1).max(BATCH_KEYS_MAX), reviewers: batchReviewers, by: z.literal("agent").optional() })), output: lazySchema(() => z.object({ action: batchKindSchema, runs: z.array(z.object({ key: z.string(), head: z.string(), reviewers: z.array(z.string()).optional() })), refused: z.array(refusalSchema), first: z.array(z.string()) })) });
+/** ack: reply once queued; the rows and the Undo then follow follow.pr-inbox's outcomes for `batch` (a-page-batch-replies-once-queued). card: the Assistant card pressed (docs/assistant-cards.md). by: an agent's pr_batch, which may not put a label queue's label on a PR a person merges (invariant 1234.3). */
+export const prBatchRpc = defineRpc({ name: "follow.pr-batch", input: lazySchema(() => z.object({ action: batchKindSchema, keys: z.array(prKeyInput).min(1).max(BATCH_KEYS_MAX), reviewers: batchReviewers, ack: z.boolean().optional(), card: cardIdSchema.optional(), by: z.literal("agent").optional() })), output: lazySchema(() => z.object({ results: z.array(z.object({ key: z.string(), state: z.string(), result: z.string(), reviewers: z.array(z.string()).optional(), undo: z.boolean().optional() })), refused: z.array(refusalSchema), batch: z.string().optional(), boot: z.string().optional() })) });
 
 // PR statistics (docs/pr-stats.md): the model the page and pr_stats read, Settings -> PR statistics, and its writes.
 export const prStatsRpc = defineRpc({ name: "follow.pr-stats", input: prStatsInputSchema, output: prStatsOutputSchema });
@@ -709,7 +740,7 @@ export const prWorkflowRpc = defineRpc({ name: "follow.pr-workflow", input: lazy
 /** `{ repo, setting }` sets one repository (`setting: null` inherits the default); `default` sets the default. */
 export const setPrWorkflowRpc = defineRpc({ name: "follow.set-pr-workflow", input: setPrWorkflowInputSchema, output: prWorkflowViewSchema });
 /** What's new and the release notes: this host's version record and every shipped note. Never polled. */
-export const releaseNotesRpc = defineRpc({ name: "follow.release-notes", input: lazySchema(() => z.object({})), output: releaseNotesViewSchema });
+export const releaseNotesRpc = defineRpc({ name: "follow.release-notes", input: lazySchema(() => z.object({ start: z.boolean().optional() })), output: releaseNotesViewSchema });
 /** What's new was closed for `version`: the host-wide record, for apps without local storage. Only moves forward. */
 export const whatsNewSeenRpc = defineRpc({ name: "follow.whats-new-seen", input: lazySchema(() => z.strictObject({ version: z.string().max(64) })), output: releaseNotesViewSchema });
 /**
@@ -823,22 +854,26 @@ export const setBriefPlanRpc = defineRpc({ name: "follow.set-brief-plan", input:
 // The brief's sources (shared/brief-sources.ts, server/brief-sources.ts): `check` asks mcpproxy what it has now (Settings
 // sends it on open).
 export const briefSourcesRpc = defineRpc({ name: "follow.brief-sources", input: lazySchema(() => z.strictObject({ check: z.boolean().optional() })), output: lazySchema(() => z.unknown()) });
+/** The MCP endpoint's key from Settings' masked box (docs/morning-brief.md#the-mcp-endpoint): checked at its address, kept in Follow-up's own file, never answered back. */
+export const endpointKeyRpc = defineRpc({ name: "follow.endpoint-key", input: endpointKeyInputSchema, output: lazySchema(() => z.object({ answer: endpointKeyAnswerSchema, view: z.unknown() })) });
 export const setBriefSourcesRpc = defineRpc({ name: "follow.set-brief-sources", input: sourcesChangeSchema, output: lazySchema(() => z.unknown()) });
 // Setup by conversation (shared/source-setup.ts, server/source-setup.ts): the Overseer's setup tools and its cards.
 /** What connecting gives you and what the agent CLIs list, with health: no turn, no read. */
 export const sourcesScanRpc = defineRpc({ name: "follow.sources-scan", input: lazySchema(() => z.strictObject({})), output: lazySchema(() => z.unknown()) });
 /** One read of one server, shown as a count (its listing turn first if none looked at it). */
 export const sourceTestRpc = defineRpc({ name: "follow.source-test", input: lazySchema(() => z.strictObject({ server: z.string().trim().min(1).max(200) })), output: lazySchema(() => z.unknown()) });
-/** The connect dry run: the exact `claude mcp add` command and its scope. Runs nothing. */
-export const sourceConnectPlanRpc = defineRpc({ name: "follow.source-connect-plan", input: connectInputSchema, output: lazySchema(() => z.unknown()) });
-/** Connect (invariant 340): the developer's Apply, or an agent's confirmed source_connect. */
-export const sourceConnectRpc = defineRpc({ name: "follow.source-connect", input: connectInputSchema, output: lazySchema(() => z.unknown()) });
-/** A sign-in link; with `callback`, finish a CLI login with the pasted address (invariant 341). */
-export const sourceSignInRpc = defineRpc({ name: "follow.source-sign-in", input: lazySchema(() => z.strictObject({ server: z.string().trim().min(1).max(200), callback: z.string().max(4000).optional() })), output: lazySchema(() => z.unknown()) });
+/** The connect card (shared/connect-tools.ts): each tool's row; `look` when the card opens or comes back into view. */
+export const connectToolsRpc = defineRpc({ name: "follow.connect-tools", input: lazySchema(() => z.strictObject({ look: z.boolean().optional() }).default({})), output: connectViewSchema });
+/**
+ * Connect, Use it and Try again: a server that is there is tested, else the row waits for it. `cancel` stops waiting.
+ * `address` finishes a waiting sign-in with where its last page ended; it carries a one-time code, so it is never logged or kept.
+ * Without a service: `through` shows the MCP Proxy side of the card or goes back, `install` installs MCP Proxy.
+ */
+export const connectToolRpc = defineRpc({ name: "follow.connect-tool", input: lazySchema(() => z.union([z.strictObject({ service: z.enum(CONNECT_SERVICES), cancel: z.boolean().optional() }), z.strictObject({ service: z.enum(CONNECT_SERVICES), address: z.string().trim().min(1).max(8_192) }), z.strictObject({ through: z.boolean() }), z.strictObject({ install: z.literal(true) })])), output: connectViewSchema });
 /** Set up: start the Overseer if needed (this click is the consent) and ask it to set up the developer's sources. */
 export const sourceSetupStartRpc = defineRpc({ name: "follow.source-setup-start", input: lazySchema(() => z.strictObject({ ask: z.string().trim().max(300).optional() }).default({})), output: lazySchema(() => z.object({ agentId: z.string().nullable() })) });
 /** Whether setup is running (the panel's layout) and when it last finished. */
-export const sourceSetupStateRpc = defineRpc({ name: "follow.source-setup-state", input: lazySchema(() => z.strictObject({ finish: z.boolean().optional() }).default({})), output: lazySchema(() => z.object({ startedAt: z.string().nullable(), finishedAt: z.string().nullable(), active: z.boolean(), tested: z.record(z.string(), z.string()), applied: z.record(z.string(), z.string()) })) });
+export const sourceSetupStateRpc = defineRpc({ name: "follow.source-setup-state", input: lazySchema(() => z.strictObject({ finish: z.boolean().optional() }).default({})), output: lazySchema(() => z.object({ startedAt: z.string().nullable(), finishedAt: z.string().nullable(), active: z.boolean(), tested: z.record(z.string(), z.string()) })) });
 export const briefChatSearchRpc = defineRpc({ name: "follow.brief-chat-search", input: lazySchema(() => z.strictObject({ kind: z.enum(["people", "channels", "docs", "file", "trackers", "calendars"]), query: z.string().trim().min(1).max(1_000) })), output: lazySchema(() => z.unknown()) });
 // Compass (shared/compass.ts, server/compass.ts, docs/compass.md): the sources that set the developer's priorities.
 export const compassRpc = defineRpc({ name: "follow.compass", input: lazySchema(() => z.strictObject({ workspace: z.string().min(1).max(200).optional() })), output: lazySchema(() => z.unknown()) });
@@ -879,6 +914,12 @@ export const alertsRpc = defineRpc({ name: "follow.alerts", input: lazySchema(()
 /** The row's one button: runs the item's action on the plugin that sent it. `id` is `<source>/<key>`. */
 /** `value`: what the row's field holds (`action.field`), sent to the plugin for this one press and never kept. `url`: a link button's https link. */
 export const alertActRpc = defineRpc({ name: "follow.alert-act", input: lazySchema(() => z.strictObject({ id: z.string().min(3).max(200), value: z.string().max(FIELD_VALUE_MAX).optional() })), output: lazySchema(() => z.object({ ok: z.boolean(), gone: z.boolean().optional(), text: z.string(), url: z.string().optional() })) });
+/**
+ * A Reply on any Needs-you row or shown card (shared/item-reply.ts): the words go to the agent that can answer, with what they're about.
+ * `replyId`: one per Send, reused on a retry, so the agent gets it once. The item stays open; it says "You replied".
+ */
+export const replyItemRpc = defineRpc({ name: "follow.reply-item", input: lazySchema(() => z.strictObject({ target: replyTargetSchema, words: z.string().trim().min(1).max(ITEM_REPLY_MAX), replyId: z.string().regex(/^[\w-]{8,80}$/), images: imageUploadsSchema.optional() })),
+  output: lazySchema(() => z.object({ agentId: z.string(), agentTitle: z.string().nullable(), at: z.string() })) });
 // Approve or Decline on an agent's request to install or start outside code (shared/approvals.ts, invariant 310). The
 // developer's only: an agent's call is refused, so no agent tool runs it.
 export const approvalActRpc = defineRpc({ name: "follow.approval-act", input: approvalActInput, output: approvalActOutput });
@@ -889,7 +930,7 @@ export const approvalActRpc = defineRpc({ name: "follow.approval-act", input: ap
  * client keeps polling the RPCs (`client/feeds.ts`). Each pushes its current value first, then only real changes.
  */
 const subscription = <I extends z.ZodType, E extends z.ZodType>(name: string, input: I, event: E): PluginSubscriptionContract<I, E> => ({ name, input, event });
-export const workspacesFeed = subscription("follow.workspaces-feed", lazySchema(() => z.object({ since: z.number().optional(), patch: z.boolean().optional() })),
+export const workspacesFeed = subscription("follow.workspaces-feed", lazySchema(() => z.object({ since: z.number().optional(), patch: z.boolean().optional(), maps: z.boolean().optional() })),
   lazySchema(() => z.object({ revision: z.number(), since: z.number().optional(), full: z.boolean(), workspaces: z.array(listEntrySchema), patches: z.array(entryPatchSchema).optional(), removed: z.array(z.string()), reads: readStampsSchema.optional(), error: z.string().nullable(), fingerprint: z.string().optional() })));
 export const inboxFeed = subscription("follow.inbox-feed", lazySchema(() => z.object({})), inboxListRpc.output);
 /** Home's extras: priorities, the ranker, the Overseer and the usage meters (without the worker's live resources). */
@@ -1003,3 +1044,13 @@ export const finishStatusRpc = defineRpc({ name: "follow.finish-status", input: 
   output: lazySchema(() => z.object({ toArchive: z.number().int().nonnegative(), confirm: z.string(), workspaces: z.array(finishRowSchema) })) });
 export const archiveFinishedRpc = defineRpc({ name: "follow.archive-finished", input: lazySchema(() => z.object({ workspaceIds: z.array(idSchema).max(SCALE.workspaces).optional() })),
   output: lazySchema(() => z.object({ outcomes: z.array(archiveOutcomeSchema), line: z.string() })) });
+// The weekly archive review (shared/archive-review.ts): the card's data rides Home's alerts; this read is the agent's.
+export const archiveReviewRpc = defineRpc({ name: "follow.archive-review", input: lazySchema(() => z.object({})),
+  output: lazySchema(() => z.object({ setting: archiveReviewSettingSchema.nullable(), review: archiveReviewViewSchema.nullable(), evidence: z.record(z.string(), z.array(z.string())) })) });
+// The card's own click, and the only call that records a pick. index.server.ts serves it to the app alone, never through
+// the handlers agent tools and the bridge run (`review-archives-only-picks`). It answers once the picks are saved.
+export const archiveReviewPickRpc = defineRpc({ name: "follow.archive-review-pick", input: lazySchema(() => z.strictObject({ review: z.string().min(1).max(100), workspaceIds: z.array(idSchema).min(1).max(SCALE.workspaces) })),
+  output: lazySchema(() => z.object({ ok: z.literal(true) })) });
+// Everything else the card does, and `archive_review_act`: `archive` only tries again what the developer already picked.
+export const archiveReviewActRpc = defineRpc({ name: "follow.archive-review-act", input: lazySchema(() => z.strictObject({ action: z.enum(REVIEW_ACTIONS), workspaceIds: z.array(idSchema).max(SCALE.workspaces).optional() })),
+  output: lazySchema(() => z.object({ text: z.string() })) });

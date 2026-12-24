@@ -6,6 +6,8 @@ import {
   SETTINGS_SYNC_CONTRACT, SYNC_DIFFER_MAX, SYNC_HOSTS_MAX, canonical, familyOf, fieldKey, hashValue, parseKey, stampSchema, syncedFields,
   type SettingStore, type Stamp, type SyncView, type SyncWrite,
 } from "../shared/settings-sync";
+import { cacheAge } from "../shared/cache-age";
+import { repoKey } from "../shared/reviewers";
 import { atomic } from "./overseer";
 
 /**
@@ -21,11 +23,20 @@ export type SyncAdapter = {
   store: SettingStore;
   /** The key families this adapter holds (`display.home_sort`, `agents.roles`). */
   families: readonly string[];
-  read(): Promise<Record<string, unknown>>;
+  /**
+   * Its fields now. `!<family>` or `!<key>` true marks what can't be read (per-project settings before their project's
+   * repository is known). A per-project family also says which entries are stored, as `@<family>` (StoredEntries).
+   * `last`: each project's repository as last known, for one Paseo doesn't list or git can't read now.
+   */
+  read(last?: Readonly<Record<string, string>>): Promise<Record<string, unknown>>;
   /** Writes these keys; null resets one to its default. Returns the keys it could not hold (a project this host lacks). */
   write(values: Record<string, unknown>): Promise<string[] | void>;
 };
 
+/** The families whose keys name a repository while their entries are stored by project. */
+const BY_REPOSITORY = new Set(["state.projectDefaults", "dispatch.bases"]);
+/** A per-project family's stored entries by their own id (a project, or a rule's team): the project, and its repository if known. */
+type StoredEntries = Record<string, { project: string; repo: string | null }>;
 const choiceSchema = lazySchema(() => z.object({ hostId: z.string(), at: z.number(), by: z.string().max(200) }));
 /** What the app last told this copy about the other hosts (for `settings_hosts`). */
 export const syncSummarySchema = lazySchema(() => z.object({
@@ -41,6 +52,8 @@ const fileSchema = lazySchema(() => z.object({
   fields: z.record(z.string(), stampSchema),
   choice: choiceSchema.nullable(),
   summary: syncSummarySchema.nullable(),
+  /** Per-project settings as last read: each project's repository, and each family's stored entries (entry id -> project). */
+  projects: z.object({ repos: z.record(z.string(), z.string()), stored: z.record(z.string(), z.record(z.string(), z.string())) }).optional(),
 }));
 type SyncFile = z.infer<typeof fileSchema>;
 const EMPTY: SyncFile = { version: 1, baselined: false, fields: {}, choice: null, summary: null };
@@ -65,26 +78,63 @@ export class SettingsSync {
 
   families(): string[] { return [...new Set(this.d.adapters.flatMap(a => a.families))]; }
   private async readAll(): Promise<Record<string, unknown>> {
-    const parts = await Promise.all(this.d.adapters.map(a => a.read().catch(error => { console.warn(`[follow-up] settings sync: ${a.store} unreadable (${String((error as Error)?.message ?? error)})`); return null; })));
+    const parts = await Promise.all(this.d.adapters.map(a => a.read(this.file.projects?.repos ?? {}).catch(error => { console.warn(`[follow-up] settings sync: ${a.store} unreadable (${String((error as Error)?.message ?? error)})`); return null; })));
     // An unreadable store is left out (unknown is not off, invariant 7): its fields neither stamp nor sync this round.
     const out: Record<string, unknown> = {};
     parts.forEach((p, i) => { if (!p) { for (const f of this.d.adapters[i]!.families) out[`!${f}`] = true; return; } Object.assign(out, p); });
     return out;
   }
-  private unreadable(values: Record<string, unknown>, key: string) { return values[`!${familyOf(key)}`] === true; }
+  private unreadable(values: Record<string, unknown>, key: string) { return values[`!${familyOf(key)}`] === true || values[`!${key}`] === true; }
+
+  // a-setting-is-cleared-only-when-its-entry-is-gone: a per-project key names a repository, so it also vanishes when its
+  // project leaves Paseo's list or its repository can't be read, with the setting still stored here.
+  /** Why a per-project key that was stamped has no value now: its entry is gone, stored under another repository, or can't be told. */
+  private vanished(entries: StoredEntries, key: string): "cleared" | "moved" | "unknown" {
+    const { family, part } = splitKey(key); const was = this.file.projects;
+    if (!BY_REPOSITORY.has(family)) return "cleared"; // a team's rule: its key is the entry's own
+    const sources = Object.entries(was?.stored[family] ?? {}).filter(([, project]) => was!.repos[project] === part).map(([id]) => id);
+    if (sources.some(id => id in entries)) return "moved";
+    return !sources.length && Object.values(entries).some(e => e.repo === null) ? "unknown" : "cleared";
+  }
+  /** Whether a per-project key has a value only because its project's repository became known, not because it was set. */
+  private matched(entries: StoredEntries, key: string): boolean {
+    const { family, part } = splitKey(key); const was = this.file.projects; const stored = was?.stored[family];
+    if (!stored) return true; // the first reading (or the first by a version that keeps this): it was stored before
+    return Object.entries(entries).some(([id, e]) => (id === part || e.repo === part) && stored[id] === e.project && was!.repos[e.project] !== e.repo);
+  }
+  /** What is stored now, for the next reading. `only`: these keys (a write's own), leaving the rest as last seen. */
+  private remember(values: Record<string, unknown>, only?: ReadonlySet<string>): SyncFile["projects"] {
+    const was = this.file.projects; const stored = { ...was?.stored }; const repos: Record<string, string> = { ...was?.repos };
+    let known = false;
+    for (const f of this.families()) {
+      const entries = values[`@${f}`] as StoredEntries | undefined; if (!entries) continue;
+      known = true;
+      const mine = Object.entries(entries).filter(([id, e]) => !only || only.has(`${f}:${id}`) || only.has(`${f}:${e.repo}`));
+      stored[f] = { ...(only ? stored[f] : {}), ...Object.fromEntries(mine.map(([id, e]) => [id, e.project])) };
+      for (const [, e] of mine) if (e.repo) repos[e.project] = e.repo;
+    }
+    if (!known) return was;
+    const kept = new Set(Object.values(stored).flatMap(s => Object.values(s)));
+    return { repos: Object.fromEntries(Object.entries(repos).filter(([p]) => kept.has(p))), stored };
+  }
 
   /**
    * Stamps every field whose value changed since it was last seen: now, from this host. The very first observation
    * records what is there with `at: 0` (saved before stamps existed); after it, a key that appears is a change too.
    */
-  observe(): Promise<boolean> { return this.serial(() => this.observeNow()); }
-  private async observeNow(): Promise<boolean> {
+  observe(): Promise<boolean> { return this.serial(async () => (await this.observeNow()).changed); }
+  /**
+   * `values`: what it read, for a caller that goes on with the same reading (a family may become readable meanwhile).
+   * `held`: keys with no value now that may still be stored here: neither a value nor a clear.
+   */
+  private async observeNow(): Promise<{ changed: boolean; values: Record<string, unknown>; held: Set<string> }> {
     await this.load();
     const values = await this.readAll();
     const first = !this.file.baselined;
+    const held = new Set<string>(); const NONE = hashValue(null);
     const fields = { ...this.file.fields };
     let changed = false;
-    const keys = new Set([...Object.keys(values).filter(k => !k.startsWith("!")), ...Object.keys(fields)]);
+    const keys = new Set([...Object.keys(values).filter(k => !/^[!@]/.test(k)), ...Object.keys(fields)]);
     for (const key of keys) {
       if (this.unreadable(values, key)) continue;
       const value = values[key] ?? null;
@@ -92,26 +142,34 @@ export class SettingsSync {
       const was = fields[key];
       if (was?.h === h) continue;
       if (!was && value === null) continue;
-      fields[key] = first ? { h, at: 0, host: null } : { h, at: this.now(), host: this.d.here() };
+      const entries = values[`@${familyOf(key)}`] as StoredEntries | undefined;
+      const why = value === null && entries ? this.vanished(entries, key) : "cleared";
+      if (why === "unknown") { held.add(key); continue; }
       changed = true;
+      if (why === "moved") { delete fields[key]; continue; }
+      // Set before, and only readable now: as old as what is there. One this host once took for cleared goes just after
+      // that clear, so it comes back and still loses to anything set since.
+      if (value !== null && entries && (!was || was.h === NONE) && this.matched(entries, key)) fields[key] = was ? { h, at: was.at + 1, host: this.d.here() } : { h, at: 0, host: null };
+      else fields[key] = first ? { h, at: 0, host: null } : { h, at: this.now(), host: this.d.here() };
     }
-    if (changed || first) { this.file = { ...this.file, baselined: true, fields }; this.save(); }
+    const projects = this.remember(values);
+    if (changed || first || canonical(projects) !== canonical(this.file.projects)) { this.file = { ...this.file, baselined: true, fields, projects }; this.save(); }
     if (changed && !first) this.onChange?.();
-    return changed;
+    return { changed, values, held };
   }
 
   /** What the app reads (`follow.settings-sync`, `follow.settings-feed`): every synced field with its stamp. */
   view(): Promise<SyncView> {
     return this.serial(async () => {
-      await this.observeNow();
-      const values = await this.readAll();
+      const { values, held } = await this.observeNow();
       const fields: SyncView["fields"] = {};
       for (const [key, stamp] of Object.entries(this.file.fields)) {
-        if (this.unreadable(values, key)) continue;
+        if (this.unreadable(values, key) || held.has(key)) continue;
         const value = values[key] ?? null;
         fields[key] = { value, at: stamp.at, host: stamp.host, ...(value === null ? { unset: true } : {}) };
       }
-      return { contract: SETTINGS_SYNC_CONTRACT, fields, families: this.families(), tracked: await this.d.tracked().catch(() => 0), choice: this.file.choice };
+      // A family that can't be read now isn't offered: the app neither reads its absence as "unset" nor writes it here.
+      return { contract: SETTINGS_SYNC_CONTRACT, fields, families: this.families().filter(f => values[`!${f}`] !== true), tracked: await this.d.tracked().catch(() => 0), choice: this.file.choice };
     });
   }
 
@@ -122,8 +180,8 @@ export class SettingsSync {
    */
   apply(writes: Record<string, SyncWrite>): Promise<string[]> {
     return this.serial(async () => {
-      await this.observeNow();
-      const families = new Set(this.families());
+      const { values: before } = await this.observeNow();
+      const families = new Set(this.families().filter(f => before[`!${f}`] !== true));
       const due: Record<string, SyncWrite> = {};
       for (const [key, w] of Object.entries(writes)) {
         if (!parseKey(key) || !families.has(familyOf(key))) continue;
@@ -143,7 +201,7 @@ export class SettingsSync {
       const values = await this.readAll();
       const fields = { ...this.file.fields };
       for (const k of written) fields[k] = { h: hashValue(values[k] ?? null), at: due[k]!.at, host: due[k]!.host };
-      this.file = { ...this.file, baselined: true, fields };
+      this.file = { ...this.file, baselined: true, fields, projects: this.remember(values, new Set(written)) };
       this.save();
       return written;
     });
@@ -162,6 +220,8 @@ export class SettingsSync {
 
 // ---------- adapters ----------
 
+/** A key's family and part (`state.projectDefaults:example/app`). */
+const splitKey = (key: string) => { const family = familyOf(key); return { family, part: key.slice(family.length + 1) }; };
 const isUnset = (value: unknown, fallback: unknown) => value === undefined || value === null || canonical(value) === canonical(fallback);
 
 /**
@@ -197,34 +257,78 @@ function byField(values: Record<string, unknown>): Map<string, { part: string | 
   return out;
 }
 
-/** Projects on this host by repository (`owner/name`, lower-case) and back. */
-export type ProjectRepos = () => Promise<{ repoOf: Map<string, string>; idsOf: Map<string, string[]> }>;
+/**
+ * Projects on this host by repository (`owner/name`, lower-case) and back, as last read; null while Paseo hasn't said.
+ * Never waits for Paseo (`settings-sync-never-waits-on-paseo`), and unknown is never "no projects": that read every
+ * per-project setting as unset, stamped it as changed now, and the app cleared it on the other hosts.
+ */
+export type ProjectRepos = () => { repoOf: Map<string, string>; idsOf: Map<string, string[]> } | null;
+
+/** A map by project as one key per repository, and what is stored under each project. */
+function byRepository(family: string, map: Record<string, unknown>, repoOf: (project: string) => string | null): Record<string, unknown> {
+  const out: Record<string, unknown> = {}; const entries: StoredEntries = {};
+  for (const [project, value] of Object.entries(map)) { const repo = repoOf(project); entries[project] = { project, repo }; if (repo) out[`${family}:${repo}`] ??= value; }
+  return { ...out, [`@${family}`]: entries };
+}
+
+/** How old the projects may be before they are read again, and how long one reading may take before another starts. */
+export const PROJECT_REPOS_MS = 60_000;
+/**
+ * Paseo's projects by repository as last read, for the adapters: never waits (`settings-sync-never-waits-on-paseo`). An
+ * old list is read again in the background, and `changed` runs when a new one differs. A reading that fails leaves the
+ * last list, and the next look reads again; so does one that never ends, after PROJECT_REPOS_MS.
+ */
+export class KnownProjects {
+  private known: ReturnType<ProjectRepos> = null; private at = 0; private reading: { since: number } | null = null;
+  constructor(private d: { read: () => Promise<readonly { id: string; repo: string | null }[]>; changed: () => void; now?: () => number }) {}
+  private now() { return this.d.now?.() ?? Date.now(); }
+  readonly get: ProjectRepos = () => {
+    const now = this.now();
+    if (!(this.reading && now - this.reading.since < PROJECT_REPOS_MS) && cacheAge(now, this.at) > PROJECT_REPOS_MS) void this.look();
+    return this.known;
+  };
+  private async look(): Promise<void> {
+    const mine = this.reading = { since: this.now() };
+    try {
+      const repoOf = new Map<string, string>(), idsOf = new Map<string, string[]>();
+      for (const p of await this.d.read()) {
+        if (!p.repo) continue;
+        const key = repoKey(p.repo);
+        repoOf.set(p.id, key); idsOf.set(key, [...idsOf.get(key) ?? [], p.id]);
+      }
+      if (this.reading !== mine) return; // a later reading took over
+      const changed = !this.known || canonical([...this.known.repoOf]) !== canonical([...repoOf]);
+      this.known = { repoOf, idsOf }; this.at = this.now();
+      if (changed) this.d.changed();
+    } catch { /* the last list stands */ } finally { if (this.reading === mine) this.reading = null; }
+  }
+}
 
 /** Settings → Following's own fields in `state.json`, and per-project tracking keyed by repository. */
-export function followAdapter(store: { snapshot(): Promise<Record<string, any>>; mutate(work: (s: Record<string, any>) => void): Promise<unknown> }, projects: ProjectRepos, after?: () => void): SyncAdapter {
-  const plain = ["enable_follow_every", "enable_auto_sends_default", "activeWindowDays", "maxAutoSends"] as const;
+export function followAdapter(store: { snapshot(): Promise<Record<string, any>>; mutate(work: (s: Record<string, any>) => void): Promise<unknown> }, projects: ProjectRepos, after?: () => void | Promise<void>): SyncAdapter {
+  const plain = ["enable_follow_every", "enable_auto_sends_default", "activeWindowDays", "maxAutoSends", "archive_review"] as const;
   return {
     store: "state", families: [...plain.map(f => fieldKey("state", f)), fieldKey("state", "projectDefaults")],
-    async read() {
-      const s = await store.snapshot(); const { repoOf } = await projects();
+    async read(last = {}) {
+      const s = await store.snapshot(); const repoOf = projects()?.repoOf;
       const out: Record<string, unknown> = Object.fromEntries(plain.map(f => [fieldKey("state", f), s[f]]));
-      for (const [pid, on] of Object.entries((s.projectDefaults ?? {}) as Record<string, boolean>)) { const repo = repoOf.get(pid); if (repo) out[fieldKey("state", "projectDefaults", repo)] ??= on; }
-      return out;
+      if (!repoOf) return { ...out, [`!${fieldKey("state", "projectDefaults")}`]: true };
+      return { ...out, ...byRepository(fieldKey("state", "projectDefaults"), (s.projectDefaults ?? {}) as Record<string, boolean>, pid => repoOf.get(pid) ?? last[pid] ?? null) };
     },
     async write(values) {
-      const { idsOf } = await projects(); const refused: string[] = [];
+      const idsOf = projects()?.idsOf; const refused: string[] = [];
       await store.mutate(s => {
         for (const [k, v] of Object.entries(values)) {
           const p = parseKey(k)!;
           if (p.field !== "projectDefaults") { if (v === null) delete s[p.field]; else s[p.field] = v; continue; }
-          const ids = idsOf.get(p.part ?? "") ?? [];
+          const ids = idsOf?.get(p.part ?? "") ?? [];
           if (!ids.length) { refused.push(k); continue; }
           const map = { ...(s.projectDefaults ?? {}) } as Record<string, boolean>;
           for (const id of ids) { if (v === null) delete map[id]; else map[id] = v as boolean; }
           s.projectDefaults = map;
         }
       });
-      after?.();
+      await after?.();
       return refused;
     },
   };
@@ -236,13 +340,13 @@ type AgentsStore = {
   load(): Promise<{ file: AgentsFile }>; save(role: never, entry: never): Promise<unknown>;
   setWait(on: boolean): Promise<unknown>; setOutsideRuns(on: boolean): Promise<unknown>; setCoordinationTips(on: boolean): Promise<unknown>;
   setTaskLinks(on: boolean): Promise<unknown>; setTaskMovers(on: boolean): Promise<unknown>; setAgentMessagesPerHour(value: number | null): Promise<unknown>;
-  setTaskWakes(on: boolean): Promise<unknown>; setParkedWakes(on: boolean): Promise<unknown>; setTurnDispositions(on: boolean): Promise<unknown>; setLandedCloses(on: boolean): Promise<unknown>; setTaskNudges(on: boolean): Promise<unknown>;
-  setTaskWakeSettings(change: never): Promise<unknown>; setTurnDispositionSettings(change: never): Promise<unknown>; setLandedCloseSettings(change: never): Promise<unknown>;
+  setTaskWakes(on: boolean): Promise<unknown>; setParkedWakes(on: boolean): Promise<unknown>; setTurnDispositions(on: boolean): Promise<unknown>; setLandedCloses(on: boolean): Promise<unknown>; setTaskNudges(on: boolean): Promise<unknown>; setTaskUpdates(on: boolean): Promise<unknown>;
+  setTaskWakeSettings(change: never): Promise<unknown>; setTurnDispositionSettings(change: never): Promise<unknown>; setLandedCloseSettings(change: never): Promise<unknown>; setTaskUpdateSettings(change: never): Promise<unknown>;
 };
 /** Each feature switch in agents.json (absent means on, so only a false is synced) and the store's setter for it. */
 const AGENT_SWITCHES = {
   enable_wait: "setWait", enable_outside_runs: "setOutsideRuns", enable_coordination_tips: "setCoordinationTips",
-  enable_task_links: "setTaskLinks", enable_task_movers: "setTaskMovers", enable_task_wakes: "setTaskWakes", enable_parked_wakes: "setParkedWakes", enable_turn_dispositions: "setTurnDispositions", enable_landed_closes: "setLandedCloses", enable_task_nudges: "setTaskNudges",
+  enable_task_links: "setTaskLinks", enable_task_movers: "setTaskMovers", enable_task_wakes: "setTaskWakes", enable_parked_wakes: "setParkedWakes", enable_turn_dispositions: "setTurnDispositions", enable_landed_closes: "setLandedCloses", enable_task_nudges: "setTaskNudges", enable_task_updates: "setTaskUpdates",
 } as const satisfies Partial<Record<keyof AgentsFile, keyof AgentsStore>>;
 /**
  * Each feature's settings object in agents.json (only what differs from its defaults is kept) and the store's setter,
@@ -252,6 +356,7 @@ const AGENT_OBJECTS = {
   task_wakes: "setTaskWakeSettings",
   turn_dispositions: "setTurnDispositionSettings",
   landed_closes: "setLandedCloseSettings",
+  task_updates: "setTaskUpdateSettings",
 } as const satisfies Record<string, keyof AgentsStore>;
 export function agentsAdapter(store: AgentsStore, after?: () => void): SyncAdapter {
   const switches = Object.keys(AGENT_SWITCHES) as (keyof typeof AGENT_SWITCHES)[];
@@ -324,15 +429,19 @@ export function mapStoreAdapter<T extends Record<string, any>>(store: SettingSto
 export function dispatchAdapter(store: { read(): Promise<{ actions: unknown; noTeam: string; rules: Record<string, string>; bases: Record<string, string> }>; mutate(fn: (f: { actions: unknown; noTeam: string; rules: Record<string, string>; bases: Record<string, string> }) => void): Promise<unknown> }, projects: ProjectRepos): SyncAdapter {
   return {
     store: "dispatch", families: ["actions", "noTeam", "rules", "bases"].map(f => fieldKey("dispatch", f)),
-    async read() {
-      const f = await store.read(); const { repoOf } = await projects();
+    async read(last = {}) {
+      const f = await store.read(); const repoOf = projects()?.repoOf;
       const out: Record<string, unknown> = { [fieldKey("dispatch", "actions")]: f.actions ?? undefined, [fieldKey("dispatch", "noTeam")]: f.noTeam === "last" ? undefined : f.noTeam };
-      for (const [team, pid] of Object.entries(f.rules)) { const repo = repoOf.get(pid); if (repo) out[fieldKey("dispatch", "rules", team)] = repo; }
-      for (const [pid, base] of Object.entries(f.bases)) { const repo = repoOf.get(pid); if (repo) out[fieldKey("dispatch", "bases", repo)] ??= base; }
-      return out;
+      if (!repoOf) return { ...out, [`!${fieldKey("dispatch", "rules")}`]: true, [`!${fieldKey("dispatch", "bases")}`]: true };
+      const repo = (pid: string) => repoOf.get(pid) ?? last[pid] ?? null; const rules: StoredEntries = {};
+      for (const [team, project] of Object.entries(f.rules)) {
+        rules[team] = { project, repo: repo(project) };
+        if (rules[team].repo) out[fieldKey("dispatch", "rules", team)] = rules[team].repo; else out[`!${fieldKey("dispatch", "rules", team)}`] = true;
+      }
+      return { ...out, [`@${fieldKey("dispatch", "rules")}`]: rules, ...byRepository(fieldKey("dispatch", "bases"), f.bases, repo) };
     },
     async write(values) {
-      const { idsOf } = await projects(); const refused: string[] = [];
+      const idsOf = projects()?.idsOf; const refused: string[] = [];
       await store.mutate(f => {
         for (const [k, v] of Object.entries(values)) {
           const p = parseKey(k)!;
@@ -341,10 +450,10 @@ export function dispatchAdapter(store: { read(): Promise<{ actions: unknown; noT
           else if (p.field === "rules" && p.part) {
             const rules = { ...f.rules };
             if (v === null) delete rules[p.part];
-            else { const id = idsOf.get(String(v))?.[0]; if (!id) { refused.push(k); continue; } rules[p.part] = id; }
+            else { const id = idsOf?.get(String(v))?.[0]; if (!id) { refused.push(k); continue; } rules[p.part] = id; }
             f.rules = rules;
           } else if (p.field === "bases" && p.part) {
-            const ids = idsOf.get(p.part) ?? [];
+            const ids = idsOf?.get(p.part) ?? [];
             if (!ids.length) { refused.push(k); continue; }
             const bases = { ...f.bases };
             for (const id of ids) { if (v === null) delete bases[id]; else bases[id] = v as string; }

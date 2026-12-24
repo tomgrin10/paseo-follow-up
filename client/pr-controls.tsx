@@ -1,3 +1,4 @@
+import { blockedByDesign, joinsByLabel, prQueue } from "../shared/merge-queue";
 import { useEffect, useRef, useState } from "react";
 import { useText } from "./i18n";
 import { View } from "react-native";
@@ -86,8 +87,10 @@ export function PrControls({ pr, workspace, theme, compact, browserReady: compan
   const scopeLine = canMerge ? mergeScope(workspace, pr.key)?.detail ?? null : null;
   const waitingFor = mergeBlockers(pr).filter(b => !b.startsWith("Graphite ")).map(lowerFirst);
   // GitHub refuses auto-merge on a PR it can already merge, so the switch shows only while Merge is waiting, or to turn it off.
-  const showSwitch = browserReady && (!github || !canMerge || !!enabled);
-  const autoMergeOff = github && !!pr.snapshot?.repoMerge && !pr.snapshot.repoMerge.autoMerge && !canMerge && !queued;
+  // Nor where only a merge queue may push to main: the queue is what waits there (invariant 1234).
+  const byQueue = blockedByDesign(prQueue(pr.snapshot));
+  const showSwitch = browserReady && (!byQueue || !!enabled) && (!github || !canMerge || !!enabled);
+  const autoMergeOff = github && !byQueue && !!pr.snapshot?.repoMerge && !pr.snapshot.repoMerge.autoMerge && !canMerge && !queued;
   return <View style={{ gap: 10 }}>
     {/* Phones: the reviewer sentence gets its own line, the two actions share the row under it (no floating ghost). */}
     {missingReviewers && compact && <View style={{ gap: 8 }}>
@@ -131,7 +134,7 @@ export function PrControls({ pr, workspace, theme, compact, browserReady: compan
     {notice && <Text accessibilityLiveRegion="polite" style={t.meta}>{notice}</Text>}
     {plan && (plan.kind === "merge" || browserReady) && <View accessibilityRole="summary" style={{ gap: 8 }}>
       <Text accessibilityRole="header" style={[t.label, { fontSize: 14, lineHeight: 20 }]}>{plan.kind === "merge" ? plan.prs.length > 1 ? "Merge the PRs underneath too?" : "Merge this PR?" : `${plan.kind === "enable_mwr" ? "Enable" : "Disable"} for downstack too?`}</Text>
-      <Text style={t.meta}>{plan.kind === "merge" ? plan.prs.length > 1 ? `${refOf(pr.repo, pr.number)} depends on ${plan.prs.length - 1} unmerged PR${plan.prs.length === 2 ? "" : "s"}. ${plan.mergeQueue && plan.queue?.kind !== "graphite" ? `This repository merges through a merge queue, so ${refOf(plan.prs[0].repo, plan.prs[0].number)} goes in first; merge the next one after it lands:` : `Merge these ${plan.prs.length} PRs in order:`}` : plan.via === "gitlab" ? `GitLab will ${plan.method ? METHOD_SENTENCE[plan.method] : "merge it with this project’s merge settings"} once its merge checks pass.` : plan.via === "github" ? plan.mergeQueue ? "GitHub adds it to this repository’s merge queue, which merges it once its checks pass." : `GitHub will ${METHOD_SENTENCE[plan.method ?? "squash"]} once this repository’s required protections pass.` : "Graphite will merge using this repository’s settings and required protections." : `Change ${plan.via === "github" || plan.via === "gitlab" ? "auto-merge" : "merge when ready"} for ${refOf(pr.repo, pr.number)} only, or for all ${plan.prs.length} listed PRs.`}</Text>
+      <Text style={t.meta}>{plan.kind === "merge" ? plan.prs.length > 1 ? `${refOf(pr.repo, pr.number)} depends on ${plan.prs.length - 1} unmerged PR${plan.prs.length === 2 ? "" : "s"}. ${plan.mergeQueue && !joinsByLabel(plan.queue) ? `This repository merges through a merge queue, so ${refOf(plan.prs[0].repo, plan.prs[0].number)} goes in first; merge the next one after it lands:` : `Merge these ${plan.prs.length} PRs in order:`}` : plan.via === "gitlab" ? `GitLab will ${plan.method ? METHOD_SENTENCE[plan.method] : "merge it with this project’s merge settings"} once its merge checks pass.` : plan.via === "github" ? plan.mergeQueue ? "GitHub adds it to this repository’s merge queue, which merges it once its checks pass." : `GitHub will ${METHOD_SENTENCE[plan.method ?? "squash"]} once this repository’s required protections pass.` : "Graphite will merge using this repository’s settings and required protections." : `Change ${plan.via === "github" || plan.via === "gitlab" ? "auto-merge" : "merge when ready"} for ${refOf(pr.repo, pr.number)} only, or for all ${plan.prs.length} listed PRs.`}</Text>
       {(plan.via !== "github" && plan.via !== "gitlab" || plan.prs.length > 1 || plan.prs.some(p => p.blockers.length > 0)) && plan.prs.map((p, i) => <View key={p.key} style={{ flexDirection: "row", gap: 8 }}>
         <Text style={[t.meta, { width: 16, textAlign: "right", fontVariant: ["tabular-nums"] }]}>{i + 1}.</Text>
         <View style={{ flex: 1, gap: 2 }}>
@@ -142,7 +145,7 @@ export function PrControls({ pr, workspace, theme, compact, browserReady: compan
       {plan.blockers.map(blocker => <Text key={blocker} style={[t.meta, { color: c.statusWarning }]}>{blocker}</Text>)}
       {/* Phones: the confirm is full width with Cancel under it; desktop keeps one row. */}
       <View style={compact ? { gap: 8, marginTop: 4 } : { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 2 }}>
-        <Button grow={compact} title={plan.kind === "merge" ? plan.queue?.kind === "graphite" ? (plan.prs.length > 1 ? tr("prs.queue.addCount", { count: plan.prs.length }) : tr("prs.queue.addPr", { pr: refOf(pr.repo, pr.number) })) : plan.mergeQueue ? `Add ${refOf(plan.prs[0].repo, plan.prs[0].number)} to merge queue` : plan.prs.length > 1 ? `Merge all ${plan.prs.length} PRs` : `Merge ${refOf(pr.repo, pr.number)}` : `${plan.kind === "enable_mwr" ? "Enable" : "Disable"} for all ${plan.prs.length} PRs`} kind="primary" theme={theme} compact={compact} loading={submit.isPending} disabled={submit.isPending || scopeBlocked("downstack")} onPress={() => act("downstack")} />
+        <Button grow={compact} title={plan.kind === "merge" ? joinsByLabel(plan.queue) ? (plan.prs.length > 1 ? tr("prs.queue.addCount", { count: plan.prs.length }) : tr("prs.queue.addPr", { pr: refOf(pr.repo, pr.number) })) : plan.mergeQueue ? `Add ${refOf(plan.prs[0].repo, plan.prs[0].number)} to merge queue` : plan.prs.length > 1 ? `Merge all ${plan.prs.length} PRs` : `Merge ${refOf(pr.repo, pr.number)}` : `${plan.kind === "enable_mwr" ? "Enable" : "Disable"} for all ${plan.prs.length} PRs`} kind="primary" theme={theme} compact={compact} loading={submit.isPending} disabled={submit.isPending || scopeBlocked("downstack")} onPress={() => act("downstack")} />
         {plan.kind !== "merge" && plan.prs.length > 1 && <Button grow={compact} title="Just this PR" theme={theme} compact={compact} disabled={submit.isPending || scopeBlocked("target")} onPress={() => act("target")} />}
         <Button grow={compact} title="Cancel" kind="ghost" theme={theme} compact={compact} disabled={submit.isPending} onPress={() => { setPlan(null); checking.reset(); submit.reset(); }} />
       </View>

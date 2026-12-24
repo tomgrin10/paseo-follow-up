@@ -1,4 +1,5 @@
-import { countedAlerts, isInvite } from "../shared/source-setup";
+import { sendToAgent } from "../shared/send-behavior";
+import { drawnAlerts, isInvite } from "../shared/source-setup";
 import { useFeatureOn } from "./features";
 import { useText } from "./i18n";
 import { ActivityPage } from "./activity";
@@ -55,7 +56,7 @@ import { Age, BadgeView, glyphColor, HomeList, OVERSEER_KEY, PrChipView, PrSumma
 import { overseerRowState } from "../shared/overseer";
 import { withNeeds } from "../shared/daily-message";
 import type { OmniboxItem } from "../shared/search";
-import { DisplayMenu, FilterLine, ListTop, SearchField, StatusStrip, UsageMeters, useOmnibox, useSlashToFocus } from "./home-chrome";
+import { DisplayMenu, FilterLine, ListTop, askHeld, imageAsk, SearchField, StatusStrip, UsageMeters, useOmnibox, useSlashToFocus } from "./home-chrome";
 import { SettingsMeetingCard } from "./settings-meeting";
 import { LayoutNotice } from "./layout-notice";
 import { homeViewFiltered, type ActiveWindow } from "../shared/home-arrange";
@@ -324,6 +325,7 @@ function HomeBody(props: PluginScreenProps & { deps: HomeDeps; onboarding: Onboa
   // press on the result already showing opens its chat, and with no query Enter opens what is selected.
   const openRef = useRef<(key: string) => void>(() => undefined);
   const selectedRef = useRef<string | null>(null); selectedRef.current = current?.key ?? selected;
+  const omniRef = useRef(omnibox); omniRef.current = omnibox;
   const pick = useCallback(async (picked: OmniboxItem | null) => {
     if (!route && (!picked || picked.ask === undefined)) {
       const move = searchEnter({ item: picked ? resolve(picked.key)?.key ?? picked.key : null, selected: selectedRef.current, query: omnibox.query });
@@ -337,8 +339,8 @@ function HomeBody(props: PluginScreenProps & { deps: HomeDeps; onboarding: Onboa
     // No toast: the conversation opens on the sent words, which says it more plainly.
     // Kept until Paseo takes the ask (client/unsent-images.ts): a failure leaves them on the search, and Home opened
     // again after it shows them there.
-    const uploads = omnibox.images.uploads(); keepUnsent(OVERSEER_ASK_KEY, uploads);
-    try { await deps.sources.extras.askOverseer(item.ask, uploads); dropUnsent(OVERSEER_ASK_KEY); omnibox.images.clear(); omnibox.setQuery(""); omnibox.inputRef.current?.blur(); setPendingAsk(item.ask); if (route) route(OVERSEER_KEY); else setSelected(OVERSEER_KEY); inbox.refresh(); }
+    const uploads = omnibox.images.uploads(), landed = askHeld(omnibox); keepUnsent(OVERSEER_ASK_KEY, uploads);
+    try { await deps.sources.extras.askOverseer(item.ask, uploads); dropUnsent(OVERSEER_ASK_KEY); if (!landed(omniRef.current)) omnibox.inputRef.current?.blur(); setPendingAsk(item.ask); if (route) route(OVERSEER_KEY); else setSelected(OVERSEER_KEY); inbox.refresh(); }
     catch (e) { toast.error(errorText(e)); } finally { setAsking(false); }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [asking, deps.sources.extras, omnibox, inbox, toast, route, model]);
@@ -385,7 +387,6 @@ function HomeBody(props: PluginScreenProps & { deps: HomeDeps; onboarding: Onboa
     if (route) { deps.openItem?.(s.key, { question: id }); return; }
     setSelected(s.key); setAsk(a => ({ key: s.key, id, n: (a?.n ?? 0) + 1 }));
   }, [route, deps]);
-  const omniRef = useRef(omnibox); omniRef.current = omnibox;
   // Home's keys count anywhere on Home (the list and its detail), not just in the list.
   const homeRef = useRef<View>(null);
   const prefillAsk = useCallback((text: string) => { omniRef.current.setQuery(text); setTimeout(() => omniRef.current.inputRef.current?.focus(), 0); }, []);
@@ -475,7 +476,8 @@ function HomeBody(props: PluginScreenProps & { deps: HomeDeps; onboarding: Onboa
       : hostFoot ?? undefined}
     // Phones: the setup offer goes after the Needs-you group when there is one, so the first ask stays high.
     // Other plugins' Home-level rows first (a machine or a guard needs a person), then Nobody's on it.
-    raised={<><AlertRows theme={theme} compact={compact} alerts={countedAlerts(alerts)} titleOf={titleOf} onDismissed={deps.sources.extras.refreshQueue} openAgent={navigation ? agentId => navigation.openAgent({ agentId }) : undefined} />
+    uncounted={drawnAlerts(alerts).length > 0}
+    raised={<><AlertRows theme={theme} compact={compact} alerts={drawnAlerts(alerts)} titleOf={titleOf} onDismissed={deps.sources.extras.refreshQueue} openAgent={navigation ? agentId => navigation.openAgent({ agentId }) : undefined} />
       <NobodyRows theme={theme} compact={compact} data={queue} onDismissed={deps.sources.extras.refreshQueue} /></>}
     // The sources invite: a suggestion, last in Needs you and counted nowhere (shared/source-setup.ts countedAlerts).
     suggested={alerts.some(isInvite) ? <AlertRows theme={theme} compact={compact} alerts={alerts.filter(isInvite)} titleOf={titleOf} onDismissed={deps.sources.extras.refreshQueue} /> : undefined}
@@ -502,6 +504,7 @@ function HomeBody(props: PluginScreenProps & { deps: HomeDeps; onboarding: Onboa
       {(!!omnibox.images.images.length || !!omnibox.images.refusal) && <View style={{ paddingHorizontal: 16, gap: 4 }}>
         <ImageAttachmentsRow model={omnibox.images} theme={theme} compact={compact} />
         {!!omnibox.images.images.length && !omnibox.images.blocked && <Text style={text(theme.colors, compact).small}>{omnibox.query.trim() ? tr("home.homeBody.sentWithYourAskToTheAssistant") : tr("home.homeBody.typeYourAskTheseGoWithItTo")}</Text>}
+        {!!imageAsk(omnibox) && <View style={{ flexDirection: "row" }}><Button theme={theme} compact={compact} kind="primary" icon="Send" title={tr("home.homeBody.sendToTheAssistant")} loading={asking} disabled={asking} onPress={() => { const item = imageAsk(omnibox); if (item) void pick(item); }} /></View>}
       </View>}
       <View style={{ paddingHorizontal: 16 }}><LayoutNotice theme={theme} query={omnibox.layoutHint} dense={compact} /></View>
       {!omnibox.results && dispatchRows}
@@ -869,7 +872,7 @@ function DetailPane({ s, model, theme, compact, deps, openFull, signOffNext, ask
         {!yields && moves}
         {!yields && laterBlock && <View style={{ paddingHorizontal: 12, paddingTop: 8 }}>{laterBlock}</View>}
         <ReplyBox theme={theme} compact={compact} agentName={s.title} placeholder={tr("home.detailPane.replyToTheAgent")} target={{ kind: "agent", agentId: s.agentId! }} onSend={async (text, images) => {
-          await agent.handle!.send(text, images?.length ? { images } : undefined);
+          await sendToAgent(agent.handle!, text, images?.length ? { images } : undefined);
           inbox.refresh();
         }} />
       </View> : undefined} />;
@@ -880,11 +883,11 @@ function DetailPane({ s, model, theme, compact, deps, openFull, signOffNext, ask
     dock={({ yields, typingInContent }) => s.agentId && !typingInContent && <View nativeID={compact ? TOAST_ANCHOR : undefined} style={[{ borderTopWidth: 1, borderTopColor: c.border, backgroundColor: c.surface0 }, bottomInset(compact)]}>
       {!yields && moves}
       <ReplyBox theme={theme} compact={compact} agentName={s.title} placeholder={compact ? tr("home.detailPane.replyToTheAgent") : undefined} target={{ kind: "agent", agentId: s.agentId }} onSend={async (text, images) => {
-        await agent.handle!.send(text, images?.length ? { images } : undefined);
+        await sendToAgent(agent.handle!, text, images?.length ? { images } : undefined);
         inbox.refresh();
       }} />
     </View>}>
-      {agent.permissions.map(p => <PermissionBlock key={p.id} p={p} theme={theme} compact={compact} busy={busy === `perm:${p.id}`} primary={plan.primary === "allow"} onRespond={r => void respond(p, r)} />)}
+      {agent.permissions.map(p => <PermissionBlock key={p.id} agentId={s.agentId} p={p} theme={theme} compact={compact} busy={busy === `perm:${p.id}`} primary={plan.primary === "allow"} onRespond={r => void respond(p, r)} />)}
       {showBrief ? inBlock ? null : <BriefCard {...({ embedded: true, snoozed: !!later, item: { data: b }, theme, layout: { compact }, agentId: s.agentId, deps: deps.briefDeps } as unknown as Parameters<typeof BriefCard>[0])} />
         : echoed || (b && compact && b.source === "none" && asks.length) ? null
         : row?.needs && !agent.permissions.length && !b ? <Text style={compact ? t.ask : [t.body, { fontSize: 15, lineHeight: 21, fontWeight: "600" }]}>{s.line || s.word || tr("home.detailPane.needsYou")}</Text>

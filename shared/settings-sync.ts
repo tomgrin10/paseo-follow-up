@@ -55,13 +55,13 @@ export const SETTING_SCOPE = {
   /** `state.json` (shared/model.ts `stateSchema`): Settings -> Following's fields; the rest is tracked work. */
   state: {
     version: "record", workspaces: "record", projectDefaults: "project", enable_follow_every: "yours", enable_auto_sends_default: "yours",
-    workspaceOptOuts: "workspace", migrations: "record", activeWindowDays: "yours", maxAutoSends: "yours", autoSendsParked: "workspace",
+    workspaceOptOuts: "workspace", migrations: "record", activeWindowDays: "yours", maxAutoSends: "yours", archive_review: "yours", autoSendsParked: "workspace",
     reportWorkspaceId: "machine", assistant: "record",
   },
   /** `agents.json` (shared/agent-settings.ts): each role's provider, model, effort and mode; Wait; Progress runs. */
   agents: {
     version: "record", roles: "yours", enable_wait: "yours", enable_outside_runs: "yours", enable_coordination_tips: "yours",
-    enable_task_links: "yours", enable_task_movers: "yours", enable_task_wakes: "yours", task_wakes: "yours", enable_parked_wakes: "yours", enable_turn_dispositions: "yours", turn_dispositions: "yours", enable_landed_closes: "yours", landed_closes: "yours", enable_task_nudges: "yours", agent_messages_per_hour: "yours",
+    enable_task_links: "yours", enable_task_movers: "yours", enable_task_wakes: "yours", task_wakes: "yours", enable_parked_wakes: "yours", enable_turn_dispositions: "yours", turn_dispositions: "yours", enable_landed_closes: "yours", landed_closes: "yours", enable_task_nudges: "yours", enable_task_updates: "yours", task_updates: "yours", agent_messages_per_hour: "yours",
   },
   /** `pr-workflow.json` (shared/workflows.ts). */
   prWorkflow: { version: "record", workflows: "yours", rule: "yours", repos: "project", migratedAt: "record" },
