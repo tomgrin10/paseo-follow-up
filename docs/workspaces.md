@@ -1074,6 +1074,22 @@ a steer that fell back to interrupt (`deliveryStatus`, `receiptNote` in `shared/
 answer nothing, and nothing changes. A harness on an older host can render the wording with
 `FOLLOW_UP_HARNESS_RECEIPT` (a receipt as JSON in the harness daemon's env), honoured only under the temp dir.
 
+**A send never replaces a turn** (`a-send-never-replaces-a-turn`, `shared/send-behavior.ts`). Paseo's default for a
+message with no sender interrupts the running turn, and a steer it can't make replaces it. So every send names what it
+does: `queue` to an agent that isn't running (it starts at once), `steer` into a turn that shows a row, `queue` for a
+slash command. A turn Paseo announced that shows nothing yet can't be steered: Follow-up's own queue waits and tries
+again (`TURN_STARTING`), a reply box queues behind it. A failed read counts as running. A host before Paseo 0.18.2 can't
+queue: the message steers only while nothing runs; otherwise it isn't sent (`TurnBusy`; the box keeps the words).
+
+**A message that was stopped before it ran** (`a-stopped-prompt-is-not-a-failed-turn`, `server/stopped-prompts.ts`).
+When Paseo says so ("prompt_check: the turn was stopped before its prompt was checked"), it is about an earlier message
+and lands on the turn that goes on, so that turn is no failure: no flag, card, hold or stopped recovery. The message
+that never ran becomes a parked item (`MessageQueue.park`, `stopped`), shown in Needs you as "Stopped before it ran" with
+its words, Resend and the x; nothing sends it by itself, and Resend uses a new messageId. It is known only from the
+canceled turn's prompt in the timeline with nothing after it, or from Follow-up's own send that started that turn (kept in
+memory until the turn ends). It shows nothing for the developer's Stop, a `/compact`, a repair or turn-end check, a message
+sent again since, or one nobody recorded.
+
 - **One message per agent.** Everything due for one agent goes as one envelope, answers first (Q and brief answers,
   then forwards, reports and turn-end checks, then repairs; `envelopeRank`), each part with its own
   header and contract, separated by a line holding only `---` (`ENVELOPE_SEPARATOR`, `envelopeParts` in
@@ -1084,7 +1100,7 @@ answer nothing, and nothing changes. A harness on an older host can render the w
   its own, so the ledger never reads it as the developer's (a-card-answer-is-the-developers). A line inside an answer's
   note that looks like Follow-up's own (`---`, an answer's head, a byline) is sent quoted, `> ---`, and read back
   without the mark (`answerWords`, `shared/questions.ts`).
-- **Priorities.** Answers and forwards (`now`) never wait behind repairs and steer into a running turn. Repairs
+- **Priorities.** Answers and forwards (`now`) never wait behind repairs and steer into a running turn that shows a row. Repairs
   (`idle`) go only to an idle main agent: `resolveRepair` reads the agent when it goes out and defers while it is busy;
   the engine's tick retries a deferred repair as soon as it sees the agent idle. **Ride-along:** an answer going to an
   idle main agent takes the pending repair with it when `sendDecision` would send it but for its settle window (and the

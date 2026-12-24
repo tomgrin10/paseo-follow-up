@@ -1,5 +1,5 @@
 import { onBehalfOf } from "./actor";
-import { conversationFull } from "./full-words";
+import { conversationFull, refusesNothing } from "./full-words";
 import { agentNoteId, forwardNote, isAgentNote, messageSender } from "./message-sender";
 import { isCompactCommand } from "./status";
 
@@ -27,15 +27,17 @@ const isPrompt = (item: Item) => item.type === "user_message" || isAgentNote(ite
 /** How a provider says a /compact failed when its turn ends as if nothing did: Claude Code's own words, Codex, Pi and OMP (a leading "[Error]" or tag aside). */
 const COMPACT_SAID = /^\s*(?:<[^>]+>|\[error\])?\W*(?:error during compaction|compaction (?:failed|error)|(?:failed|could not|unable) to compact|could not compact|conversation too long|(?:no|not enough) messages to compact)\b/i;
 /** What a failed turn leaves behind: Paseo's "[System Error] …" row, and the provider's own reply that only says it is full or couldn't compact. */
-const isErrorRow = (item: Item) => item.type === "error" || item.type === "assistant_message" && typeof item.text === "string"
-  && (/^\s*\[System Error\]/.test(item.text) || item.text.length < 300 && (conversationFull(item.text) || COMPACT_SAID.test(item.text)));
+const isErrorRow = (item: Item) => !isStoppedNote(item) && (item.type === "error" || item.type === "assistant_message" && typeof item.text === "string"
+  && (/^\s*\[System Error\]/.test(item.text) || item.text.length < 300 && (conversationFull(item.text) || COMPACT_SAID.test(item.text))));
+/** a-stopped-prompt-is-not-a-failed-turn: this row is about an earlier message, and the turn it stands in goes on. */
+const isStoppedNote = (item: Item) => (item.type === "error" || item.type === "assistant_message" && typeof item.text === "string" && /^\s*\[System Error\]/.test(item.text)) && refusesNothing(String(item.text ?? ""));
 /** A turn that did nothing but fail to compact, though it may end as completed: the agent finished nothing. */
 export function compactionFailed(items: readonly unknown[]): boolean {
   const own = (items as readonly Item[]).filter(i => i && !isPrompt(i));
   return own.some(i => typeof i.text === "string" && COMPACT_SAID.test(i.text)) && own.every(i => isQuiet(i) || i.type === "compaction");
 }
 /** Rows that say nothing about whether the agent did something: errors and other plugins' cards. */
-const isQuiet = (item: Item) => isErrorRow(item) || item.type === "plugin" || typeof item.pluginId === "string";
+const isQuiet = (item: Item) => isErrorRow(item) || isStoppedNote(item) || item.type === "plugin" || typeof item.pluginId === "string";
 
 /**
  * What came of the compaction at `at`. Codex shows a failed one as completed too, with the error right behind it, so
@@ -43,7 +45,7 @@ const isQuiet = (item: Item) => isErrorRow(item) || item.type === "plugin" || ty
  */
 function compactionAt(items: readonly Item[], at: number): "running" | "unsure" | "done" | "failed" {
   if (items[at]!.status === "loading") return "running";
-  const next = items.slice(at + 1).find(i => i.type !== "plugin" && typeof i.pluginId !== "string");
+  const next = items.slice(at + 1).find(i => i.type !== "plugin" && typeof i.pluginId !== "string" && !isStoppedNote(i));
   return !next ? "unsure" : isErrorRow(next) ? "failed" : "done";
 }
 

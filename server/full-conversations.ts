@@ -1,6 +1,7 @@
 import type { NewQueueItem, QueueItem } from "../shared/queue";
 import type { Entry } from "../shared/inbox";
 import { COMPACT_MAX_MS, compactionResult, failedOn, refusedMessages, REFUSED_NOTICE, RESUME_TEXT, rowOf, SMART_GRACE_MS, smartCompaction, turnShows, type RefusedMessage, type RowEntry } from "../shared/full-conversation";
+import { endsOnStoppedPrompt } from "../shared/stopped-prompt";
 import { realTimers, stableMessageId, type Timers } from "./delivery";
 
 export type Compacting = NonNullable<Entry["compacting"]>;
@@ -150,7 +151,8 @@ export class FullConversations {
   }
   /** A turn ended: the compaction's own, or one a message sent again waits for. */
   async turnEnded(agentId: string, end?: TurnEnd): Promise<void> {
-    if (end) this.ends.set(agentId, end);
+    // An error about an earlier, stopped message ends nothing here: the chat's rows say what came of the compaction.
+    if (end && !endsOnStoppedPrompt(end.outcome)) this.ends.set(agentId, end);
     await this.look();
     this.ends.delete(agentId);
     await this.foundLater(agentId, end);
