@@ -2455,6 +2455,7 @@ export default function contribute(host: PluginServerContext) {
   // one), once per key. A reply to it goes to the Assistant, with what it answers.
   handle(rpc.telegramTokenRpc, async ({ text }) => ({ paste: await telegram.paste(text), status: await telegram.status() }));
   handle(rpc.telegramSendRpc, async ({ text, key, to, images }, context) => {
+    await requireReady(); // it builds inbound, whose files are the previous worker's until this one has the lock
     const paired = await telegram.chats();
     if (!paired.length) throw new Error("Nobody is paired on Telegram yet. telegram_act { action: \"pair\" } makes a code.");
     const named = to ? paired.find(u => u.name === to || String(u.userId) === to) : null;
@@ -2638,7 +2639,7 @@ export default function contribute(host: PluginServerContext) {
   // slack_send (docs/channels.md#slack-conversation): in the thread of the developer's newest DM, or the one
   // `thread` names, once per key. A reply there goes to the Assistant, with what it answers.
   handle(rpc.slackSendRpc, async ({ text, key, thread }, context) => {
-    const line = await slackOn();
+    await requireReady(); const line = await slackOn(); // as telegram_send: it builds inbound
     if (!(await line.status()).connected) throw new Error("Slack isn't connected. slack_act { action: \"connect\" } sets it up.");
     const actor = actorOf(context), inbound = await slackInbound();
     if (thread && !await inbound.knows(thread)) throw new Error(`No Slack thread ${thread} on this line. thread is the id in the message's "Slack thread" line; leave it out for the thread of their newest message.`);

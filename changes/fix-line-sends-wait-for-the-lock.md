@@ -1,0 +1,1 @@
+- If Paseo stops unexpectedly, a message an agent sends on Slack or Telegram while Follow-up is starting again no longer risks handling your saved messages twice.
