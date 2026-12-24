@@ -200,6 +200,15 @@ Tests: `tests/main-claim.test.ts`, `tests/main-handover.test.ts`.
      as detail) with Ask for re-review (the PR sheet's reviewers; `add_reviewers`), Hand back to agent (`follow.control`
      `retryTask`, the `retry_batch` tool with `task`) and the PR link. A changed condition (a new review, a new head)
      has a new fingerprint and goes out as usual; a merged PR ends it.
+   - **A person wait ends with its PR** (`a-person-wait-ends-with-its-pr`, `shared/person-wait.ts`). An answer can name the PR it
+     waits for (`waitingOn`, or the `result` of a `humanOnly` answer without one): a link, `owner/repo#N`, or `#N` of a PR
+     tracked here. Once one of them merges or closes, the item goes out again, once, and says why ("You left this to a
+     person ("Noor approving #44"); #44 merged since, so check it again"). It holds for a human-only outcome and for a
+     person part, with any outcome. Only a PR that finished after the message went out counts, so an agent that answers
+     the same again is left alone. A named PR that isn't tracked here is read with the pass while an answer waits for it.
+     A failed check held human-only with no open PR named goes out once more 4 hours after the answer
+     (`PARKED_LOOK_MS`), unless it came back before; after that it is the developer's. The end is latched on the answer
+     (`Batch.holdEnded`), which `personHeld` and `personPart` read, and allows one send past the cap.
    - **A person part is a person item** (`a-person-part-is-a-person-item`). When only part of a batch waits on a person
      (one review thread needs the reviewer's call), the agent names it in `acknowledge_batch` `waitingOn` with any
      outcome and goes on with the rest (`Batch.waitingOn`). The agent's latest answer for that task decides
