@@ -1,6 +1,7 @@
 import { itemStep } from "./home";
 import { isAgentNote, workItems } from "./message-sender";
 import { ago } from "./attention";
+import { connectedLine } from "./connected-note";
 import { followToolOf, toolRow, FOLLOW_TOOL_ICON } from "./chat";
 import { toolResult } from "./tool-result";
 import { setupCard, setupToolName, type SetupCard, type SetupTool } from "./source-setup";
@@ -61,6 +62,8 @@ export type TurnRow =
   | { kind: "run"; key: string; steps: TurnStep[]; hidden: number; counts: RunCounts; live: boolean; failed: number }
   | { kind: "tasks"; done: number; total: number; active: string | null }
   | { kind: "notice"; text: string; live: boolean }
+  /** A tool got connected during setup: Follow-up's note to the Assistant as a quiet line (shared/connected-note.ts). */
+  | { kind: "connected"; text: string }
   /** A setup tool's call drawn as its card (shared/source-setup.ts), never as a step: Follow-up's own UX in the Overseer's chat. */
   | { kind: "setup"; key: string; tool: SetupTool; card: SetupCard }
   | { kind: "error"; text: string };
@@ -193,7 +196,14 @@ export function foldTurn(all: readonly TurnItem[], live: boolean, opts: FoldOpti
   turn.forEach((it, i) => {
     const setup = it.type === "tool_call" && it.name ? setupToolName(it.name) : null;
     const card = setup ? setupCard(setup, { status: it.status, input: it.detail?.input, output: it.detail?.output }) : null;
-    if (setup && card) { closeRun(); reply = null; rows.push({ kind: "setup", key: setupKey(setup, card), tool: setup, card }); return; }
+    if (setup && card) {
+      closeRun(); reply = null;
+      // One card says what is connected: a scan again moves it down here, and a test that passed is its green row.
+      const at = rows.findIndex(r => r.kind === "setup" && r.card.kind === "connect");
+      if (at >= 0 && card.kind === "test" && card.ok) return;
+      if (at >= 0 && card.kind === "connect") rows.splice(at, 1);
+      rows.push({ kind: "setup", key: setupKey(setup, card), tool: setup, card }); return;
+    }
     if (isStep(it)) {
       reply = null;
       run ??= { steps: [], counts: emptyCounts(), files: { read: new Set(), edited: new Set() }, key: `run-${i}` };
@@ -212,7 +222,9 @@ export function foldTurn(all: readonly TurnItem[], live: boolean, opts: FoldOpti
       // A message ends the reply before it, whichever shape it came in: the agent's next words are a new reply.
       reply = null;
       const s = itemStep(it as never);
-      if (s?.kind === "you") rows.push({ kind: "you", text: capStart(s.text.trim(), messageChars) });
+      const connected = it.type === "user_message" ? connectedLine(it.text!) : null;
+      if (connected) rows.push({ kind: "connected", text: connected });
+      else if (s?.kind === "you") rows.push({ kind: "you", text: capStart(s.text.trim(), messageChars) });
       else if (s?.kind === "message") rows.push({ kind: "message", from: s.from, text: capStart(s.text.trim(), messageChars) });
     } else if (it.type === "assistant_message" && it.text) {
       // Streaming arrives as chunks of one message: join consecutive agent text.
