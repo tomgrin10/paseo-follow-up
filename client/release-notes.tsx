@@ -258,6 +258,8 @@ const SHEET_INSET = 24;
  * never past the window less 48. A screenshot shows larger in the image viewer.
  */
 const NOTES_COLUMN = 720; const DIALOG_INSET = 24;
+/** The most of the window the desktop dialog takes. */
+const NOTES_MAX_HEIGHT = 0.85;
 
 /**
  * The desktop dialog, drawn like the host's (same dim, card and X) with Paseo's What's new header: a gift, the title,
@@ -273,7 +275,7 @@ function NotesDialog({ title, open, onDismiss, theme, width, releases, openUrl, 
   return <Layer visible={open} animationType={reduced ? "none" : "fade"} onRequestClose={onDismiss}>
     <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24, backgroundColor: "rgba(0,0,0,0.55)" }}>
       <Pressable accessible={false} focusable={false} importantForAccessibility="no" onPress={onDismiss} style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }} />
-      <View role="dialog" aria-modal aria-label={title} style={{ width, maxHeight: "85%", flexShrink: 1, minHeight: 0, overflow: "hidden", backgroundColor: c.surface0, borderRadius: 12, borderWidth: 1, borderColor: c.surface2 }}>
+      <View role="dialog" aria-modal aria-label={title} style={{ width, maxHeight: `${NOTES_MAX_HEIGHT * 100}%`, flexShrink: 1, minHeight: 0, overflow: "hidden", backgroundColor: c.surface0, borderRadius: 12, borderWidth: 1, borderColor: c.surface2 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingLeft: DIALOG_INSET, paddingRight: DIALOG_INSET - 8, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: c.surface2 }}>
           <Icon name="Gift" size={16} color={c.foregroundMuted} />
           <Text role="heading" numberOfLines={1} style={{ flex: 1, minWidth: 0, color: c.foreground, fontSize: 14, fontWeight: "500" }}>{title}</Text>
@@ -387,9 +389,11 @@ export function ReleaseNotesSheet({ theme, compact, onClose }: { theme: Theme; c
   const { data: words, error } = useReleaseNotes();
   const view = words ?? start ?? { name: PLUGIN_NAME, releases: null };
   const { pending, offered } = usePendingNotes();
-  // It opens on the press; the words arrive a moment later the first time.
+  const win = useWindowDimensions();
+  // It opens on the press; the words arrive a moment later the first time. The placeholder fills the tallest the sheet
+  // gets, as the notes do, so nothing moves when they replace it.
   const waiting = words ? undefined : error
     ? <Text accessibilityRole="alert" style={[text(theme.colors, compact).body, { color: theme.colors.statusDanger }]}>{tr("app.releaseNotes.readFailed", { error: errorText(error) })}</Text>
-    : <SkeletonText lines={8} lineHeight={24} color={skeletonColor(theme.colors)} label={tr("app.releaseNotes.reading")} />;
+    : <SkeletonText lines={Math.ceil(win.height * NOTES_MAX_HEIGHT / 24)} lineHeight={24} color={skeletonColor(theme.colors)} label={tr("app.releaseNotes.reading")} />;
   return <WhatsNewSheet open name={view.name} feed={words ? notesFeed(words.notes, words.version, pending, offered) : []} waiting={waiting} releases={view.releases} theme={theme} compact={compact} onClose={onClose} />;
 }

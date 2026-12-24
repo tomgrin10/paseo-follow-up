@@ -13,6 +13,7 @@ import { NOTES_SEEN_KEY, releaseNotesViewSchema, versionsOnly, type ReleaseNotes
 import { releaseNotesRpc } from "../shared/contracts";
 
 const { rpc, rpcCalls } = await import("./support/native/plugin-client.mjs" as string) as { rpc: { reply: (name: string, input: unknown) => unknown }; rpcCalls: { name: string; input: unknown }[] };
+const { useWindowDimensions } = await import("react-native" as string) as { useWindowDimensions(): { height: number } };
 const { WhatsNewGate, ReleaseNotesSheet } = await import("../client/release-notes");
 const { contributePrsRow } = await import("../client/prs-entry");
 const { publishDisplay } = await import("../client/display-store");
@@ -90,6 +91,10 @@ test("release notes opened by hand draw on the press, then their words, or why t
   try {
     await turn();
     assert.ok(words(r).includes("What's new in Follow-up"), "open before the answer");
+    // 2026-12-24, the harness at 1440x900: eight lines made a 311 px sheet that jumped to 724 px as the words arrived.
+    const placeholder = r.root.findAll(n => n.type === "View" && n.props.accessibilityLabel === "Reading the release notes")[0]!;
+    const tall = (placeholder.props.children as { props: { style: { height: number } } }[]).reduce((sum, line) => sum + line.props.style.height, 0);
+    assert.ok(tall >= useWindowDimensions().height * 0.85, `the placeholder fills the sheet (${tall} px)`);
     answer(view());
     await until(async () => { await turn(); return words(r).includes("The kettle whistles."); }, "then its words");
   } finally { await close(); }
