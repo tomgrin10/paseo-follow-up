@@ -162,8 +162,7 @@
   - **Manual check (the harness can't drive the phone):** on the phone app, pick a settings category and fold a
     section, close the app fully, reopen it: the same category and folds come back.
 - **Six pages (2.11):** General (setup, language, the two keys, updates, What Follow-up changes), Connections (one
-  list, below), Agents (which
-  workspaces and sending fixes, then With your agents, then Follow-up's own agents and What Follow-up used), Pull
+  list, below), Agents (below), Pull
   requests (the page, issue triage, how they ship, reviewer lists, stats), Dispatch, Display. Ids stay where a page only
   changed its name, so saved pages and links land there: Connections is `brief`, Pull requests `reviewers`, Dispatch
   `new`. Following's page is gone: its id opens Agents (`categoryOf`, `shared/settings-nav.ts`).
@@ -175,6 +174,11 @@
   reading messages). Under Add, what the connect card offers (`ConnectRows`) and Another source: the Assistant does it,
   or the form and the MCP endpoint open there. What decides your order is the switch for reading sources, the week's plan,
   when it is all read, and one fold for the rest. With sources off that is one row and nothing about them is read.
+- **Agents is two cards** (`client/agents-page.tsx`, `client/agents.tsx`). What Follow-up does by itself: which
+  workspaces it follows (opens to the exceptions and a search; never a list of all of them), sending fixes, Keep tasks
+  moving (one switch; its nine parts open under it, and it says how many are off), asking agents, approving prompts and
+  questions, then one fold whose title is the values inside. Follow-up's own agents: one row a job with its model and
+  its switch; pressing the model opens the pickers, what the job needs and costs, and its limits.
 - **Rows** (`client/settings-rows.tsx`): `RowsCard` (`none`: what it says while no row draws anything), `Row`, `OpenRow` (opens in place, kept per device by its `id`),
   `SubRow` (one option of it) and `MoreRow` (the fold that names what is inside and counts what was changed). Settings
   search reads them as folds and settings (`scripts/settings-index.mjs`): a row whose title is data goes in `UNREAD_OK`,
@@ -221,7 +225,8 @@ follow the Display feed, so a switch flipped anywhere takes effect live without 
 | Progress runs | agents.json `enable_outside_runs` | `progress:read` |
 | Issue triage (id `issues`) | Display `enable_issues`, top of its section in Settings → Pull requests; **off by default** | `issues:read` (the Issues tab's read, every decision and Undo: zero GitHub issue reads while off, invariant 1012), `issues:tab` (the tab); tools `triage_issues`, `decide_issue` ([prs.md](prs.md#issues)) |
 | Wait for background jobs | agents.json `enable_wait` | `wait:run` |
-| Coordination tips | agents.json `enable_coordination_tips`, Settings → Agents under Wait for background jobs | `coordination:note` (a file several pieces of work change, in `update_obligation`'s reply), `coordination:how-to` (the how-to when a main agent runs a second agent), `coordination:load` (the load line in `sync_workspace`'s reply; task owners, quiet hand-offs and the load counts stay on, [workspaces.md](workspaces.md#tasks-obligations)) |
+| Keep tasks moving (id `tasks`) | agents.json `enable_keep_tasks`, its row in Settings → Agents | its nine parts (`part: "tasks"` in the registry: `coordination`, `task-links`, `task-movers`, `task-wakes`, `task-nudges`, `task-updates`, `landed-closes`, `turn-dispositions`, `parked-wakes`), each with its own field, switch and gates |
+| Tips to an agent that runs others (id `coordination`) | agents.json `enable_coordination_tips`, under Keep tasks moving | `coordination:note` (a file several pieces of work change, in `update_obligation`'s reply), `coordination:how-to` (the how-to when a main agent runs a second agent), `coordination:load` (the load line in `sync_workspace`'s reply; task owners, quiet hand-offs and the load counts stay on, [workspaces.md](workspaces.md#tasks-obligations)) |
 
 - **One switch, one write path.** Settings (`FeatureSwitch`, the first card of the feature's section, with
   `FeatureBody` muting the rest while it's off, but not while anything inside is live: a recording's bar raises
@@ -229,6 +234,9 @@ follow the Display feed, so a switch flipped anywhere takes effect live without 
   agent action `set_feature` (planned, then confirmed) all call `follow.set-feature`; `follow.features` (and the
   `features` action) reads every state with what it does and what off stops. The older per-feature writes
   (`set_display`'s fields, `set_wait_for_jobs`, `set_outside_runs`) still work and land in the same field.
+- **A switch over parts.** A feature with `part` is off while the switch it names is off, and keeps its own value: a part
+  turned off stays off when the switch comes back on. Turning a part on while its switch is off is refused with the
+  switch to turn on first, so nothing reads as done that isn't.
 - **Off keeps everything.** Settings, sources, notes, actions, rules and queued dispatches are kept; on again picks
   up where it was. The settings under a switch that's off stay editable, so a feature can be set up first.
 - **Findable.** Settings search indexes each `FeatureSwitch` by its registry label and what it does (`scripts/settings-index.mjs`), so "Sources" or "turn off Dispatch" lands on the switch.

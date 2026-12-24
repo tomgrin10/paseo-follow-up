@@ -138,7 +138,7 @@ async function hideShots({ shoot, call, n }) {
   // Settings while it is hidden: until when, and Show now.
   await call("follow.hide-still-needed", { hide: "2w" });
   for (const theme of ["light", "dark"]) await shoot(`still-needed-hide-settings-1440-${theme}`, DESKTOP, theme, async page => {
-    await page.setViewportSize(DESKTOP); await openSettingsAt(page, "agents", DESKTOP);
+    await page.setViewportSize(DESKTOP); await openSettingsAt(page, "agents", DESKTOP); await kit.openSettingsFold(page, /^Fixes pause after/);
     const line = page.getByText(/^Hidden until /).filter({ visible: true }).first();
     await line.waitFor({ timeout: 30_000 }); await line.scrollIntoViewIfNeeded(); await page.mouse.wheel(0, 200); await page.waitForTimeout(500);
     const dpr = await page.evaluate(() => devicePixelRatio), b = await line.boundingBox(), s = await page.getByRole("button", { name: "Show now" }).filter({ visible: true }).first().boundingBox();

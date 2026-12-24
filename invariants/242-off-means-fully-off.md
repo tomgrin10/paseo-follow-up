@@ -12,7 +12,7 @@
    on, so a kept document saying off could flash the pill). The switches live where what they touch lives: Settings →
    Display → In your chats (the pill, Cards in chats, Ask agents to state what they need, Agent cards,
    Questions you ask in chat), Where it shows (sidebar item, header button, Needs-you inbox), and Settings → Agents for
-   jobs that spend model usage on their own, each with its cost in plain words (`ROLE_COST`). Every one is a Display
+   jobs that spend model usage on their own, each with its cost in plain words (`ROLE_COST`; under the job's model). Every one is a Display
    field, so agents set it with `set_display`, and every field defaults on, so upgrades keep today's behaviour.
    - **One switch per big feature** (`one-switch-per-big-feature`): how off is reached for a big feature. Each big
      feature (Dispatch, Compass, the Overseer, AI priority, Summaries, Progress runs, Wait for background jobs) has one
@@ -27,4 +27,7 @@
      `tests/features-contract.test.ts`). 2026-12-05, the developer: "make it easier to turn off and on completely big features in
      follow-up, like dispatch and compass - I imagine a single toggle at their sections in the settings turning them on
      and off completely" ([docs/settings.md](docs/settings.md#feature-switches)).
+   - **A part is off while its switch is** (`part` in the registry). Keep tasks moving (`enable_keep_tasks`) is over nine
+     task features that each keep their own field and gates: off stops all nine, on again brings back only the ones that
+     were on, and `set_feature` refuses to turn a part on while its switch is off.
    2026-12-03: a user asked how to switch Summaries off, and neither the Summary nor the chat's brief card had a switch. Guarded by `tests/off-means-fully-off.test.ts` (the registry covers every gate, off stops work and surfaces, on restores), `tests/about.test.ts` and `tests/brief-timeline.test.ts`.

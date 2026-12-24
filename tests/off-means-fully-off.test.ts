@@ -207,6 +207,34 @@ test("the switches read the stores they always had, and write through one place"
   assert.deepEqual(display, { enable_compass: true });
 });
 
+test("a switch over parts turns them all off, and a part turned off stays off when it comes back", async () => {
+  let agents: Record<string, unknown> = {};
+  const features = new FeatureSwitches({
+    display: async () => ({}), agents: async () => agents, install: async () => "existing",
+    writeDisplay: async () => {}, writeAgents: async (field, value) => { agents = { ...agents, [field]: value }; },
+  });
+  const parts = FEATURES.filter(f => f.part === "tasks");
+  assert.ok(parts.length > 1);
+  const gates = async () => Object.fromEntries(await Promise.all(parts.flatMap(f => f.gates).map(async g => [g.id, await features.gate(g.id)] as const)));
+  const all = (on: boolean) => Object.fromEntries(parts.flatMap(f => f.gates).map(g => [g.id, on]));
+  await features.set("task-nudges", false);
+  const mine = await gates();
+  assert.ok(parts.find(f => f.id === "task-nudges")!.gates.every(g => mine[g.id] === false));
+
+  const heard = new Map<string, boolean>(); features.onSet((id, on) => heard.set(id, on));
+  await features.set("tasks", false);
+  assert.deepEqual(await gates(), all(false), "off stops every part's work");
+  assert.deepEqual(parts.map(f => heard.get(f.id)), parts.map(() => false), "each part's own listener hears it");
+
+  // On inside a switch that is off would read as done and change nothing.
+  await assert.rejects(features.set("task-wakes", true), /Keep tasks moving, which is off\. Turn on tasks first\./);
+  assert.equal("enable_task_wakes" in agents, false, "nothing was written");
+
+  heard.clear(); await features.set("tasks", true);
+  assert.deepEqual(await gates(), mine, "on brings back what was on, and the part turned off stays off");
+  assert.equal(heard.get("task-nudges"), false); assert.equal(heard.get("task-wakes"), true);
+});
+
 test("off takes the feature's tools from agents: never offered, refused on call; on gives them back", () => {
   assert.deepEqual(featureToolsOff({}), OFF_FIRST_TOOLS);
   const off = featuresOff({ enable_dispatch: false, enable_compass: false });

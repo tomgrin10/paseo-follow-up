@@ -687,7 +687,7 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
   - **Old tasks ask "Still needed?"** (invariants `one-row-for-old-tasks` 1165, `tasks-are-never-dropped-silently`
     1165.2; `shared/still-needed.ts`, `client/still-needed.tsx`). A task can wait weeks on purpose, so nothing drops one
     by itself, but a task nobody touched for weeks usually outlived its reason and keeps its workspace from finishing.
-    An open task with no change for the setting's days (Settings → Agents → With your agents → Ask about tasks
+    An open task with no change for the setting's days (Settings → Agents → Ask about tasks
     untouched for: 1 week, 2 weeks, 30 days, 60 days or Never; 2 weeks by default; the host document `questions`,
     `still_needed_after`) is quiet. Never turns it off like any other surface: no row, no task read
     (`stillNeededList` reads nothing), and tasks are left alone as before the setting. A change is any agent write (`updatedAt`: every status move goes through

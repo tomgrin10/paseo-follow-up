@@ -244,9 +244,9 @@ Settings (the gear on Home, or ⌘K → **Follow-up: settings**) has six pages:
   and the release notes, and where its reports go.
 - Connections: GitHub's sign-in, the Assistant on Slack and Telegram, the tools your day is read from with this week's
   plan and when they are read, the MCP endpoint, Send to Paseo, and the plugins Follow-up works well with.
-- Agents: which projects and workspaces Follow-up follows, auto-send, the weekly archive review, what agents do while a
-  question waits, approving prompts for agents in Bypass or Full access, and the helper agents with their switches,
-  models and costs (Dispatch is the role that starts Dispatch's work).
+- Agents: which projects and workspaces Follow-up follows, sending fixes, keeping tasks moving (one switch, with its nine
+  parts under it), what agents do while a question waits, approving prompts for agents in Bypass or Full access, one fold
+  for the rest (pausing fixes, old tasks, the archive review), and the helper agents with their switches, models and costs (Dispatch is the role that starts Dispatch's work).
 - Pull requests: the Pull requests page and its Issues tab, how each repository ships PRs (GitHub or Graphite, the merge
   method, how agents handle review comments: fix and reply, fix only so people write every GitHub comment, or off), who
   **Add reviewers** asks, with a default for every repository and a list per repository, and PR statistics.
