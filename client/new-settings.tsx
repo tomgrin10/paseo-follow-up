@@ -211,7 +211,7 @@ function TeamInput({ theme, compact, value, onChange }: { theme: Theme; compact:
 /** The base a new worktree starts from, per project; empty is the repository's default branch. */
 function BasesSection({ theme, compact }: { theme: Theme; compact: boolean }) {
   const tr = useText();
-  // A project picked here stays until the page closes, so its branch can be typed.
+  // A project picked here, or one whose branch was just cleared, stays until the page closes, so a branch can be typed.
   const [added, setAdded] = useState<readonly string[]>([]);
   const query = useNewSettings(); const change = useSettingsChange();
   const view = query.data;
@@ -225,7 +225,7 @@ function BasesSection({ theme, compact }: { theme: Theme; compact: boolean }) {
   return <SettingsSection title={tr("settings.bases.bases")} info={tr("settings.bases.theBranchANewWorktreeStartsFrom")}>
     <RowsCard theme={theme}>
       <PagedRows items={own} theme={theme} compact={compact} noun="projects" row={p => <BaseRow key={p.id} theme={theme} compact={compact} name={called(p)} saved={baseOf(p.id)} busy={change.isPending}
-        onSave={(base, done) => change.mutate({ bases: { [p.id]: base || null } }, { onSuccess: done })} />} />
+        onSave={(base, done) => { if (!base) setAdded(old => [...old, p.id]); change.mutate({ bases: { [p.id]: base || null } }, { onSuccess: done }); }} />} />
       <Row {...look} title={tr("settings.bases.elsewhere")} line={tr("settings.bases.defaultBranch")} />
       <RepoAdd {...look} projects id="dispatch.base" label={tr("settings.bases.another")} repos={worktrees.filter(p => !own.includes(p)).map(called)} onPick={name => { const p = worktrees.find(x => called(x) === name); if (p) setAdded(old => [...old, p.id]); }} />
     </RowsCard>

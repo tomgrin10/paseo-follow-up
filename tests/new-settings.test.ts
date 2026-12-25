@@ -146,3 +146,20 @@ test("on a computer an action drags by its handle, and the arrow keys on it move
   assert.equal(sent().length, n, "a press that goes nowhere sends nothing");
   r.unmount();
 });
+
+test("a project whose branch is cleared keeps its row until the page closes", async () => {
+  let bases = view().bases;
+  rpc.reply = (name: string, input: unknown) => {
+    if (name === "follow.set-dispatch-settings") { const sent = (input as { bases: Record<string, string | null> }).bases; bases = bases.filter(b => sent[b.projectId] !== null); }
+    return name.includes("dispatch-settings") ? view({ bases }) : { actions: effectiveActions(null), edited: false };
+  };
+  let r!: ReturnType<typeof create>;
+  await act(async () => { r = create(createElement(QueryClientProvider, { client: testQueryClient() }, createElement(NewWorkCategory, { theme, compact: true }))); }); await tick();
+  const field = () => r.root.findAll(n => typeof n.type !== "string" && n.props.accessibilityLabel === "Base for acme/web" && typeof n.props.onChangeText === "function")[0];
+  await act(async () => { (field()!.props.onChangeText as (v: string) => void)(""); });
+  await act(async () => { (field()!.props.onSubmitEditing as () => void)(); }); await tick(); await tick();
+  assert.deepEqual(bases, [], "it was cleared");
+  assert.ok(field(), "its row is still there");
+  assert.equal(field()!.props.value, "");
+  r.unmount();
+});

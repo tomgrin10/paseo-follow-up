@@ -679,7 +679,7 @@ export default texts(() => ({
     routing: {
       "learned": ["Learned: {{count}} started in {{project}}.", "Settings → Dispatch → Where work goes. Under a Linear team without a rule whose issues went to one project so far."],
       "aLinearTeam": ["A Linear team", "Settings → Dispatch → Where work goes. The row that adds a rule for a team."],
-      "whichProjectStartsAnIssueSWork": ["Which project {{dispatch}} starts an issue's work in. A link to a repository and an issue that already has a workspace go there; otherwise the team's rule, then where the team's past work went, then the rule below. When {{dispatch}} isn't sure it asks, and your pick is saved as the team's rule.",
+      "whichProjectStartsAnIssueSWork": ["Which project {{dispatch}} starts an issue's work in. A link to a repository and an issue that already has a workspace go there; otherwise the team's rule, then where the team's past work went, then Everything else. When {{dispatch}} isn't sure it asks, and your pick is saved as the team's rule.",
         "Settings → Dispatch → Where work goes. Help popover paragraph explaining how Dispatch chooses a project from team rules, learned history and the fallback setting. {{dispatch}} is the Dispatch product name; keep the name unchanged."],
       "whereWorkGoes": ["Where work goes",
         "Settings → Dispatch → Where work goes. Section heading above Dispatch's project-routing rules."],
