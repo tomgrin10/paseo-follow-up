@@ -62,8 +62,13 @@ export function ShippingSettings({ theme, compact }: { theme: Theme; compact: bo
   const read = useRpc(prWorkflowRpc); const write = useRpc(setPrWorkflowRpc); const cache = useQueryClient(); const toast = useToast();
   const query = useQuery({ queryKey: shippingKey, queryFn: () => read({}), staleTime: 60_000 });
   const recheck = useMutation({ mutationFn: () => read({ refresh: true }), onSuccess: v => { cache.setQueryData(shippingKey, v); toast.show("Checked again", { variant: "success" }); }, onError: e => toast.error(errorText(e)) });
+  // One known only from its pick leaves the answer once it is back on the rule: its row stays, on the rule, and a new
+  // pick puts it back in the copy, so it shows in the click's frame like any other's.
+  const seen = useRef<Record<string, RepoWorkflowView>>({}).current;
+  const onRule = (v: PrWorkflowView, row: RepoWorkflowView) => shippingShown({ ...v, repos: [row] }, { repo: row.repo, workflow: null, mergeQueue: null }).repos;
   const saving: SettingSpec<PrWorkflowView, Write & { toast?: string }, PrWorkflowView> = {
-    queryKey: shippingKey, write: (input: Write & { toast?: string }) => { const { toast: _, ...rest } = input; return write(rest); }, apply: shippingShown,
+    queryKey: shippingKey, write: (input: Write & { toast?: string }) => { const { toast: _, ...rest } = input; return write(rest); },
+    apply: (v, i) => { const gone = i.repo && !v.repos.some(r => r.repo === i.repo) && seen[i.repo]; return shippingShown(gone ? { ...v, repos: [...v.repos, ...onRule(v, gone)] } : v, i); },
     onSuccess: (v, input) => { if (input.toast) toast.show(input.toast, { variant: "success" }); void cache.invalidateQueries({ queryKey: ["follow-up", "workspace"] });
       // Review lives in the reviewer-settings payload too, which Needs you reads: set it now, then fetch it again.
       // From the copy on screen, not this reply: an older one landing last must not put its rules back.
@@ -77,10 +82,8 @@ export function ShippingSettings({ theme, compact }: { theme: Theme; compact: bo
   const [added, setAdded] = useState<readonly string[]>([]);
   const look = { theme, compact };
   const listed = (r: RepoWorkflowView) => r.workflowFrom === "repo" || queueLineShown(r) || !!r.deploy || added.includes(r.repo);
-  // One known only from its pick leaves the answer once it is back on the rule: its row stays, on the rule.
-  const seen = useRef<Record<string, RepoWorkflowView>>({}).current;
   for (const r of data?.repos ?? []) seen[r.repo] = r;
-  const shown = Object.values(seen).flatMap(r => data!.repos.includes(r) ? listed(r) ? r : [] : added.includes(r.repo) ? shippingShown({ ...data!, repos: [r] }, { repo: r.repo, workflow: null }).repos : []);
+  const shown = Object.values(seen).flatMap(r => data!.repos.includes(r) ? listed(r) ? r : [] : added.includes(r.repo) ? onRule(data!, r) : []);
   return <SettingsSection title={tr("settings.shipping.title")} info={shippingInfo(data)}>
     {query.isPending && <SettingsSkeleton rows={2} control="select" c={c} label="Loading how PRs ship" />}
     {query.error && <SettingsCard><SettingsAction label="Couldn't load how PRs ship" hint={errorText(query.error)} actionLabel="Retry" onPress={() => void query.refetch()} /></SettingsCard>}
