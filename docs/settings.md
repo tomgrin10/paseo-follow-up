@@ -23,7 +23,7 @@
   2.9.1; one of yours in settings sync): Follow-up's row with the other rows as buttons ([client.md](client.md#one-row)).
   Settings → Display → Sidebar's first choice writes it; while Follow-up's row is off the
   sidebar shows the rows that are on and the choice waits for that row (`oneRowOn`, `oneRowChosen`);
-  a row ticked or unticked there meanwhile saves `four`, the choice it is shown with;
+  a row ticked or unticked there meanwhile keeps a saved choice, and saves `four`, as it is shown, when nothing is saved;
   `set_display` sets it with `{ values: { sidebar_rows: "four" } }`, and still takes 2.9.0's
   `enable_one_sidebar_row` (true one, false four) for a release. 2.9.0's key had a schema default of false, which
   Paseo wrote to disk on any Display save, so it couldn't tell a choice from the default; it is dropped on read.
@@ -98,7 +98,7 @@
   an index and a reader ([client](client.md#the-new-workspace-view-beta), invariant 220). Off draws the view as before.
   Settings → Display → Opening; `set_display` sets it. The 2.7 betas' keys
   (`enable_new_workspace_view`, `use_previous_workspace_view`) are never read, so an update starts with it off.
-- **Show Follow-up beside the chat** is the Display field `enable_dock_beside_chat` (default on): every chat Follow-up
+- **Show Follow-up beside a chat** is the Display field `enable_dock_beside_chat` (default on): every chat Follow-up
   opens (a sidebar row on the chat setting, Home's Enter and Open, Open chat in the workspace view's More and its tab)
   docks the workspace view in the side panel beside it; off opens the chat alone (`rowOpenSteps`' `dock`,
   `dockBesideChat` in `client/open-steps.ts`). Settings → Display → Opening, under the select.

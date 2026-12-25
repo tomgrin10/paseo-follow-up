@@ -50,8 +50,8 @@ sidebar, with your pinned workspaces on top and status counts you tap to filter.
 idle for longer than a day, week or month, unless they need you. Filter to one project, or with several hosts to one
 host, and every list, count and Catch up shows only its work, with one quiet line saying how many need you elsewhere.
 Mark a workspace important and its rows lead Needs you. Follow-up takes one sidebar row, with buttons for Catch up,
-Dispatch, Pull requests and Settings (turn One row off in Settings → Display for four rows), and on Paseo 0.21
-Use it, under Settings → Display → Sidebar, makes it the whole sidebar in one click.
+Dispatch, Pull requests and Settings (choose A row each under Settings → Display → Sidebar for four rows), and on
+Paseo 0.21 Use it, in the same place, makes it the whole sidebar in one click.
 
 Running Paseo on more than one machine? Follow-up acts as one across them. Home, Catch up, the sidebar and every count
 are one list across your hosts, and each row acts on its own host. There's one Assistant, on one host (its header says
