@@ -52,7 +52,7 @@ const NOT_AGENT_BOUND: Record<string, string> = {
   "morning-brief-settings.tsx|\"Time zone\"": "a setting",
   "new-settings.tsx|{tr(\"settings.routing.teamKey\")}": "a setting",
   "new-settings.tsx|{tr(\"settings.bases.baseFor\", { name: name }": "a setting",
-  "repo-add.tsx|{tr(\"settings.repos.search\")}": "a settings filter",
+  "repo-add.tsx|{search}": "a settings filter",
   "pr-stats-settings.tsx|{teamKind === \"people\" ? tr(\"settings.stats.teamLogins\") : tr(\"settings.stats.gitHubTeamOrgSlug\")}": "a setting",
   "pr-stats-settings.tsx|{tr(\"settings.stats.hiddenFromStatsLogins\")}": "a setting",
   "rename.tsx|\"New name\"": "a workspace title",

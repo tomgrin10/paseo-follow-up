@@ -126,3 +126,17 @@ export function ChipGroup({ label, options, value, onChange, theme, compact, non
       })}
     </View>;
 }
+
+/** The last row of a list: a plus that opens what adds to it. `children` gets a way to close it once something was added. */
+export function AddRow({ theme, compact, id, label, children }: Look & { id: string; label: string; children: (done: () => void) => ReactNode }) {
+  const c = theme.colors; const t = text(c, compact);
+  const { open, toggle } = useFold(id, false);
+  return <View style={{ borderTopWidth: 1, borderTopColor: c.border }}>
+    <FoldButton open={open} onToggle={toggle} label={label} theme={theme} chevron="end"
+      style={(hovered, pressed) => [pad(compact), { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 44, backgroundColor: pressed || hovered ? c.surface2 : "transparent" }]}>
+      <Icon name="Plus" size={14} color={c.foregroundMuted} />
+      <Text style={[t.meta, { flex: 1, minWidth: 0 }]}>{label}</Text>
+    </FoldButton>
+    {open && children(toggle)}
+  </View>;
+}

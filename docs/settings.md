@@ -186,6 +186,10 @@
   The page's switch and Issue triage (its options open while it is on), How they ship, Reviewers and Statistics. Each of
   the last three names the repositories set differently and ends with one search that adds another (`RepoAdd`,
   `client/repo-add.tsx`), so a long list of repositories never shows at once.
+- **Dispatch** (`client/new-settings.tsx`): its switch, then what it offers in its order (a row drags by its handle on a
+  computer, moves with the arrow keys on it, and opens to Move up, Move down, Reset and Delete; the ones switched off sit
+  in one fold), where work goes (rules and what it learned in one list, and a row that adds a Linear team) and where new
+  branches start from (only the projects with a branch of their own).
 - **Rows** (`client/settings-rows.tsx`): `RowsCard` (`none`: what it says while no row draws anything), `Row`, `OpenRow` (opens in place, kept per device by its `id`),
   `SubRow` (one option of it) and `MoreRow` (the fold that names what is inside and counts what was changed). Settings
   search reads them as folds and settings (`scripts/settings-index.mjs`): a row whose title is data goes in `UNREAD_OK`,
@@ -236,8 +240,7 @@ follow the Display feed, so a switch flipped anywhere takes effect live without 
 | Tips to an agent that runs others (id `coordination`) | agents.json `enable_coordination_tips`, under Keep tasks moving | `coordination:note` (a file several pieces of work change, in `update_obligation`'s reply), `coordination:how-to` (the how-to when a main agent runs a second agent), `coordination:load` (the load line in `sync_workspace`'s reply; task owners, quiet hand-offs and the load counts stay on, [workspaces.md](workspaces.md#tasks-obligations)) |
 
 - **One switch, one write path.** Settings (`FeatureSwitch`, the first card of the feature's section, with
-  `FeatureBody` muting the rest while it's off, but not while anything inside is live: a recording's bar raises
-  `useLiveInside` from `client/live-inside.ts`, and a focused field counts too; the job rows' switches in Settings → Agents), the usage page and the
+  nothing under it while it's off; the job rows' switches in Settings → Agents), the usage page and the
   agent action `set_feature` (planned, then confirmed) all call `follow.set-feature`; `follow.features` (and the
   `features` action) reads every state with what it does and what off stops. The older per-feature writes
   (`set_display`'s fields, `set_wait_for_jobs`, `set_outside_runs`) still work and land in the same field.
@@ -245,7 +248,7 @@ follow the Display feed, so a switch flipped anywhere takes effect live without 
   turned off stays off when the switch comes back on. Turning a part on while its switch is off is refused with the
   switch to turn on first, so nothing reads as done that isn't.
 - **Off keeps everything.** Settings, sources, notes, actions, rules and queued dispatches are kept; on again picks
-  up where it was. The settings under a switch that's off stay editable, so a feature can be set up first.
+  up where it was. The settings under a switch that's off aren't drawn; agents can still change them.
 - **Findable.** Settings search indexes each `FeatureSwitch` by its registry label and what it does (`scripts/settings-index.mjs`), so "Sources" or "turn off Dispatch" lands on the switch.
 - **Settings stay reachable to agents.** Off takes only the tools that do the feature's work; reading and changing its
   settings (`compass`, `set_compass`, `dispatch_actions`, `set_dispatch_settings`…) still work.

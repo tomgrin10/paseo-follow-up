@@ -140,10 +140,10 @@ export const FIELD_PLACE: Record<string, string | string[] | { none: string }> =
   "set_pr_stats.enable_stack_aware": "reviewers.statistics.start-a-stacked-pull-request-s-clock-when-its-turn-comes",
   "save_reviewers.reviewers": ["reviewers.reviewers.everywhere", "reviewers.reviewers"],
   // Dispatch.
-  "set_dispatch_actions.change": "new.actions",
-  "set_dispatch_settings.rules": ["new.where-work-goes.add-a-rule", "new.where-work-goes.its-project"],
+  "set_dispatch_actions.change": ["new.what-it-offers-in-this-order", "new.what-it-offers-in-this-order.reset-all-to-built-in"],
+  "set_dispatch_settings.rules": ["new.where-work-goes.its-key", "new.where-work-goes.its-project"],
   "set_dispatch_settings.noTeam": "new.where-work-goes.everything-else",
-  "set_dispatch_settings.bases": "new.bases",
+  "set_dispatch_settings.bases": "new.new-branches-start-from",
   // Connections.
   "set_brief_settings.sweepAt": "brief.what-decides-your-order.read-my-sources",
   "set_brief_settings.since": "brief.what-decides-your-order.what-changed-counts-from",
@@ -317,6 +317,9 @@ export const MOVED: Record<string, string> = {
   "agents.telegram.telegram": "brief.telegram",
   "agents.telegram": "brief.telegram",
   "agents.telegram.talk-to-your-assistant-on-telegram": "brief.telegram",
+  "new.actions": "new.what-it-offers-in-this-order",
+  "new.bases": "new.new-branches-start-from",
+  "new.where-work-goes.add-a-rule": "new.where-work-goes.its-key",
   "new.sidebar": "display.sidebar",
   "new.sidebar.dispatch-in-the-sidebar": "display.sidebar.its-buttons",
   "display.opening-from-the-sidebar-and-home.show-follow-up-beside-the-chat": "display.opening.show-follow-up-beside-a-chat",

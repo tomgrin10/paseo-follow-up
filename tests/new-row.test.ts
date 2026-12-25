@@ -76,7 +76,7 @@ test("off still leaves Dispatch reachable: Home's + New, ⌘K and the key open i
   assert.match(display, /inTheSidebar"\)\} info=\{\[tr\("app\.sidebarRows\.info"\), tr\("app\.sidebarRows\.paseoOrder"\), dispatchOn && values\.enable_new_sidebar_row !== false && tr\("app\.sidebarRows\.paseoNewRow"/);
   assert.match(english("app.sidebarRows.paseoOrder"), /To reorder these rows.*Paseo Settings → Sidebar/);
   assert.match(english("app.sidebarRows.paseoNewRow", { dispatch: NEW_NAME }), /Paseo Settings → Sidebar → Header/);
-  assert.match(page, /ROW_POINTER/); assert.doesNotMatch(page, /enable_new_sidebar_row|useNewRowSetting/);
+  assert.doesNotMatch(page, /enable_new_sidebar_row|useNewRowSetting/);
 });
 
 /**
