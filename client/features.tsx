@@ -63,13 +63,13 @@ export function useFeatures(host: LineHost | null = null) {
   return { query, change };
 }
 
-/** One feature's state from `useFeatures`, or its live Display value until that read lands. `host`: that host's switch, off until its read lands. */
-export function useFeature(id: FeatureId, host: LineHost | null = null): { state: FeatureState | null; on: boolean; busy: boolean; set: (on: boolean) => void } {
+/** One feature's state from `useFeatures`, or its live Display value until that read lands. `host`: that host's switch, off until its read lands. `unread`: nothing has said yet whether it is on. */
+export function useFeature(id: FeatureId, host: LineHost | null = null): { state: FeatureState | null; on: boolean; unread: boolean; busy: boolean; set: (on: boolean) => void } {
   const { query, change } = useFeatures(host);
   const here = useFeatureOn(id), live = host ? false : here;
   const state = query.data?.features?.find(f => f.id === id) ?? null;
   const pending = change.isPending && change.variables?.id === id ? change.variables.on : null;
-  return { state, on: pending ?? state?.on ?? live, busy: change.isPending, set: on => change.mutate({ id, on }) };
+  return { state, on: pending ?? state?.on ?? live, unread: query.isPending && (!!host || !displayValues()), busy: change.isPending, set: on => change.mutate({ id, on }) };
 }
 
 /**
