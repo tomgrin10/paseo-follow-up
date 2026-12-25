@@ -250,7 +250,7 @@ export class AgentReader {
       const listed = file.servers[s.name]; const held = down.has(s.name) ? undefined : this.listHeld.get(s.name);
       const old = s.host === "pi" && this.piOld;
       const note = old ? piTooOld() : held?.message ?? this.listErrors.get(s.name) ?? (listed ? (listed.tools.length ? null : "Only has tools that change things, so the brief stays away.") : FOUND_NOT_LISTED);
-      return { name: s.name, host: s.host, connector: s.connector, enabled: true, connected: s.state === "connected" && !down.has(s.name), ...(down.has(s.name) ? { unchecked: this.claudeDown! } : {}), ...(held ? { heldUntil: held.until } : {}), authenticated: s.state !== "sign-in", oauth: s.state === "sign-in", quarantined: false,
+      return { name: s.name, host: s.host, connector: s.connector, enabled: true, connected: s.state === "connected" && !down.has(s.name), ...(down.has(s.name) ? { unchecked: this.claudeDown! } : {}), ...(held ? { heldUntil: held.until, heldRetry: held.retry } : {}), authenticated: s.state !== "sign-in", oauth: s.state === "sign-in", quarantined: false,
         action: old ? "pending" : s.state === "sign-in" ? "login" : s.state === "pending" ? "pending" : null, summary: note, listError: this.listErrors.get(s.name) ?? null, tools: listed?.tools.length ?? 0, listed: old || !!listed };
     });
   }
@@ -303,7 +303,7 @@ export class AgentReader {
   /** Whether listings that waited still do, asked without listing: what holds them now, on their rows too. */
   async listingHold(): Promise<Hold | null> {
     const hold = await this.d.jobs.hold({ provider: "claude", model: await this.model() }, STEP_AFTER_READ);
-    if (hold) for (const s of this.listHeld.keys()) this.listHeld.set(s, new HeldError(hold.why, hold.until));
+    if (hold) for (const s of this.listHeld.keys()) this.listHeld.set(s, new HeldError(hold));
     return hold;
   }
 
