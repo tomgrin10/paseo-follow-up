@@ -1,1 +1,0 @@
-- Follow-up takes your time zone from the device you use, not from any browser that opens Paseo, so the morning brief and "tonight" stay on your clock.

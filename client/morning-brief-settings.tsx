@@ -30,7 +30,7 @@ import { Field } from "./field";
 import { EndpointFold } from "./mcp-endpoint";
 import { useText } from "./i18n";
 import { dateText } from "../shared/kept-intl";
-import { resetLabel } from "../shared/usage";
+import { heldLine } from "../shared/held";
 
 export const briefSettingsKey = ["follow-up", "brief-settings"];
 export const briefSourcesKey = ["follow-up", "brief-sources"];
@@ -72,7 +72,7 @@ export const slackInput = (rows: readonly BriefSource[]) => rows.find(r => r.rec
 /** What a row says: what it is for and when it was read, or what is wrong. */
 function inputLine(row: BriefSource, tr: Tr): string {
   if (row.on && bad(row)) return row.detail ?? tr(row.health === "sign-in" ? "settings.connections.signIn" : "settings.connections.failed");
-  if (row.on && row.heldUntil && row.detail) return tr("settings.hints.heldUntil", { why: row.detail, time: resetLabel(row.heldUntil, Date.now())! });
+  if (row.on && row.heldUntil && row.detail) return heldLine({ why: row.detail, until: row.heldUntil, retry: row.heldRetry }, Date.now());
   if (!row.on) return row.detail ?? (row.kind === "ask" ? tr(row.asked ? "settings.connections.askOff" : "settings.connections.askNew") : tr("settings.connections.off"));
   const role = inputRole(row), asked = row.kind === "ask" ? row.asked : null;
   return [asked && !asked.preview && !asked.error ? tr("settings.connections.asked", { count: asked.items.length }) : tr(role === "Sets your priorities" ? "settings.connections.order" : role === "Doc places" ? "settings.connections.docs" : "settings.connections.background"),

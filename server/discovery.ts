@@ -9,7 +9,7 @@ import { backgroundCount, isLive, waitingCount } from "../shared/agent-load";
 import { PR_URLS_IN_TEXT, prKeyOf, refOf, samePrKey } from "../shared/forge";
 
 export type History = { candidates: string[]; goal: string | null; complete: boolean; error: string | null };
-export type DiscoveredWorkspace = { id: string; title: string; mainAgentId: string; /** Set when mainAgentId is a live successor to this closed or gone main agent. */ replacesMainAgentId?: string; /** The replacement is the original main agent taking the workspace back (Workspace.handover). */ handBack?: boolean; /** The recorded main agent reads "closed" right now. */ mainClosed?: boolean; messageAt: string | null; repo?: string | null; projectId?: string | null; enable_default_tracking?: boolean; history?: History; contributorAgentIds?: string[]; submissions?: Submission[]; artifacts?: Artifact[]; /** In the active scope (see workspaceActive). Undefined means unknown, treated as active. */ active?: boolean };
+export type DiscoveredWorkspace = { id: string; title: string; mainAgentId: string; /** Set when mainAgentId is a live successor to this closed or gone main agent. */ replacesMainAgentId?: string; /** The replacement is the original main agent taking the workspace back (Workspace.handover). */ handBack?: boolean; /** The recorded main agent reads "closed" right now. */ mainClosed?: boolean; messageAt: string | null; repo?: string | null; projectId?: string | null; enable_default_tracking?: boolean; history?: History; contributorAgentIds?: string[]; /** Who stays a contributor when the row is applied, given who is one by then (server/directory.ts contributorsBy). A function, so the engine's row key leaves it out. */ settleContributors?: (workspaceId: string, listed: string[], current: readonly string[]) => string[]; submissions?: Submission[]; artifacts?: Artifact[]; /** In the active scope (see workspaceActive). Undefined means unknown, treated as active. */ active?: boolean };
 
 export { interruptionHold };
 
@@ -158,7 +158,7 @@ export function applyDiscovery(state: State, discovered: DiscoveredWorkspace[], 
     if (w.mainAgentId !== row.mainAgentId || w.archived) continue;
     // A new main agent, or a new message to the gone one, means its conversation can be tried again.
     if (w.goneAgent && (w.goneAgent.agentId !== w.mainAgentId || (row.messageAt && row.messageAt > w.goneAgent.at))) w.goneAgent = null;
-    if (row.contributorAgentIds) w.contributorAgentIds = row.contributorAgentIds;
+    if (row.contributorAgentIds) w.contributorAgentIds = row.settleContributors ? row.settleContributors(w.id, row.contributorAgentIds, w.contributorAgentIds ?? []) : row.contributorAgentIds;
     // What an agent said it is working on leaves with the agent (shared/now.ts).
     if (w.milestones) for (const id of Object.keys(w.milestones)) if (id !== w.mainAgentId && !w.contributorAgentIds?.includes(id)) delete w.milestones[id];
     if (!w.enable_tracking && followsByDefault(state, row)) { if (startsWithAutoSend(state, w)) turnAutoSendOn(w, now); else w.enable_auto_sends = false; w.enable_tracking = true; }

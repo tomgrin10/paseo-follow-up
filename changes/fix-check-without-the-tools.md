@@ -1,1 +1,0 @@
-- An agent asked at the end of its turn to update Follow-up no longer gives up when it can't find Follow-up's tools: the check says where they are, and another way when they really are missing.

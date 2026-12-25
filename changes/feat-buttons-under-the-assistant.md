@@ -1,1 +1,0 @@
-- On Slack and Telegram, a decision your Assistant puts to you has a button per option under its message. Press one and it's recorded; the message says what you chose.
