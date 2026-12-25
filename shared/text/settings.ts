@@ -1302,7 +1302,7 @@ export default texts(() => ({
         "Hint under Settings → Pull requests → Other repositories: which repositories that workflow choice covers."],
       briefNudge: ["One short extra turn when an agent stops without saying.",
         "Hint under Settings → Agents → Ask agents to say what they need: what the switch does and what it costs."],
-      waitHost: ["New Claude sessions are told to, and to end the turn instead of waiting.",
+      waitHost: ["New Claude sessions are told to run long commands in the background and end the turn instead of waiting.",
         "Hint under Settings → Agents → Use Paseo background jobs (Paseo 0.16 and later)."],
       permissions: ["It runs unattended, so pick a mode that doesn't prompt.",
         "Hint under a Follow-up agent's Permissions choice (Settings → Agents → Follow-up's own agents)."],

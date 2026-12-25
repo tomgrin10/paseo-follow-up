@@ -16,7 +16,7 @@ import { SECRET_LIFETIMES, secretLifetimeOf, type SecretLifetime } from "../shar
 import { DEFAULT_MAX_AUTO_SENDS, MAX_AUTO_SENDS_RANGE } from "../shared/send-decision";
 import { workspaceRows, workspaceState, type WorkspaceSetting } from "../shared/settings-nav";
 import { STILL_NEEDED_CHOICES, hideStillNeeded, stillNeededOf, stillNeededValues, type StillNeededAfter } from "../shared/still-needed";
-import { WAIT_NOT_ATTACHED, waitNote, waitSwitchCopy } from "../shared/wait";
+import { WAIT_HOST_NOTE, WAIT_NOT_ATTACHED, waitNote, waitSwitchCopy } from "../shared/wait";
 import { AgentSettings, agentSettingsKey } from "./agents";
 import { FeatureSwitch, featuresKey, useFeature, useFeatures } from "./features";
 import { Field } from "./field";
@@ -231,7 +231,7 @@ export function MoreRows({ theme, compact, data, change, questions }: Look & { d
   const hiddenUntil = q && stillNeededValues(q.values, Date.now()).still_needed_hidden_until;
   const date = hiddenUntil && dateText(new Date(hiddenUntil), "en-US", { month: "short", day: "numeric" });
   const wait = agents?.wait, runs = agents?.outsideRuns?.seen ? agents.outsideRuns : null;
-  const changed = [days !== DEFAULT_DAYS, atOnce !== DEFAULT_MAX_AUTO_SENDS, !!still && still !== "14d", !!life && life !== "30d", !!wait && !wait.enable_wait, !!runs && !runs.enabled, !!review].filter(Boolean).length;
+  const changed = [days !== DEFAULT_DAYS, atOnce !== DEFAULT_MAX_AUTO_SENDS, !!still && still !== "14d", !!life && life !== "30d", !!hiddenUntil, !!wait && !wait.enable_wait, !!runs && !runs.enabled, !!review].filter(Boolean).length;
   const title = [tr("settings.agents.moreFixes", { quiet: tr("settings.following.days", { count: days }), atOnce }),
     still && (still === "never" ? tr("settings.agents.moreTasksNever") : tr("settings.agents.moreTasks", { after: tr(STILL_NEEDED_KEYS[still]) })),
     life && (life === "archive" ? tr("settings.agents.moreSecretsArchive") : tr("settings.agents.moreSecrets", { for: tr(SECRET_LIFETIME_KEYS[life]) }))].filter(Boolean).join(" · ");
@@ -282,8 +282,8 @@ export function WaitRow({ theme, compact }: Look) {
   });
   const wait = query.data?.wait;
   if (!wait) return null;
-  const copy = waitSwitchCopy(wait), note = waitNote(wait);
-  return <SubRow {...look} label={copy.title} hint={copy.hint} below={note && wait.enable_wait && wait.reason !== "host" ? <Text accessibilityRole="alert" style={[t.meta, { color: c.statusWarning }]}>{`${WAIT_NOT_ATTACHED} ${note}`}</Text> : null}>
+  const copy = waitSwitchCopy(wait), host = !!wait.host, note = host ? WAIT_HOST_NOTE : waitNote(wait);
+  return <SubRow {...look} label={copy.title} hint={copy.hint} below={host ? <Text style={t.meta}>{note}</Text> : note && wait.enable_wait ? <Text accessibilityRole="alert" style={[t.meta, { color: c.statusWarning }]}>{`${WAIT_NOT_ATTACHED} ${note}`}</Text> : null}>
     <Switch {...look} label="" accessibilityLabel={copy.title} value={wait.enable_wait} onChange={value => change.mutate(value)} />
   </SubRow>;
 }

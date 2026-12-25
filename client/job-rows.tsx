@@ -11,7 +11,8 @@ import { useOnboarding } from "./onboarding-read";
 import { ROLE_DEFAULTS, ROLE_INFO, SAME_LABEL, hasSame, isJobRole, modelName, providerName, type AgentRole, type AgentSettingsView, type CatalogProvider, type SavedRole } from "../shared/agent-settings";
 import { modeSavedOnPick } from "../shared/launch-mode";
 import { NO_PROMPT_MODE, READING_PROVIDERS as READING, jobRow, jobsHeader, loadingHeader, preselect as toPreselect, recommendedEntry, type JobRowModel } from "../shared/job-rows";
-import { Button, Switch, errorText, text, type Theme } from "./kit";
+import { Button, IconButton, Switch, errorText, text, type Theme } from "./kit";
+import { useText } from "./i18n";
 import { AfterDelay, Skeleton, SkeletonText, skeletonColor } from "./motion";
 import { useFeatures } from "./features";
 import { Lined, Row, SubBody } from "./settings-rows";
@@ -135,7 +136,7 @@ export function JobRow({ row, r, catalog, loading, theme, compact, busy, open, o
   open: boolean; onToggle: () => void; enabled?: boolean | null; onEnable?: (v: boolean) => void;
   save: (entry: SavedRole | null) => void; extra?: JobExtra; first: boolean;
 }) {
-  const c = theme.colors; const t = text(c, compact); const look = { theme, compact };
+  const c = theme.colors; const t = text(c, compact); const look = { theme, compact }; const tr = useText();
   const use = row.rec && !row.recommended ? () => save(recommendedEntry(r, row.rec!)) : null;
   const wrong = row.notice?.tone === "warning" ? row.notice.text : null;
   const pill = { minHeight: compact ? 44 : 32, maxWidth: compact ? 260 : 320, justifyContent: "center" } as const;
@@ -143,8 +144,9 @@ export function JobRow({ row, r, catalog, loading, theme, compact, busy, open, o
     <Row {...look} title={row.title} testID={`job-${row.role}`} line={wrong ?? row.does} tone={wrong ? "warn" : null} wide controls={<>
       {wrong && use && <Button {...look} title="Use recommended" accessibilityLabel={`Use ${row.recPick} for ${row.title}`} disabled={busy} onPress={use} />}
       {loading ? <View accessible accessibilityLabel={READING} style={pill}><AfterDelay><Skeleton width={150} height={compact ? 44 : 32} radius={8} color={skeletonColor(c)} /></AfterDelay></View>
-        // Nothing here can run it: no picker that opens onto choices that can't run it.
-        : !row.blocked && <Pressable accessibilityRole="button" accessibilityLabel={`${row.title} model: ${row.pick}. Change`} accessibilityState={{ expanded: open, disabled: busy }} aria-expanded={open} disabled={busy && !open} onPress={onToggle}
+        // Nothing here can run it: no model to pick, but its cost, limits and Reset still open.
+        : row.blocked ? <IconButton {...look} icon={open ? "ChevronUp" : "ChevronDown"} expanded={open} label={tr(open ? "settings.rows.hide" : "settings.rows.show", { name: row.title })} onPress={onToggle} />
+        : <Pressable accessibilityRole="button" accessibilityLabel={`${row.title} model: ${row.pick}. Change`} accessibilityState={{ expanded: open, disabled: busy }} aria-expanded={open} disabled={busy && !open} onPress={onToggle}
           style={({ pressed }) => ({ ...pill, justifyContent: undefined, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, borderRadius: 99, borderWidth: 1, borderColor: c.border, backgroundColor: pressed ? c.surface2 : c.surface0 })}>
           <Text numberOfLines={1} style={[t.body, { color: c.foreground, flexShrink: 1 }]}>{r.same ? row.pick : row.pick.split(" · ")[1] ?? row.pick}</Text>
           <Icon name={open ? "ChevronUp" : "ChevronDown"} size={14} color={c.foregroundMuted} />
@@ -153,7 +155,7 @@ export function JobRow({ row, r, catalog, loading, theme, compact, busy, open, o
       <View style={{ width: compact ? 44 : 30 }}>{enabled !== undefined && <Switch {...look} label="" accessibilityLabel={row.title} hint={row.blocked ? row.notice?.text : undefined} value={enabled} disabled={!onEnable} onChange={v => onEnable?.(v)} />}</View>
     </>} />
     {open && !loading && <>
-      <RolePickers r={r} catalog={catalog} busy={busy} save={save} frame={x => <Lined {...look} sub>{x}</Lined>} />
+      {!row.blocked && <RolePickers r={r} catalog={catalog} busy={busy} save={save} frame={x => <Lined {...look} sub>{x}</Lined>} />}
       <SubBody {...look}>
         <Text style={t.meta}>{[row.need, row.hint, row.cost].filter(Boolean).join(" ")}</Text>
         {!wrong && row.notice && <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
