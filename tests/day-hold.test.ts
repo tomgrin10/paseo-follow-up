@@ -88,6 +88,15 @@ test("with no reset known, a worker stopped past the next ask keeps since when, 
   assert.deepEqual(w.long().map(h => [h.since, h.jobs]), [[from, ["summaries", "ranker"]]]); assert.equal(w.told.length, 1);
 });
 
+test("with no reset known, the hourly budget answering for longer than the next ask doesn't hide it", async t => {
+  const w = await world(t); w.hold = null; await w.pass(10 * MINUTE); w.hold = usage(91);
+  w.limitOf = () => ({ ...usage(91), until: iso(w.now + 30 * MINUTE), retry: true }); await w.pass(25 * HOUR); assert.equal(w.long().length, 1);
+  const since = w.long()[0]!.since, changes = w.changes, end = iso(w.now + 55 * MINUTE);
+  w.hold = { reason: "ceiling", why: "Waiting: Follow-up's hourly budget for background AI work is used.", until: end }; await w.pass(50 * MINUTE);
+  assert.deepEqual(w.long().map(h => [h.since, h.why, h.until]), [[since, usage(91).why, end]], "still the account's limit, asked again when the budget is back");
+  assert.equal(w.changes, changes, "Home's dot stays"); assert.equal(w.told.length, 1);
+});
+
 test("two limits that began together are two messages, each with its own key", async t => {
   const w = await world(t); w.hold = null; await w.pass(10 * MINUTE);
   w.used = [{ provider: "claude", model: "haiku", jobs: ["summaries"] }, { provider: "claude", model: "sonnet", jobs: ["ranker"] }];
