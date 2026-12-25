@@ -658,8 +658,14 @@ test("a weekly run that read nothing in 12 hours says so and why, and lists noth
   assert.deepEqual([v.state, v.reason, v.rows, v.later, w.read], ["failed", "No workspace was read in 12 hours: the account background work uses stayed near its usage limit", [], 2, []]);
 });
 
-test("a weekly run held with no reset known says so without writing on every tick, and says at once when one is known", async t => {
-  const why = "Waiting: every Claude account is above 85% of a usage limit.";
+test("a held weekly run shows the reset as it is now, and an unknown one doesn't write on every tick", async t => {
+  const { w, ticks } = await weekly(t, ["a", "b"], 1_000), why = "Waiting: every Claude account is above 85% of a usage limit.";
+  let until = "2026-01-11T04:00:00.000Z"; w.ai.under = async () => true; w.ai.hold = async () => ({ reason: "usage", why, until });
+  await ticks(1); assert.equal((await w.review.view())!.reason, `${why} It continues at about Sun 04:00.`);
+  until = "2026-01-10T09:00:00.000Z"; await ticks(1);
+  assert.equal((await w.review.view())!.reason, `${why} It continues at about Sat 09:00.`);
+  until = "2026-01-10T09:10:00.000Z"; await ticks(1);
+  assert.equal((await w.review.view())!.reason, `${why} It continues at about Sat 09:10.`, "ten minutes is a change too");
   // No reset known: "until" is half an hour from now, each time it is asked.
   const { w: u, ticks: later } = await weekly(t, ["a", "b"], 1_000); let asked = 0;
   const kept = async () => { const { run } = JSON.parse(await readFile(join(u.dir, "archive-review.json"), "utf8")); return [run.state, run.account.until]; };

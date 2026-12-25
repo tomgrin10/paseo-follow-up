@@ -13,6 +13,7 @@ import { labelQueue, needsCheck, NO_QUEUE, prQueueState, requeue, resolveQueue, 
 import { mergeUsageStats, seenParts, type UsageHostInput, type UsageSeen } from "./shared/usage-fleet";
 import { githubUsage, ingestCommands, withGithub } from "./server/github-usage";
 import { jobRuns } from "./server/job-runs";
+import { agentsUsed, DayHolds, DayHoldStore } from "./server/day-hold";
 import { activityTone, followUpActivity, type JobId } from "./shared/activity-page";
 import { autoTurnsPerHour } from "./shared/send-decision";
 import { meters as usageMeters } from "./shared/usage";
@@ -4249,11 +4250,22 @@ export default function contribute(host: PluginServerContext) {
     await store.mutate(state => { const w = state.workspaces.find(x => x.id === workspaceId); if (w) w.title = out.title; }).catch(() => undefined);
     return out;
   });
+  // A hold of background AI work that lasts a day is said (server/day-hold.ts), on the loop below: no timer of its own.
+  const dayHolds = new DayHolds({
+    store: new DayHoldStore(directory), hold: job => aiJobs.hold(job), timeZone: async () => (await briefClock()).timeZone, tell: (text, key) => tellAssistant(text, key, async () => null), onChange: () => feeds.home(),
+    used: async () => {
+      const [summaries, sources, ranker] = await Promise.all([summariesOn(), gate("compass:read"), rankerOn()]);
+      // Sources on isn't work for AI yet: a source has to be on that Compass takes notes from, or that is asked.
+      const [reads, asks] = sources ? await Promise.all([compass?.extracts(), briefSources?.asks()]) : [];
+      return agentsUsed({ summaries, compass: !!reads, asks: !!asks, ranker, oneHost: oneHost() }, role => agentSettings.role(role));
+    },
+  });
   // Pre-write overviews for what's in Needs you, so opening one there is instant. Every 10 minutes, capped per day.
   let aboutTimer: ReturnType<typeof setTimeout> | null = null;
   const aboutLoop = async () => {
     await ready;
     if (stopped || loadError) return;
+    await dayHolds.check().catch(error => console.warn(`[follow-up] background AI hold: ${String((error as Error)?.message ?? error).slice(0, 200)}`));
     try {
       // Summaries off: no pass at all, not even the list it would start from.
       if (!await summariesOn()) throw new Error("off");
@@ -4824,7 +4836,7 @@ export default function contribute(host: PluginServerContext) {
     const r = governor.current();
     return followUpActivity({ period, now, from, jobs: jobRuns().list(), on: Object.fromEntries(states.map(f => [f.id, f.on])), ai, github: githubUsage().view(),
       machine: { rssMb: r.worker?.rssMb ?? null, cpuPct: governor.ownCpuPct(), paseoMemoryPct: r.memoryPct, hostCpuPct: r.cpuPct, level: r.level, spans: governor.heldSpans() },
-      log: followUpLog(tracked, from), workspaces: tracked.length });
+      aiHolds: dayHolds.long(), log: followUpLog(tracked, from), workspaces: tracked.length });
   });
   // The Activity page's What it did rows (a-list-carries-live-work: the list carries no settled batches).
   handle(rpc.logRpc, async ({ since, workspaceIds }) => {
@@ -4856,7 +4868,7 @@ export default function contribute(host: PluginServerContext) {
   const activityDot = async () => {
     const on = Object.fromEntries((await features.states().catch(() => [])).map(f => [f.id, f.on]));
     const gh = githubUsage().view();
-    return activityTone(jobRuns().list(), on, governor.level() !== "ok" || gh.accounts.some(a => a.buckets.some(b => !!b.hold)));
+    return activityTone(jobRuns().list(), on, governor.level() !== "ok" || dayHolds.long().length > 0 || gh.accounts.some(a => a.buckets.some(b => !!b.hold)));
   };
   handle(rpc.usageRpc, async () => ({ ...(governor.allowsExtras() ? await withOwn(await usage.read()) : NO_USAGE), resources: governor.current(), activity: await activityDot() }));
   handle(rpc.agentActRpc, async ({ agentId, tool, args }, { paseo }) => {
