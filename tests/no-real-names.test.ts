@@ -94,7 +94,7 @@ test("no-real-names-in-renders-or-fixtures: what counts as a real name", () => {
   assert.deepEqual(deniedNames("zelda-config, ZELDA", people), [], "names match only as a capitalised word");
   assert.deepEqual(deniedNames("Fix GLX-1312 and glx-7", people), ["GLX-1312", "glx-7", "GLX"], "a ticket prefix followed by digits (and its capitals)");
   assert.deepEqual(deniedNames("team GLX, key `GLX-${n}`", people), ["GLX-${", "GLX"], "a team key in capitals, and a template key");
-  assert.deepEqual(deniedNames("glx team, Glx, ACME-1312, xglx-12", people), [], "lower-case words, another prefix, or inside a word");
+  assert.deepEqual(deniedNames("glx team, Glx, ACME-2468, xglx-12", people), [], "lower-case words, another prefix, or inside a word");
   assert.deepEqual(deniedNames("example/globex-poc tracks by default", { ...opts, allow: ["example/globex-poc"] }), [], "an allowed run-time value");
   assert.deepEqual(deniedNames("example/globex-poc and globex/app", { ...opts, allow: ["example/globex-poc"] }), ["globex"], "anything else still fails");
 });

@@ -23,7 +23,9 @@ const LIVE_SIZED = process.argv.includes("--live-sized");
 const [out, createdPath, perArg, freshArg, inboxOut] = process.argv.slice(2).filter(a => a !== "--live-sized");
 // BIG_QUESTIONS and BIG_BATCHES: 2026-11-26 live, one workspace held ~175 questions and a long activity log (every
 // list pages; scale-check's pagedReplyVerdict reads its panel at these sizes).
-export const BIG_PRS = 153, BIG_MERGED = 150, BIG_TASKS = 39, BIG_QUESTIONS = 300, BIG_BATCHES = 400, INBOX_ENTRIES = 86;
+// SCALE_BIG="prs,tasks,questions" resizes that one workspace (scripts/check-big-workspace.mjs); unset: the sizes the budgets were derived on.
+const [bigPrs = 153, bigTasks = 39, bigQuestions = 300] = (process.env.SCALE_BIG ?? "").split(",").filter(Boolean).map(Number);
+export const BIG_PRS = bigPrs, BIG_MERGED = bigPrs - 3, BIG_TASKS = bigTasks, BIG_QUESTIONS = bigQuestions, BIG_BATCHES = 400, INBOX_ENTRIES = 86;
 const FRESH = Number(freshArg ?? 0);
 const created = JSON.parse(readFileSync(createdPath!, "utf8")) as { workspaceId: string; agentId: string; agentIds?: string[] }[];
 const PRS = Number(perArg ?? 3);

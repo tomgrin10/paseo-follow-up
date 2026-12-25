@@ -213,10 +213,34 @@ signing in is picked up without a restart.
   writes also need the `gh` binary (`writeOff`). Remember on Add reviewers still saves.
 - **Background.** PR stats' sync doesn't start, the ranker's review requests count as off (not failed), the brief's
   GitHub source says how to turn it on, and the Summary leaves out PR bodies quietly.
-- **Setup.** The readiness check's GitHub row is `off` (optional) with Get the GitHub CLI and `gh auth login`.
+- **Setup.** The readiness check's GitHub row is `off` (optional) with Get the GitHub CLI, or Sign in to GitHub and `gh auth login`.
 - **On screen.** The panel header's line says "Not checking GitHub" and its Refresh ("Check GitHub again") checks
   once at once (`follow.refresh` runs `GithubSetup.check` first); Home's Sources line says GitHub isn't connected or is
   signed out.
+
+### Signing in from Settings
+
+Settings → Pull requests → GitHub (`client/github-signin.tsx`, `server/github-signin.ts`, invariant 1304) signs this
+computer in with GitHub's one-time code. It is drawn only while no login works; the Pull requests card and setup's
+GitHub row link to it.
+
+- **When.** `follow.github-signin` `read` looks at the login: none (`signed-out`), every one refused with a 401
+  (`refused`: gh's active account, then the others), no `gh` (`missing`, with GitHub's install page), or a `GH_TOKEN`
+  GitHub refuses (`variable`: gh can't sign in over it, so it only says what to do). No answer from GitHub counts as on.
+  A look is kept a minute and made only while the section is on screen.
+- **No waiting.** Every call answers at once with what is known; `looking` says gh and GitHub are still being asked, and
+  the page reads again until they answered.
+- **The press.** `start` runs `gh auth login --hostname github.com --web` in the environment the reads use, takes the
+  code out of what gh says, and nothing else: `gh` asks GitHub, keeps the token and exits. It asks for `repo`,
+  `read:org` and `gist`, the least gh takes, and without `--git-protocol` leaves git's settings alone. A login that
+  works is never replaced; another account's login stays beside the new one.
+- **The end.** Exit 0 ticks the row, forgets what was known of the accounts (`AccountReads.forget`) and reads the PRs.
+  Otherwise the row says why (ran out, cancelled on GitHub, no connection, gh's own words without codes or tokens) with
+  Try again. Cancel and the worker's stop end `gh`.
+- **Agents.** No tool reaches it and the code is in no view, log or status an agent reads.
+
+`tests/github-signin.test.ts` runs the real `gh`, in a temporary folder, against an invented GitHub.
+Review scene: `node scripts/screenshots.mjs --only github-signin` (and `github-signin-variable`).
 
 Guarded by `tests/works-without-github.test.ts`, `tests/works-without-github-worker.test.ts` (the real worker with no
 gh) and `npm run test:no-gh` (a real daemon, gh missing and signed out).
@@ -409,7 +433,8 @@ stand in instead of errors.
   flight per token. Every failed read is logged (`[follow-up] GitHub read failed: <repo> HTTP <status>: …`).
 - **Never blanks a known PR.** Any failed read (a limit, a timeout, a 5xx) keeps each PR's last known status: the last
   observation, else the stored snapshot (after a restart nothing is in memory). Only a PR never read says why it has
-  none (invariant `a-github-limit-never-blanks-a-known-pr`, `tests/github-rate-limit.test.ts`). 2026-11-12: the
+  none (invariant `a-github-limit-never-blanks-a-known-pr`, `tests/github-rate-limit.test.ts`). A PR GitHub answers it
+  can't find keeps that error beside its last status until a read works, between tries too. 2026-11-12: the
   account's GraphQL budget ran out, GitHub answered `RATE_LIMIT`, and every PR on it showed Unknown.
 - **Merged (and closed) is final.** A merged or closed PR with a known status isn't read again, not even on a cold start (closed joined merged on 2026-11-19: closed PRs were re-read every minute forever), and not
   on a Refresh either (2026-12-16, `a-full-read-never-bursts`): its deploy status comes from the deploy check, not from this read. A
@@ -1146,7 +1171,7 @@ where every repository is GitLab's (`changeNoun`, `shared/forge.ts`).
   `SKELETON_DELAY_MS` (250 ms) before showing so a fast read never flashes, breathe through `Skeleton` and hold still
   under reduced motion. A failed read shows its error with Retry; the forge button takes the head's actions row after
   `FALLBACK_MS` (3 s) or at once on a failure.
-  Nothing on the page loads as static text (invariant 819, Tom 12-15: "I don't want to see static text"): the
+  Nothing on the page loads as static text (invariant 819, the maintainer 12-15: "I don't want to see static text"): the
   hover preview's unread title, a patch, the reviewer picker's suggestions and PR stats load as skeletons from the
   shared set in `client/motion.tsx` (`AfterDelay`, `Skeleton`, `SkeletonText`, `skeletonColor`); Show more, Reply,
   the review box's buttons, Add reviewers and Merge keep their names and spin (`loading`); a row's action in flight
@@ -1184,7 +1209,7 @@ or it fails; a team request keeps the team glyph.
 ## Issues
 
 Issue triage is the Pull requests page's third tab (List · Stats · Issues), **off by default** (feature `issues`,
-Display `enable_issues`; Tom, 2026-12-17: "Sure, just make it all configurable and off by default, for example I have
+Display `enable_issues`; the maintainer, 2026-12-17: "Sure, just make it all configurable and off by default, for example I have
 no need for the issues page"). While it is off there is no Issues tab, `triage_issues` and `decide_issue` are not
 offered, and nothing about issues is read from GitHub (invariant 1012, `tests/issue-triage-off.test.ts`).
 
@@ -1236,6 +1261,19 @@ and read in process over REST; each serving revision is read once, from its regi
 changes. gcloud runs only for the access token, reused for 45 minutes (invariant `cloud-run-reads-in-process`): a 401
 or 403 drops it and retries once, and every read is aborted after 8 s. Tasks with `trigger: deploy` wait for it
 ([workspaces.md](workspaces.md)).
+
+**A check that can't work says so** (invariant 438.2, `a-deploy-check-that-cant-work-says-so`, `shared/deploy-wait.ts`).
+Every configured role needs a service: one without any fails the whole check, and part of the roles never counts as
+deployed. The reason ("no Cloud Run service for site") is on each PR's deployment (`failing`, its evidence too), on the
+repository's line in Settings and `pr_workflow`'s `deployFailing`, and in place of "After #1 deploys" on a task that
+waits for it. `update_obligation` and `set_task_trigger` add a `note` when the task they save waits for a deploy whose
+check fails, or has a deploy trigger where no check is set up (a known answer at once, a first read for up to 3 s after
+the save). `server/deploy-health.ts` keeps since when each check has failed (`deploy-check.json`, so a plugin reload
+doesn't start the count again; a good read, a changed configuration or 2 hours without a read does): after 3 hours all of
+them are one Home row, "The deploy check isn't working", whose Open Settings opens the repositories. Its x (`dismiss_item`
+for agents) hides it until the check works again or its configuration changes, also over a gap with no reads. A PR already
+seen deployed stays deployed when a later read fails, so its tasks stay due. Only Cloud Run is read: a role that runs elsewhere
+reads as missing.
 
 **Is the merge in production** (invariant 438, `the-deploy-check-reads-no-diff`): one REST compare per (merge, serving
 commit), cached for good, from production to the merge, `compare/<prod>...<merge>?per_page=1`. Its diff is what the
@@ -1293,7 +1331,7 @@ with `withGithub({ path })`; an untagged request counts as `other`. The paths an
 `server/github.ts` keeps each merged PR's last observation and evidence, marks it `notSetUp`, and a deploy-triggered
 task waits with "Deploy check not set up for owner/repo" without firing, erroring or changing state
 (`shared/task-trigger.ts`). When the config returns, the next read replaces the mark. Tests:
-`tests/deployments.test.ts`, `tests/github-poll-cost.test.ts`.
+`tests/deployments.test.ts`, `tests/deploy-check-says-so.test.ts`, `tests/deploy-wait-note.test.ts`, `tests/github-poll-cost.test.ts`.
 
 ## Send to Paseo (browser companion)
 

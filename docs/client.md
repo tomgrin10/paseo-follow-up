@@ -172,7 +172,7 @@ still controls focus. `tests/move-testids.test.ts` pins the strings, every rende
 | `client/questions.tsx` | The question dialog and answer form (`QuestionBody`), the one answer flow every question surface draws; its field's role comes from `answerDraft` (`one-answer-flow-for-every-question`). Send, then Put in chat with Copy as an icon on Paseo 0.16 (Copy keeps its label on 0.15). |
 | `client/put-in-chat.ts` | Paseo 0.16's composer controls, feature-detected (`hasComposers`, `useChatComposer`); the insert rule is `shared/put-in-chat.ts`. |
 | `client/tasks.tsx` | Agent's tasks (tasks-are-the-agent-s): one folded line ("6 open · 2 due · 1 stale"), opened a row per open task saying what moves it (`shared/task-view.ts`), stale and due first with the agent's note, a row opening in place, and the "Send on a schedule…" sheet (the trigger editor). |
-| `client/messages.tsx` | The Messages to the agent card: the send queue's strip (who, how many, when and why; Preview, Send now, Open agent while sent) and the open repairs with their PR chip and sheet (per-task Auto-send, the message with its line highlighted). Rows come from `shared/task-rows.ts`. |
+| `client/messages.tsx` | The Messages to the agent card: the send queue's strip (who, how many, when and why; Preview, Send now, Open agent while sent) and the open repairs with their PR chip and sheet (per-task Auto-send, the message with its line highlighted). A PR's own agent that has repairs gets a line of its own (`ownerStrips`), and a row per queued repair for its Auto-send switch. Rows come from `shared/task-rows.ts`. |
 | `client/spec.tsx` | The spec link chip, row and sheet. The chip sits in the references line (`client/linked.tsx`). |
 | `client/linked.tsx`, `shared/linked-display.ts` | Linked items on screen: the references line (Spec and Linked chips), the Linked sheet, the disclosure row, and Home search's index. See [linked-items.md](linked-items.md#ui). |
 | `client/brand-icons.ts` | Monochrome brand marks (Simple Icons, CC0) for linked items, passed to the host `Icon` as inline SVG. |
@@ -901,7 +901,8 @@ The first frame after Follow-up loads is one long task on a phone: Paseo decodes
 starts, and the sidebar renders, with nothing painted in between (about 1.9 s at 4x CPU on about 170 workspaces). It carries
 only what that frame shows (`shared/first-paint.ts`): on a touch layout the list's first commit draws
 `FIRST_DRAW_ROWS.touch` rows (a phone shows about five) and the rest come in its next batches below the fold, and work
-the frame never reads, such as the timezone report, runs `afterFirstPaint` (invariant 885, `a-phone-open-paints-first`). `tests/first-paint.test.ts`.
+the frame never reads, such as the phone app's timezone report, runs `afterFirstPaint` (invariant 885, `a-phone-open-paints-first`). `tests/first-paint.test.ts`.
+On the web and desktop that report waits for the first press or key (`client/clock-report.ts`, invariant 885.1).
 `tests/last-known.test.ts` restarts the real stores against a fake host; `scripts/screenshots.mjs --only restart` measures each
 surface's blank frames after a plugin reload and, on 0.19.0 to 0.20.2, a popstate restart; on 0.20.3 and later it checks
 that a popstate stops no client and blanks no surface.

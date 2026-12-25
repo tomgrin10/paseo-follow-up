@@ -172,13 +172,13 @@ test("last workday skips the weekend", () => {
 
 test("the tail keeps messages and one-line tool calls, joins streamed text and drops plugin rows", () => {
   const steps = tailSteps([
-    { type: "user_message", text: "Fix SCIM" },
-    { type: "tool_call", name: "Bash", status: "completed", detail: { type: "shell", command: "rg memberOf\nmore" } },
+    { type: "user_message", text: "Fix Moss" },
+    { type: "tool_call", name: "Bash", status: "completed", detail: { type: "shell", command: "rg seedling\nmore" } },
     { type: "reasoning", text: "thinking" },
     { type: "assistant_message", text: "Found " }, { type: "assistant_message", text: "it." },
     { type: "plugin", text: "brief" },
   ]);
-  assert.deepEqual(steps, [{ kind: "you", text: "Fix SCIM" }, { kind: "tool", text: "Bash · rg memberOf", failed: false }, { kind: "agent", text: "Found it." }]);
+  assert.deepEqual(steps, [{ kind: "you", text: "Fix Moss" }, { kind: "tool", text: "Bash · rg seedling", failed: false }, { kind: "agent", text: "Found it." }]);
 });
 
 test("the detail pane fills exactly one primary: Allow, then a workspace item, then nothing for decisions, else Sign off", () => {

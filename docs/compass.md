@@ -137,6 +137,9 @@ key is its issue, its workspace by the one predicate Dispatch reads), and the ca
 - **Caps** (`COMPASS`): 8 sources, 5 places each, 25 model calls a day for all of Compass, 40 messages and 8 k
   characters a call, 60 live notes, 64 KB a doc, 15 notes a tracker place and 10 a calendar. A cap reached says so on
   the place ("Paused until tomorrow"), never silently.
+- **Held for room** (`held-is-not-failed`, invariant 1308.2): a scheduled read past the hourly AI budget
+  ([usage](usage.md)) keeps the place's cursor and says when it goes on (`heldUntil`); the loop then reads only the held
+  places. It isn't a failed read and uses none of the day's model calls.
 
 ## Extraction
 
@@ -215,7 +218,7 @@ A live note about an issue (`match.issue`) that has no workspace (invariant 95's
 The brief's "Since" block is one block for every source (design §8): "Since Friday · Dana, your Linear queue". Against
 the brief's own stored point (a-change-is-against-what-you-last-saw), Compass's lines (`compassSince`) come first:
 workspaces it heard about (at most 3, with the quote), what went to Needs you (named once, no second Start…), other
-suggestions (at most 2, with Dispatch's actions), then the queue's changes, then notes dropped ("Dana dropped Okta SSO"),
+suggestions (at most 2, with Dispatch's actions), then the queue's changes, then notes dropped ("Dana dropped Fern catalog"),
 "N notes aren't on any workspace" and a failed read. The same lines lead the daily message's Since yesterday
 ([morning-brief.md](morning-brief.md#the-daily-message)).
 

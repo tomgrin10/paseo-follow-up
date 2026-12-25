@@ -53,6 +53,8 @@ export type UsageRow = z.infer<typeof usageRowSchema>;
  * next hour instead of bursting. The developer's clicks and an agent's calls are never held, but they count.
  */
 export const MODEL_CEILING = { tokensPerHour: 120_000, callsPerHour: 30 } as const;
+/** Background work also waits while the account it would run on is above this share of a limit (server/account-room.ts). */
+export const USAGE_CEILING_PCT = 85;
 /** Background Summaries an hour: a fresh install with many workspaces in Needs you fills them over hours, not at once. */
 export const SUMMARIES_PER_HOUR = 6;
 /** Turns Auto-send starts in an hour, across every workspace (beside invariant 133's turns at once). */
@@ -68,14 +70,29 @@ export function rowTokens(r: Pick<UsageRow, "inputTokens" | "outputTokens" | "pr
 /** Rows that spent something: a held or refused call (ceiling, usage, too large...) never counts against the hour. */
 const spent = (r: UsageRow) => r.reason !== "ceiling" && r.reason !== "usage" && r.reason !== "paced";
 
+/**
+ * What a read that takes a model leaves of the hour for the step after it (one-read-keeps-the-budget): the words it
+ * brings are worth nothing if the job that reads them is then held. One Compass or Ask extraction is a 24,000 character
+ * prompt and a short reply.
+ */
+export const STEP_AFTER_READ = { tokens: 12_000, calls: 1 } as const;
+
 export type CeilingVerdict = { allowed: boolean; tokens: number; calls: number; resetsAt: string | null };
-/** Whether one more background job fits this rolling hour's ceiling, from the jobs in the record. */
-export function ceilingVerdict(rows: readonly UsageRow[], now: number, ceiling: { tokensPerHour: number; callsPerHour: number } = MODEL_CEILING): CeilingVerdict {
+/**
+ * Whether one more background job fits this rolling hour's ceiling, from the jobs in the record. `keep`: room this job
+ * must leave. `resetsAt`: when enough of the hour's jobs are over an hour old for it to fit, not just the oldest one.
+ */
+export function ceilingVerdict(rows: readonly UsageRow[], now: number, ceiling: { tokensPerHour: number; callsPerHour: number } = MODEL_CEILING, keep: { tokens: number; calls: number } = { tokens: 0, calls: 0 }): CeilingVerdict {
   const hour = rows.filter(r => r.kind === "job" && spent(r) && within(r, now));
   const tokens = hour.reduce((n, r) => n + rowTokens(r), 0);
-  const allowed = tokens < ceiling.tokensPerHour && hour.length < ceiling.callsPerHour;
-  const oldest = hour.reduce((m, r) => Math.min(m, Date.parse(r.at)), Infinity);
-  return { allowed, tokens, calls: hour.length, resetsAt: allowed || !Number.isFinite(oldest) ? null : new Date(oldest + HOUR_MS).toISOString() };
+  const fits = (t: number, calls: number) => t < ceiling.tokensPerHour - keep.tokens && calls < ceiling.callsPerHour - keep.calls;
+  const allowed = fits(tokens, hour.length);
+  let left = tokens, calls = hour.length, resetsAt: string | null = null;
+  if (!allowed) for (const r of [...hour].sort((a, b) => Date.parse(a.at) - Date.parse(b.at))) {
+    left -= rowTokens(r); calls--;
+    if (fits(left, calls)) { resetsAt = new Date(Date.parse(r.at) + HOUR_MS).toISOString(); break; }
+  }
+  return { allowed, tokens, calls: hour.length, resetsAt };
 }
 
 /** How many rows named `name` (kind, trigger) started in the last hour: the per-kind pacing. */

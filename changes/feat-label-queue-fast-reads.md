@@ -1,1 +1,0 @@
-- PRs in a label merge queue update within about 15 seconds while you look or an agent waits. `wait_for_checks` tells the agent when its PR merged, left the queue, can't merge or only needs an approval.

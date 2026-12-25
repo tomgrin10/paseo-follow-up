@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { fakeServer, hanging, hangingHost, settleTime, type Registered } from "./support/hanging-host";
-import { timeAck } from "./support/ack-ratchet";
+import { timeAck, TRIES } from "./support/ack-ratchet";
 import { clientRpcs } from "./support/client-rpcs";
 import { FIXTURE, sample } from "./support/sample-input";
 import { seed } from "./support/seed";
@@ -30,16 +30,20 @@ const ACK_MS = 500;
 /** Longer than ACK_MS by far, so any reply that waits on an fsync is late every run, not on a loaded runner only. */
 const SLOW_FSYNC_MS = 2_000;
 
-/** Inputs a schema can't spell out: which decision a card answers, the answer's id. Everything else is sample(). */
+/** An answer is taken once: `timeAck` may run a call again, so each run of it answers a question of its own. */
+let answered = 0;
+/** Inputs a schema can't spell out: which decision a card answers, the answer's id. Everything else is sample(). A function gives each run its own. */
 const INPUT: Record<string, unknown> = {
   "follow.brief-action": { agentId: FIXTURE.agentId, briefId: FIXTURE.briefId, decisionId: "D1", choice: "A", answerId: "rpc-ack-answer-1" },
   // Token-shaped and invented: anything else is refused before Telegram is asked, which would hide the wait.
   "follow.telegram-token": { text: `4242:${"rpc-ack-".repeat(4)}` },
-  "follow.answer-question": { workspaceId: FIXTURE.workspaceId, questionId: FIXTURE.questionId, choice: "A", action: "send" },
+  "follow.answer-question": () => ({ workspaceId: FIXTURE.workspaceId, questionId: `Q${++answered}`, choice: "A", action: "send" }),
   // The queue screen's Sweep now starts the sweep and replies; the screen polls the view while it runs.
   "follow.sweep-queue": { wait: false },
   // A role's agent (the screen's write): the load threshold alone, a write with no catalog, would reply at once.
   "follow.set-agent-setting": { role: "about", entry: null },
+  // The version is optional (Move to npm has none): without one it is refused before Paseo is asked, which would hide the wait.
+  "follow.install-update": { version: "99.0.0", anyway: true },
   // The endpoint is the developer's own and checked before a key is kept. A closed local port answers at once: no test calls the internet.
   "follow.endpoint-key": { url: "http://127.0.0.1:9", key: "made-up", header: "Authorization" },
 };
@@ -100,7 +104,7 @@ test("rpc ack: every RPC the client calls replies within ACK_MS while Paseo, the
   t.after(() => disk.undo());
   const host = await hangingHost();
   t.after(() => host.close());
-  await seed(host.directory);
+  await seed(host.directory, 2 * TRIES); // timed twice below
   const { default: contribute } = await import("../index.server");
   // A daemon call inside the reopen gap fails at once with the last connect's failure: a shared wait that gave up.
   const { daemonGate } = await import("../server/daemon");
@@ -110,21 +114,28 @@ test("rpc ack: every RPC the client calls replies within ACK_MS while Paseo, the
   t.after(() => stop());
   const paseo = hanging();
   const client = await clientRpcs();
-  const run = (h: Registered, input: unknown) => async () => h.run(await h.input.parseAsync(input), { paseo });
+  const call = (h: Registered, input: unknown) => async () => h.run(await h.input.parseAsync(input), { paseo });
+  const run = (name: string) => () => { const h = handlers.get(name)!, input = INPUT[name] ?? sample(h.input); return call(h, typeof input === "function" ? input() : input)(); };
   // Worker start is its own budget (it may wait on the daemon's connect timeout); the methods are timed after it.
-  const started = await settleTime(run(handlers.get("follow.list")!, {}), 60_000);
+  const started = await settleTime(call(handlers.get("follow.list")!, {}), 60_000);
   assert.ok(started.ms !== null, "the worker never finished starting under a hanging daemon");
 
   const late: string[] = []; const failed: string[] = []; const stale: string[] = []; const timings: string[] = [];
   const names = [...handlers.keys()].filter(name => client.has(name)).sort();
   assert.ok(names.length >= 40, `found only ${names.length} client RPCs registered; the scan or the harness is broken`);
   for (const name of names) {
-    const h = handlers.get(name)!;
-    const r = await timeAck(run(h, INPUT[name] ?? sample(h.input)), ACK_MS, giveUps);
+    const r = await timeAck(run(name), ACK_MS, giveUps);
     timings.push(`${name} ${r.verdict === "late" ? `>${ACK_MS} ms` : `${Math.round(r.ms)} ms${r.verdict === "tainted" ? " (a slow wait gave up meanwhile)" : ""}${r.error ? ` (${r.error.slice(0, 60)})` : ""}`}${r.runs > 1 ? `, ${r.runs} runs` : ""}`);
     if (MUST_SUCCEED.has(name) && r.verdict !== "late" && r.error) failed.push(`${name}: ${r.error}`);
     if (r.verdict === "late" && !EXEMPT[name]) late.push(name);
     if (r.verdict === "fast" && EXEMPT[name]) stale.push(name);
+  }
+  // Those that reply at once, again, with a give-up in each run, so each runs TRIES times: a repeat never costs the answer.
+  let cut = 0;
+  for (const name of [...MUST_SUCCEED].filter(name => !EXEMPT[name])) {
+    const r = await timeAck(run(name), ACK_MS, () => cut++);
+    if (r.verdict === "late") late.push(name);
+    else if (r.error) failed.push(`${name}, run ${r.runs} times: ${r.error}`);
   }
   t.diagnostic(timings.join("\n"));
   assert.deepEqual(Object.keys(EXEMPT).filter(name => !client.has(name) || !handlers.has(name)), [], "EXEMPT lists RPCs the client no longer calls: remove them");

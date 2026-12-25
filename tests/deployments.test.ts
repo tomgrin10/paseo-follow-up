@@ -23,8 +23,8 @@ function fixture() {
   };
   // Cloud Run (Knative v1) and the registry, read in process: the fake answers by URL and records the path.
   const answer = (url: string): unknown => {
-    if (url.includes("/services?labelSelector=")) return { items: ["backend", "etl", "interpretation", "public-api", "web"].filter(r => !missing || r !== "web").map(role => ({ metadata: { name: `acme-service-app-${role}-hash`, labels: { "cloud.googleapis.com/location": "us-central1" } }, status: { conditions: [{ type: "Ready", status: ready ? "True" : "False" }], traffic: split ? [{ revisionName: "new", percent: 50 }, { revisionName: "old", percent: 50 }] : [{ revisionName: rollback ? "old" : "new", percent: 100 }] } })) };
-    if (url.includes("/revisions/")) return { spec: { containers: [{ name: "app", image: `us-central1-docker.pkg.dev/acme-prod/acme-docker/prod-app-backend@sha256:${(url.endsWith("/old") ? "2" : "1").repeat(64)}` }] }, status: { conditions: [{ type: "Ready", status: "True" }] } };
+    if (url.includes("/services?labelSelector=")) return { items: ["api", "site", "jobs"].filter(r => !missing || r !== "site").map(role => ({ metadata: { name: `acme-shop-${role}-hash`, labels: { "cloud.googleapis.com/location": "us-central1" } }, status: { conditions: [{ type: "Ready", status: ready ? "True" : "False" }], traffic: split ? [{ revisionName: "new", percent: 50 }, { revisionName: "old", percent: 50 }] : [{ revisionName: rollback ? "old" : "new", percent: 100 }] } })) };
+    if (url.includes("/revisions/")) return { spec: { containers: [{ name: "app", image: `us-central1-docker.pkg.dev/acme-prod/shop-images/shop-api@sha256:${(url.endsWith("/old") ? "2" : "1").repeat(64)}` }] }, status: { conditions: [{ type: "Ready", status: "True" }] } };
     if (url.includes("/manifests/")) return { config: { digest: `sha256:${url.includes("2".repeat(64)) ? "4".repeat(64) : "3".repeat(64)}` } };
     return { config: { Labels: { "org.opencontainers.image.revision": url.includes("4".repeat(64)) ? old : current } } };
   };
@@ -36,8 +36,8 @@ function fixture() {
     if (huge && url.includes(huge)) return { ok: true, status: 200, text: async () => " ".repeat(5 * 1024 * 1024) };
     return { ok: true, status: 200, text: async () => JSON.stringify(answer(url)) };
   }) as any;
-  const adapter = new Deployments(run, request, () => now, { rest: async (_repo: string, path: string) => JSON.parse(await run("gh", ["api", path])) }, repo => configured && repo === "acme/acme-poc" ? ACME : undefined);
-  const target = pr({ repo: "acme/acme-poc", key: "acme/acme-poc#1", snapshot: snapshot({ state: "MERGED", head: "unmerged-head-not-in-history", mergeCommit: merged }) });
+  const adapter = new Deployments(run, request, () => now, { rest: async (_repo: string, path: string) => JSON.parse(await run("gh", ["api", path])) }, repo => configured && repo === "acme/parcel-tracker" ? ACME : undefined);
+  const target = pr({ repo: "acme/parcel-tracker", key: "acme/parcel-tracker#1", snapshot: snapshot({ state: "MERGED", head: "unmerged-head-not-in-history", mergeCommit: merged }) });
   return { adapter, target, calls, failure: () => { failure = true; }, heal: () => { failure = false; }, wait: (ms: number) => { now += ms; }, missing: () => { missing = true; }, unready: () => { ready = false; }, rollback: () => { rollback = true; }, split: () => { split = true; }, advance: () => { now += 61_000; }, unconfigure: () => { configured = false; }, configure: () => { configured = true; }, deny: (n: number) => { denied = n; }, huge: (part: string) => { huge = part; } };
 }
 test("deployment follows the squash merge commit into actual serving images, and caches fleet reads", async () => {
@@ -79,7 +79,7 @@ test("every Cloud Run and registry read is aborted after READ_TIMEOUT_MS", async
   const adapter = new Deployments(async () => "token", (async (_url: any, init: any) => { signal = init.signal; return new Promise((_, reject) => init.signal.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" })))); }) as any, Date.now, { rest: async () => ({}) }, () => ACME);
   const t = mock.timers; t.enable({ apis: ["setTimeout"] });
   try {
-    const pending = adapter.observe([pr({ repo: "acme/acme-poc", key: "acme/acme-poc#1", snapshot: snapshot({ state: "MERGED", mergeCommit: merged }) })]);
+    const pending = adapter.observe([pr({ repo: "acme/parcel-tracker", key: "acme/parcel-tracker#1", snapshot: snapshot({ state: "MERGED", mergeCommit: merged }) })]);
     await new Promise(r => setImmediate(r)); await new Promise(r => setImmediate(r));
     assert.equal(READ_TIMEOUT_MS, 8_000); t.tick(READ_TIMEOUT_MS - 1); assert.equal(signal?.aborted, false); t.tick(1); assert.equal(signal?.aborted, true);
     await pending; assert.equal(adapter.lastError, "read timed out");
@@ -110,12 +110,12 @@ test("unknown merge commits and repositories cannot claim deployment", async () 
 });
 test("public-code-carries-no-host-identifiers: the probe reads only repositories with a deploy check, from injected config", async () => {
   const f = fixture(); f.unconfigure();
-  assert.equal(f.adapter.configured("acme/acme-poc"), false);
+  assert.equal(f.adapter.configured("acme/parcel-tracker"), false);
   assert.equal((await f.adapter.observe([f.target])).size, 0); assert.equal(f.calls.length, 0, "empty config: no gcloud or GitHub call");
   f.configure();
   assert.equal((await f.adapter.observe([f.target])).get(f.target.key)?.state, "deployed", "the check comes back with its config");
-  assert.ok(f.calls.some(c => c === `fetch run.googleapis.com/apis/serving.knative.dev/v1/namespaces/acme-prod/services?labelSelector=${encodeURIComponent("rollout-group=app")}`), "reads the configured project's services, by its label");
-  assert.equal(new Deployments().configured("acme/acme-poc"), false, "the default: no repository has a deploy check"); // real-clock: reads only the default config
+  assert.ok(f.calls.some(c => c === `fetch run.googleapis.com/apis/serving.knative.dev/v1/namespaces/acme-prod/services?labelSelector=${encodeURIComponent("app=shop")}`), "reads the configured project's services, by its label");
+  assert.equal(new Deployments().configured("acme/parcel-tracker"), false, "the default: no repository has a deploy check"); // real-clock: reads only the default config
 });
 test("all post-deploy dependencies must be freshly deployed; partial, missing and stale do not qualify, and a closed one comes due as closed", () => {
   const d = { state: "deployed" as const, environment: "production", commits: [current], evidence: "Serving image contains the merge", observedAt: new Date(clock).toISOString() };

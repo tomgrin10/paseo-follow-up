@@ -26,7 +26,7 @@ export const DEFAULT_CATEGORY: SettingsCategory = "general";
  * Where the Pull requests page's gear lands (invariant 427, `a-gear-lands-on-its-settings`): the settings index entry
  * holding the page's own settings, per view, revealed in its category like a Settings search pick.
  */
-export const PRS_SETTINGS = { list: "reviewers.pull-requests", stats: "reviewers.pr-statistics", queue: "reviewers.repositories.merge-queue" } as const;
+export const PRS_SETTINGS = { list: "reviewers.pull-requests", stats: "reviewers.pr-statistics", queue: "reviewers.repositories.merge-queue", aboveRepositories: "reviewers.shipping-prs.other-repositories" } as const;
 export const isCategory = (v: unknown): v is SettingsCategory => typeof v === "string" && SETTINGS_CATEGORIES.some(c => c.id === v);
 export const categoryTitle = (id: SettingsCategory) => SETTINGS_CATEGORIES.find(c => c.id === id)!.title;
 

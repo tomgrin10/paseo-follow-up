@@ -135,16 +135,19 @@ async function decides(name, assistantId) {
   await idle(assistantId, `${name}: the Assistant ends`); await idle(agent.id, `${name}: the agent ends`);
   await new Promise(r => setTimeout(r, 8_000)); // what was on its way to it is there
   const heard = (await prompts(assistantId)).length;
+  // Counted before the press: it takes the buttons off the message itself (Telegram), or posts it again without (Slack).
+  const pressed = line.asks().length, asks = line.asks().slice(before).filter(m => m.buttons.length);
   line.press(put, put.buttons.find(b => b.text.startsWith("A.")).data);
   const answer = (await waitUntil(`${name}: the press is recorded`, async () => { const q = await theirs(); return q.answer && q; }, { baseMs: 60_000 })).answer;
-  await waitUntil(`${name}: the message says it`, () => line.asks().some(m => /You chose .*A\. acme\.csv/.test(m.text)), { baseMs: 60_000 });
+  const settled = await waitUntil(`${name}: the message says it`, () => line.asks().find(m => /You chose .*A\. acme\.csv/.test(m.text)), { baseMs: 60_000 });
   await idle(agent.id, `${name}: the agent goes on`); await new Promise(r => setTimeout(r, 8_000));
-  const r = { asked, notice, put, answer, woke: (await prompts(assistantId)).slice(heard), all: line.asks().slice(before).map(m => ({ ...m, text: m.text.slice(0, 300) })) };
+  const r = { asked, notice, put, answer, settled, asks: asks.length, after: line.asks().slice(pressed).filter(m => m.buttons.length), woke: (await prompts(assistantId)).slice(heard), all: line.asks().slice(before).map(m => ({ ...m, text: m.text.slice(0, 300) })) };
   log("decides", { name, ...r });
   assert.deepEqual(put.buttons.map(b => b.text), ["A. acme.csv", "B. export.csv (Recommended)"]);
   assert.doesNotMatch(put.text, /needs a decision:|Press an option|Tap an option/, `${name}: its own words, not the agent's card`);
   assert.deepEqual([answer.choice, answer.by, r.woke], ["A", "developer", []], `${name}: recorded, and the Assistant isn't woken`);
-  assert.equal(r.all.filter(m => m.buttons.length).length, 1, `${name}: asked once`);
+  assert.deepEqual([r.asks, r.after], [1, []], `${name}: asked once`);
+  assert.deepEqual(settled.buttons, [], `${name}: nothing to press once answered`);
   if (name === "slack") assert.equal(put.id, asked, "slack: in the thread it was asked in");
   return r;
 }

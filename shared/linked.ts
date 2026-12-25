@@ -74,7 +74,7 @@ export const emptyWorkspaceLinks = (): WorkspaceLinks => ({ items: [], excluded:
 // ---------- identity ----------
 
 const LINEAR_KEY = /^([A-Z][A-Z0-9]{1,9})-(\d{1,6})$/;
-/** "acme-1312" → "ACME-1312"; null when it isn't key-shaped. */
+/** "acme-2468" → "ACME-2468"; null when it isn't key-shaped. */
 export function linearKey(raw: string): string | null {
   const m = LINEAR_KEY.exec(raw.trim().toUpperCase());
   return m && Number(m[2]) > 0 ? `${m[1]}-${Number(m[2])}` : null;

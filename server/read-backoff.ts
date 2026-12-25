@@ -28,6 +28,8 @@ export class ReadBackoff {
     return until;
   }
   succeeded(key: string): void { this.keys.delete(key); }
+  /** What made them fail was put right (a new GitHub sign-in): every key may be read again. */
+  clear(): void { this.keys.clear(); }
   /** `read` unless `key` rests, when it throws the kept failure without a request. */
   async guard<T>(key: string, read: () => Promise<T>): Promise<T> {
     const rest = this.resting(key); if (rest) throw rest.failure;

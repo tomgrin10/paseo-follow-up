@@ -8,7 +8,7 @@ import type { Pr, Snapshot } from "../shared/model";
 import type { Deployments } from "./deployments";
 import { notSetUpEvidence } from "../shared/task-trigger";
 import { budgetTier, cadence, dueForRead, FULL_READ_POINTS_PER_PR, FULL_READ_SHARE, FULL_READ_WINDOW_MS, lowestCounter, noteCounter, OWED_MAX_MS, probeVerdict, SAFETY_READ_MS, UNREAD_FIRST_MS, UNREAD_MAX_MS, unreadPace, type Budget, type Fingerprint } from "../shared/poll";
-import { cliApi, githubApi, type GithubApi } from "./github-api";
+import { GithubAuthError, cliApi, githubApi, type GithubApi } from "./github-api";
 import { ReadBackoff } from "./read-backoff";
 import { githubUsage, withGithub } from "./github-usage";
 import { githubSetup, type GithubSetup } from "./github-setup";
@@ -977,7 +977,7 @@ export class Github {
           }
           // Any other failure (a timeout, a 5xx, a refused token) keeps what is known too: a PR with a status keeps it
           // until a read succeeds (a-github-limit-never-blanks-a-known-pr); only a never-read PR says it has none.
-          for (const p of group) { this.unread.failed(p.key, error); result.set(p.key, this.standIn(p, owner, "GitHub status unavailable; check gh authentication and repository access")); }
+          for (const p of group) { this.unread.failed(p.key, error); result.set(p.key, this.standIn(p, owner, error instanceof GithubAuthError ? "GitHub refused the sign-in for this repository; sign in again from Follow-up's settings (Pull requests) or with gh auth login" : "GitHub status unavailable; check gh authentication and repository access")); }
         }
       }
     }
@@ -1054,11 +1054,12 @@ export class Github {
   /**
    * What is known without a read: the last observation, else the stored snapshot (after a restart nothing is in
    * memory), else an error: `why`, or (out of budget) when reads resume.
+   * What the last read said was wrong stays beside the status until a read works, so it doesn't come and go between tries.
    */
   private standIn(p: Pr, owner: string, why?: string): Observation {
     const last = this.last.get(p.key);
     if (last?.snapshot) return { snapshot: { ...last.snapshot }, error: last.error };
-    if (p.snapshot?.complete) return { snapshot: { ...p.snapshot }, error: null };
+    if (p.snapshot?.complete) return { snapshot: { ...p.snapshot }, error: last?.error ?? null };
     if (last) return { snapshot: null, error: last.error };
     if (why) return { snapshot: null, error: why };
     const reset = this.budgetOf(owner)?.resetAt;
@@ -1096,6 +1097,8 @@ export class Github {
    */
   /** When this PR's content last changed, else when this worker first read it; null before any read (wait for checks' settle rule). */
   quietSince(key: string): number | null { return this.changedAt.get(key) ?? this.seenAt.get(key) ?? null; }
+  /** A person signed in to GitHub again: the PRs the old login couldn't read are due now, not when their wait ends. */
+  signedIn(): void { this.unread.clear(); this.ruleBackoff.clear(); }
   /** Since when every read of this PR failed or came back incomplete; null when the last one worked (wait for checks' `unread`). */
   unreadSince(key: string): number | null { return this.unread.failing(key)?.since ?? null; }
   /** When the PR's newest read that worked was asked, a closed one's check included; null before any (wait for checks). */

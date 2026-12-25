@@ -1,1 +1,0 @@
-- Agents that get Follow-up's instructions in a chat message no longer get the same message again after every plugin reload or update.

@@ -129,6 +129,8 @@ test("class: every agent tool whose RPC installs or starts outside code is a pla
   assert.ok(outsideCode("follow.set-updates", { mode: "auto" }));
   assert.ok(outsideCode("follow.set-updates", { channel: "beta" }));
   assert.ok(outsideCode("follow.install-update", { version: "9.9.9" }));
+  // Move to npm changes where every later version comes from: the row says that, not just "Install Follow-up".
+  assert.deepEqual(outsideCode("follow.install-update", { npm: true }), { what: "Move Follow-up to npm", from: "paseo-follow-up from npm: new versions come before Paseo's team reviews them" });
   assert.ok(outsideCode("follow.retry-move", {}));
 });
 

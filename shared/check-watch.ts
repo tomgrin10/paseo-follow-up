@@ -51,6 +51,14 @@ export const WATCH_RETRY_MS = 10 * 60_000;
 /** At most this many open watches per agent: a watch per PR of the biggest stack fits (pr-scale-lists-batch-not-throw); this only stops a runaway loop. */
 export const WATCHES_PER_AGENT = SCALE.perWorkspace;
 
+/**
+ * a-result-is-told-once-and-a-merge-always (invariant 876.4): a green result an agent heard, for one head. While that
+ * head stands and its checks don't run again, a new wait on the PR doesn't say it again.
+ */
+const heardSchema = lazySchema(() => z.object({ kind: z.enum(["passed", "queue-waits"]), head: z.string().max(200), text: z.string().max(2000) }));
+export type HeardResult = z.infer<typeof heardSchema>;
+/** How long, and how many, heard results are kept. */
+export const HEARD_KEEP = { ms: 3 * 24 * 60 * 60_000, max: 300 } as const;
 export const checkWatchSchema = lazySchema(() => z.object({
   id: z.string().min(1).max(200),
   agentId: z.string().min(1).max(200),
@@ -68,9 +76,13 @@ export const checkWatchSchema = lazySchema(() => z.object({
   queued: z.enum(["in", "stuck"]).optional(),
   /** When it was first seen out of that queue again: a landing takes the label off before GitHub says merged. */
   outAt: z.string().optional(),
+  /** The green result this agent already heard when the wait began: the wait is for what comes after it. */
+  heard: heardSchema.optional(),
 }));
 export type CheckWatch = z.infer<typeof checkWatchSchema>;
-export const checkWatchFileSchema = lazySchema(() => z.object({ version: z.literal(1), watches: z.array(checkWatchSchema).default([]) }));
+const toldSchema = lazySchema(() => z.object({ agentId: z.string(), prKey: z.string(), at: z.string(), result: heardSchema }));
+export type ToldResult = z.infer<typeof toldSchema>;
+export const checkWatchFileSchema = lazySchema(() => z.object({ version: z.literal(1), watches: z.array(checkWatchSchema).default([]), told: z.array(toldSchema).catch([]).default([]) }));
 
 export type WatchedPr = {
   key: string; repo: string; number: number; error: string | null;
@@ -80,7 +92,7 @@ export type WatchedPr = {
   } & Partial<Pick<Snapshot, "queue" | "labels" | "queueCheck" | "queueAbove" | "queueNext" | "queueEvents" | "reviewDecision">> | null;
 };
 export type VerdictKind = "passed" | "failed" | "cancelled" | "unreported" | "merged" | "closed" | "conflict" | "unread" | "expired" | "gone" | "queue-waits" | "queue-out" | "queue-stuck";
-export type Verdict = { kind: VerdictKind; prKey: string; head: string | null; failed: string[]; text: string };
+export type Verdict = { kind: VerdictKind; prKey: string; head: string | null; failed: string[]; text: string; /** The wait ends and nothing is said: its limit passed with no news since the result the agent already had. */ quiet?: true };
 
 const short = (sha: string | null | undefined) => sha ? sha.slice(0, 7) : "unknown";
 const checksUrl = (pr: WatchedPr) => pr.snapshot?.url ? `${pr.snapshot.url.replace(/\/$/, "")}/checks` : null;
@@ -89,7 +101,7 @@ export const WATCH_HEADER = "Follow-up checks";
 /** The queue's own words, for a sentence that names the queue: `, which says "Testing in batch 12"`. */
 export const queueSays = (s: QueueState | null): string => s?.state === "queued" && s.line ? `, which says "${s.line}"${s.next ? ` and "${s.next}"` : ""}` : "";
 /** The message (or the tool's immediate answer) for a verdict: one header line, then what happened and what to do. */
-export function verdictText(kind: VerdictKind, pr: WatchedPr, extra: { failed?: string[]; cancelled?: string[]; missing?: string; seen?: number; running?: boolean; none?: boolean; queue?: string } = {}): string {
+export function verdictText(kind: VerdictKind, pr: WatchedPr, extra: { failed?: string[]; cancelled?: string[]; missing?: string; seen?: number; running?: boolean; none?: boolean; queue?: string; repairer?: string | null } = {}): string {
   const name = fullRefOf(pr.repo, pr.number);
   const head = short(pr.snapshot?.head);
   const link = checksUrl(pr);
@@ -114,10 +126,18 @@ export function verdictText(kind: VerdictKind, pr: WatchedPr, extra: { failed?: 
     case "expired": return `${WATCH_HEADER} ${name}: stopped waiting after the time limit; ${extra.queue ? `it is still in the merge queue${extra.queue}` : pr.snapshot?.complete && (pr.snapshot.checksRunning ?? pr.snapshot.checksPending) ? `the last read showed checks still running on ${head}` : "no read gave a final result yet"}. Call wait_for_checks again if you still need the result.`;
     case "queue-waits": return `${WATCH_HEADER} ${name}: all checks passed on ${head}. It is in the merge queue${extra.queue ?? ""} and still needs an approval, then it merges by itself.`;
     case "queue-out": return `${WATCH_HEADER} ${name}: it left the merge queue without merging${extra.queue ?? ""}. Its label is off; only add it again if the developer asks.${link ? ` Details: ${link}` : ""}`;
-    case "queue-stuck": return `${WATCH_HEADER} ${name}: the merge queue can't merge it${extra.queue ?? ""}. Fix what it says and push; it tries again by itself, so leave its labels alone.${link ? ` Details: ${link}` : ""}`;
+    case "queue-stuck": return `${WATCH_HEADER} ${name}: the merge queue can't merge it${extra.queue ?? ""}. ${extra.repairer ? `${extra.repairer} gets this repair, so don't start on it, and leave its labels alone.` : "Fix what it says and push; it tries again by itself, so leave its labels alone."}${link ? ` Details: ${link}` : ""}`;
     case "gone": return `${WATCH_HEADER} ${name}: Follow-up no longer follows this PR, so it stopped waiting.`;
   }
 }
+
+/** The result the agent already heard still stands on the stored head: no newer run was seen and nothing failed. */
+export function stillHeard(watch: CheckWatch, pr: WatchedPr | undefined): boolean {
+  const s = pr?.snapshot;
+  return !!watch.heard && !!s?.complete && s.state === "OPEN" && s.head === watch.heard.head && watch.runningHead !== s.head && !(s.checksRunning ?? s.checksPending) && !s.failedChecks.length && !s.conflict;
+}
+/** What the reply says for it: the result, and what the wait goes on for. */
+export const heardText = (result: HeardResult, ms: number): string => `${result.text} You already had this result and nothing has changed since. Follow-up sends you one message in the next ${ms >= 60 * 60_000 && ms % (60 * 60_000) === 0 ? `${ms / (60 * 60_000)} h` : `${Math.round(ms / 60_000)} min`} if it merges, closes or conflicts, or when checks on a new commit or a new run finish.`;
 
 /**
  * One watch against the PR as Follow-up last read it. `fire`: the watch ends with this verdict. `next`: the watch,
@@ -142,10 +162,13 @@ export function verdictText(kind: VerdictKind, pr: WatchedPr, extra: { failed?: 
  * - all finished, every required one reported and none failed: "passed", once checks were seen running on this head or the head has been quiet
  *   WATCH_SETTLE_MS (`quietSince`: when the PR's content last changed, or null when unknown), up to the last read that
  *   worked: time in which reads failed or were held back shows nothing.
+ * - "passed" (or "queue-waits") for a head the agent already heard it of (`heard`), its checks not run again since: keep
+ *   waiting for what comes next, and end quietly at the time limit.
  * `readAt`: when the newest read that worked was asked, if the stored snapshot doesn't say yet (a quiet workspace stores
  * a read that changed nothing at most once a minute).
+ * `repairer`: who else gets the repair of a PR its queue can't merge (queueRepairer, server/tasks.ts), so this agent leaves it.
  */
-export function watchVerdict(watch: CheckWatch, pr: WatchedPr | undefined, now: number, quietSince: number | null = null, unreadSince: number | null = null, readAt: number | null = null): { fire: Verdict | null; next: CheckWatch } {
+export function watchVerdict(watch: CheckWatch, pr: WatchedPr | undefined, now: number, quietSince: number | null = null, unreadSince: number | null = null, readAt: number | null = null, repairer?: () => string | null): { fire: Verdict | null; next: CheckWatch } {
   const keep = (next: CheckWatch = watch) => ({ fire: null, next });
   const end = (kind: VerdictKind, p: WatchedPr, extra: Parameters<typeof verdictText>[2] = {}) =>
     ({ fire: { kind, prKey: watch.prKey, head: p.snapshot?.head ?? null, failed: extra.failed ?? [], text: verdictText(kind, p, extra) }, next: watch });
@@ -157,6 +180,7 @@ export function watchVerdict(watch: CheckWatch, pr: WatchedPr | undefined, now: 
   const read = s ? Math.max(Date.parse(s.observedAt), readAt ?? 0) : 0;
   const since = Date.parse(watch.createdAt);
   if (s?.state === "CLOSED" && read >= since) return end("closed", pr);
+  if (now >= Date.parse(watch.until) && stillHeard(watch, pr)) { const e = end("expired", pr); return { ...e, fire: { ...e.fire, quiet: true } }; }
   if (now >= Date.parse(watch.until)) return end("expired", pr, inside ? { queue: queueSays(queue) } : {});
   if (unreadSince !== null && now - Math.max(unreadSince, since) >= WATCH_UNREAD_MS) return end("unread", pr);
   if (!s || realPrError(pr.error) || !s.complete || read < since) return keep();
@@ -165,20 +189,23 @@ export function watchVerdict(watch: CheckWatch, pr: WatchedPr | undefined, now: 
   if (s.conflict) return end("conflict", pr);
   if (inside) {
     const stuck = queueStuck(queue);
-    if (stuck && (watch.queued === "in" || now - Date.parse(watch.createdAt) >= WATCH_RETRY_MS)) return end("queue-stuck", pr, { queue: queueSays(queue) });
+    if (stuck && (watch.queued === "in" || now - Date.parse(watch.createdAt) >= WATCH_RETRY_MS)) return end("queue-stuck", pr, { queue: queueSays(queue), repairer: repairer?.() });
     if (watch.outAt || watch.queued !== (stuck ? "stuck" : "in")) { const { outAt: _, ...rest } = watch; watch = { ...rest, queued: stuck ? "stuck" : "in" }; }
   } else if (watch.queued) {
     if (!watch.outAt) return keep({ ...watch, outAt: new Date(now).toISOString() });
     if (now - Date.parse(watch.outAt) < WATCH_OUT_MS) return keep();
     return end("queue-out", pr, { queue: s.queueCheck ? `. Its last line: "${s.queueCheck.title}"` : "" });
   }
-  const passed = (extra: Parameters<typeof verdictText>[2] = {}) => !inside ? end("passed", pr, extra) : s.reviewDecision === "REVIEW_REQUIRED" ? end("queue-waits", pr, { queue: queueSays(queue) }) : keep();
+  const heard = (kind: HeardResult["kind"]) => watch.heard?.kind === kind && watch.heard.head === s.head && watch.runningHead !== s.head;
+  const passed = (extra: Parameters<typeof verdictText>[2] = {}) => heard(inside ? "queue-waits" : "passed") ? keep() : !inside ? end("passed", pr, extra) : s.reviewDecision === "REVIEW_REQUIRED" ? end("queue-waits", pr, { queue: queueSays(queue) }) : keep();
   // checks-belong-to-the-current-head: results read for another commit say nothing about this head; keep waiting.
   if (s.checksHead && s.checksHead !== s.head) return keep();
   const running = s.checksRunning ?? s.checksPending;
   const cancelled = s.cancelledChecks ?? [];
   if (s.failedChecks.length) return end("failed", pr, { failed: [...s.failedChecks, ...(s.otherFailedChecks ?? [])], cancelled, running });
   if (running) return watch.runningHead === s.head ? keep() : keep({ ...watch, runningHead: s.head });
+  // The heard result stopped being true on this head: when it passes again, that is news.
+  if (watch.heard?.head === s.head && (s.checksPending || cancelled.length)) { const { heard: _, ...rest } = watch; watch = rest; }
   const others = s.otherFailedChecks ?? [];
   if (others.length) return end("failed", pr, { failed: others, cancelled });
   // A cancelled required check with nothing newer is a final answer, once a newer run had time to list its jobs.
@@ -198,7 +225,10 @@ export function watchVerdict(watch: CheckWatch, pr: WatchedPr | undefined, now: 
  * out) ends the watch quietly: the repair is the one message. Anything else (Auto-send off, a contributor waiting) gets
  * the watch's message.
  */
-export function coveredByRepair(w: { mainAgentId: string; enable_auto_sends: boolean; batches: readonly { state: string; tasks: readonly { kind: string; target: string }[] }[] }, agentId: string, prKey: string): boolean {
+export function coveredByRepair(w: { mainAgentId: string; enable_auto_sends: boolean; batches: readonly { state: string; tasks: readonly { kind: string; target: string }[] }[]; ownerRepairs?: readonly { agentId: string; state: string; sentAt?: string | null; tasks: readonly { kind: string; target: string }[] }[] }, agentId: string, prKey: string, since?: string): boolean {
+  // The PR's own agent hears the failure as its repair (shared/owner-repairs.ts). Once that is out, only a wait from before
+  // it (`since`, when the watch began) is answered by it: a later one asks about a rerun, and the agent hears that result.
+  if (w.ownerRepairs?.some(r => r.agentId === agentId && (["queued", "sending"].includes(r.state) || r.state === "sent" && !!since && !!r.sentAt && Date.parse(since) <= Date.parse(r.sentAt)) && r.tasks.some(t => t.kind === "checks" && t.target === prKey))) return true;
   if (w.mainAgentId !== agentId || !w.enable_auto_sends) return false;
   return w.batches.some(b => ["pending", "sending", "sent", "uncertain"].includes(b.state) && !b.tasks.every(t => t.kind === "inventory") && b.tasks.some(t => t.kind === "checks" && t.target === prKey));
 }

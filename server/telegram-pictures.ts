@@ -88,3 +88,15 @@ export function cardAlbum(card: { blocks: readonly unknown[] }, max: number): { 
   }
   return { pictures: all.slice(0, max), left: Math.max(0, all.length - max) };
 }
+
+/** The pictures on the cards a question links, up to `room`; `left`: the titles of the cards with some that didn't fit. */
+export function askAlbum(q: { links?: readonly { card?: string | null }[] | null }, shown: readonly { id: string; title: string; blocks: readonly unknown[] }[], room: number): { pictures: PictureInput[]; left: string[] } {
+  const pictures: PictureInput[] = [], left: string[] = [];
+  for (const id of new Set((q.links ?? []).flatMap(l => l.card ? [l.card] : []))) {
+    const card = shown.find(c => c.id === id), album = card && cardAlbum(card, room - pictures.length);
+    if (!album) continue;
+    pictures.push(...album.pictures);
+    if (album.left) left.push(card.title);
+  }
+  return { pictures, left };
+}

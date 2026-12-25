@@ -14,4 +14,6 @@
    same path runs and every text goes to `task-updates.jsonl` instead. Switch: Settings → Agents → Tell the main agent
    about task updates together (`enable_task_updates`, `set_feature`). 2026-12-22: over half of a busy main agent's turns
    were started by other agents' reports, most asking for nothing; holding them only to the turn's end saved none.
+   A message stopped before it ran (invariant 1300) told nothing: its updates are unheard again and go with the next
+   text.
    Guarded by `tests/task-updates.test.ts` ([docs/workspaces.md](docs/workspaces.md#tasks-obligations)).

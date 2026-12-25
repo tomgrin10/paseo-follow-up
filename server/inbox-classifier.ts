@@ -1,5 +1,6 @@
 import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
+import { earlierCompactWords } from "../shared/full-conversation";
 import { forwardNote, isAgentNote, messageSender, workItems, type MessageSender } from "../shared/message-sender";
 
 /**
@@ -81,14 +82,15 @@ export function finishedReply(items: readonly unknown[], saved: { at?: unknown; 
  * produced (no reply, reasoning, tool call, to-do list or error). The prompt (`/compact`, Smart Session's request, none
  * for a provider's own auto-compaction), plugins' cards and notifications aren't the agent's work. An empty read proves
  * nothing (the read may have failed), so it is never a compaction; neither is a tail that reaches an earlier turn's reply.
+ * An earlier failed /compact's words, repeated behind this one that worked, aren't a reply (earlierCompactWords).
  */
 const AGENT_WORK = new Set(["assistant_message", "reasoning", "tool_call", "todo", "error"]);
 export function compactionOnly(items: readonly unknown[]): boolean {
   let compacted = false;
-  for (const item of items) {
+  for (const [i, item] of items.entries()) {
     const type = (item as { type?: unknown } | null)?.type;
     if (type === "compaction") compacted = true;
-    else if (typeof type === "string" && AGENT_WORK.has(type)) return false;
+    else if (typeof type === "string" && AGENT_WORK.has(type) && !earlierCompactWords(items, i)) return false;
   }
   return compacted;
 }

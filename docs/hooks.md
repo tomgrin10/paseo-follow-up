@@ -132,7 +132,10 @@ provider id of its own.
   role texts and the checks line. `tests/session-prompt.test.ts` checks, for every role, that the prompt equals what the
   hook alone adds on Claude. Paseo passes it to OpenCode, Pi and plugin providers. ACP agents don't take a plugin's
   system prompt yet, so the same text is a tool, `follow_session_instructions` (`instructionsTool`), whose description
-  tells the agent to read it first and after compaction; no `FOLLOW_UP_SYSTEM_PROMPT` claim. Which providers are ACP
+  tells the agent to read it first and after compaction; no `FOLLOW_UP_SYSTEM_PROMPT` claim. Nothing makes an agent
+  call that tool, so its first other Follow-up tool result carries the same text (`PromptOffers.carry` and `take`),
+  once for the agent: `told` in `hook-state/prompt-<agent>.json` keeps it from coming again after a reload or a reopen,
+  and calling the tool counts too. A workspace text that changes later then reaches it like any other agent's. Which providers are ACP
   comes from Paseo's config (`isAcp`): a built-in ACP id, or any provider whose `extends` chain reaches one. On Paseo
   0.21+ the session says itself (`request.capabilities`, `openCapabilities`): `appendSystemPrompt` picks the system
   prompt or the tool, and a session with no plugin tools (or with the tool blocked) gets the text in its first
@@ -244,6 +247,14 @@ records what each role can call in that session, after Paseo's tool policy, in `
 (`sessionToolsFor`) to `turnEndDecision`, which says a part only when the session has its tool (`PART_TOOLS`: the sync
 reminder needs `sync_workspace`, the nudge `needs_you`, due tasks `update_obligation`, a still-open question
 `record_answer`). A session opened before the record existed has none, and its role decides as before.
+
+**An agent may not find the tools its session was given** (invariant 1378, `a-check-works-without-the-tools`). It looks in
+the wrong place (`mcp_search` lists MCP Proxy's catalog, never a session's own tools), or its tool server is still
+starting, or the provider left that server out (Codex, after 30 s, for the whole session; Paseo only logs "Codex MCP
+server startup failed", so no plugin hears it). The record says `proven: false` until a Follow-up tool is called in that
+session. A turn-end check that asks for a tool before then adds `toolsMissingLine`: the tool's full name among the
+session's own tools (`mcp__paseo__follow_...` on Claude Code and Codex, the plain name elsewhere), then the bridge's
+command (`$FOLLOW_UP_CLI`) for a session that really lacks it.
 
 A root agent that isn't main when its session opens (a contributor) gets `needs_you` attached while the inbox is on,
 so being made main mid-session needs no new session; until then its role refuses the call, and only the main agent's

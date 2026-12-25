@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import {
-  summaryDisplay, summaryLine, classifyUrl, dailyBudget, extractLinks, footerText, keysFromBranch, needsOverview, stableJson, usageAllows,
+  summaryDisplay, summaryLine, classifyUrl, dailyBudget, extractLinks, footerText, keysFromBranch, needsOverview, stableJson,
   ABOUT_TTL_MS, ABOUT_RETRY_MS, summaryOutputSchema, type AboutRecord, type AboutView,
 } from "../shared/about";
 import { AiJobs, claudeArgs, parseClaudeEnvelope, parseJsonReply, type Runner } from "../server/ai-jobs";
@@ -28,22 +28,22 @@ const iso = (minutesAgo: number) => new Date(NOW - minutesAgo * 60_000).toISOStr
 
 test("extracts Linear keys, Slack, GitHub, Linear, claude.ai and doc links, deduped in first-seen order", () => {
   const links = extractLinks([
-    "Fixing ACME-1312 and acme-9 (lower case isn't a key). See ACME-1312 again.",
+    "Fixing ACME-2468 and acme-9 (lower case isn't a key). See ACME-2468 again.",
     "Thread: https://acme.slack.com/archives/C07ABCDEF/p1731140000123456 and the same https://acme.slack.com/archives/C07ABCDEF/p1731140000123456.",
     "Reply link https://acme.slack.com/archives/C07ABCDEF/p1731149999000001?thread_ts=1731140000.123456&cid=C07ABCDEF",
     "PR https://github.com/tomgrin10/paseo-follow-up/pull/24, graphite https://app.graphite.com/github/pr/tomgrin10/paseo-follow-up/24/title",
-    "Issue https://linear.app/acme/issue/ACME-1312/vendor-service-accounts and plan https://claude.ai/artifact/abc-123 and https://docs.google.com/document/d/xyz/edit#heading=1",
+    "Issue https://linear.app/acme/issue/ACME-2468/parcel-label-printers and plan https://claude.ai/artifact/abc-123 and https://docs.google.com/document/d/xyz/edit#heading=1",
     "UTF-8, ISO-8601, SHA-256 and GPT-4 are not issues; ACME-0 isn't either. https://example.com/page is ignored.",
   ]);
   assert.deepEqual(links.map(l => l.key), [
-    "ACME-1312",
+    "ACME-2468",
     "slack:C07ABCDEF/1731140000.123456",
     "tomgrin10/paseo-follow-up#24",
     "https://claude.ai/artifact/abc-123",
     "https://docs.google.com/document/d/xyz/edit",
   ]);
   // The bare key gained the Linear URL seen later; the reply link folded into its thread.
-  assert.equal(links[0].url, "https://linear.app/acme/issue/ACME-1312/vendor-service-accounts");
+  assert.equal(links[0].url, "https://linear.app/acme/issue/ACME-2468/parcel-label-printers");
   assert.equal(links[2].url, "https://github.com/tomgrin10/paseo-follow-up/pull/24");
   assert.ok(links.every(l => l.title === null), "extraction never writes titles");
 });
@@ -56,16 +56,16 @@ test("URL classification trims trailing punctuation and rejects non-thread Slack
 });
 
 test("Linear keys come from branch names", () => {
-  assert.deepEqual(keysFromBranch("tom/acme-1312-vendor-fix"), ["ACME-1312"]);
+  assert.deepEqual(keysFromBranch("tom/acme-2468-parcel-fix"), ["ACME-2468"]);
   assert.deepEqual(keysFromBranch("feature/utf-8-cleanup"), []);
   assert.deepEqual(keysFromBranch(null), []);
 });
 
 test("workspace links include the workspace's own PRs and keys from its branches", () => {
-  const w = workspace({ title: "Investigate and plan database query fix", goal: "Look into the vendor activity query (ACME-1290)", prs: [pr({ key: "acme/api#112", repo: "acme/api", number: 112, snapshot: snapshot({ title: "Speed up vendor activity", headBranch: "tom/acme-1312-index", state: "MERGED" }) })] });
-  const links = workspaceLinks({ workspaceId: w.id, source: "live", title: w.title, goal: w.goal, branches: ["tom/acme-1312-index"], firstMessages: [w.goal], tail: [], subagents: [], prs: [{ key: "acme/api#112", title: "Speed up vendor activity", state: "MERGED" }], linkTexts: [w.title, w.goal] });
-  assert.deepEqual(links.map(l => l.key), ["ACME-1312", "ACME-1290", "acme/api#112"]);
-  assert.equal(links[2].title, "Speed up vendor activity");
+  const w = workspace({ title: "Plan a faster parcel lookup this week", goal: "Look into the parcel lookup query (ACME-2900)", prs: [pr({ key: "acme/api#24", repo: "acme/api", number: 24, snapshot: snapshot({ title: "Speed up parcel lookup", headBranch: "tom/acme-2468-index", state: "MERGED" }) })] });
+  const links = workspaceLinks({ workspaceId: w.id, source: "live", title: w.title, goal: w.goal, branches: ["tom/acme-2468-index"], firstMessages: [w.goal], tail: [], subagents: [], prs: [{ key: "acme/api#24", title: "Speed up parcel lookup", state: "MERGED" }], linkTexts: [w.title, w.goal] });
+  assert.deepEqual(links.map(l => l.key), ["ACME-2468", "ACME-2900", "acme/api#24"]);
+  assert.equal(links[2].title, "Speed up parcel lookup");
 });
 
 // ---------- cache keys and staleness ----------
@@ -92,14 +92,11 @@ test("staleness: none → write; same inputs → keep; changed inputs only after
   assert.equal(needsOverview(null, "h1", NOW, { failedAt: NOW - ABOUT_RETRY_MS }), true);
 });
 
-test("the daily background cap resets with the date; usage above 85% stops background work", () => {
+test("the daily background cap resets with the date", () => {
   let state: { date: string; count: number } | null = null;
   for (let i = 0; i < 3; i++) { const b = dailyBudget(state, NOW, 3); assert.ok(b.allowed); state = b.next; }
   assert.equal(dailyBudget(state, NOW, 3).allowed, false);
   assert.equal(dailyBudget(state, NOW + 86_400_000, 3).allowed, true);
-  assert.equal(usageAllows([{ family: "claude", windows: [{ pct: 85 }, { pct: 40 }] }]), true);
-  assert.equal(usageAllows([{ family: "claude", windows: [{ pct: 86 }] }]), false);
-  assert.equal(usageAllows([{ family: "codex", windows: [{ pct: 99 }] }]), true);
 });
 
 // ---------- the job runner ----------
@@ -196,12 +193,12 @@ const fakeSources = (over: Partial<AboutSources> = {}): AboutSources => ({
 
 test("never invent: the line under the title is the sentence, else the goal, else Writing a summary… while one is written", () => {
   const empty: AboutView = { status: "idle", record: null, firstMessage: null, links: [], error: null };
-  const w = { title: "Okta SCIM sync", goal: "Okta SCIM sync" };
+  const w = { title: "Fern moss sync", goal: "Fern moss sync" };
   assert.equal(summaryLine(summaryDisplay(null, NOW), w), null, "nothing at all: nothing shown");
   assert.equal(summaryLine(summaryDisplay(empty, NOW), w), null, "a goal that repeats the title isn't shown");
   assert.deepEqual(summaryLine(summaryDisplay({ ...empty, status: "pending" }, NOW), w), { text: "Writing a summary…", kind: "writing" });
-  assert.deepEqual(summaryLine(summaryDisplay({ ...empty, status: "pending" }, NOW), { ...w, goal: "Fix nested groups in the SCIM sync" }), { text: "Fix nested groups in the SCIM sync", kind: "goal" });
-  const record: AboutRecord = { workspaceId: "w", inputsHash: "h", generatedAt: iso(120), form: "sentence", gist: "Keep Okta group members in sync with nested groups.", overview: "", links: [], basis: { chat: true, source: "live", prs: 2, issues: [] }, failed: [], costUsd: 0.001 };
+  assert.deepEqual(summaryLine(summaryDisplay({ ...empty, status: "pending" }, NOW), { ...w, goal: "Fix empty pots in the Moss sync" }), { text: "Fix empty pots in the Moss sync", kind: "goal" });
+  const record: AboutRecord = { workspaceId: "w", inputsHash: "h", generatedAt: iso(120), form: "sentence", gist: "Keep Fern pots in sync with empty pots.", overview: "", links: [], basis: { chat: true, source: "live", prs: 2, issues: [] }, failed: [], costUsd: 0.001 };
   const ready = summaryDisplay({ ...empty, status: "ready", record }, NOW);
   assert.equal(ready.sentence, record.gist); assert.equal(ready.footer, "Summarized 2h ago from the chat, 2 PRs");
   assert.deepEqual(summaryLine(ready, { ...w, goal: "a goal" }), { text: record.gist, kind: "summary" }, "the sentence replaces the goal");
@@ -215,34 +212,34 @@ test("never invent: the line under the title is the sentence, else the goal, els
 // ---------- inputs and the service ----------
 
 const items = [
-  { type: "user_message", text: "Investigate why the vendor activity query is slow (ACME-1312)" },
+  { type: "user_message", text: "Investigate why the parcel lookup query is slow (ACME-2468)" },
   { type: "reasoning", text: "secret thoughts" },
-  { type: "tool_call", name: "Bash", status: "completed", detail: { output: "https://github.com/acme/api/pull/112" } },
-  { type: "assistant_message", text: "Opened PR #112 with the index. Waiting on Mira to review." },
+  { type: "tool_call", name: "Bash", status: "completed", detail: { output: "https://github.com/acme/api/pull/24" } },
+  { type: "assistant_message", text: "Opened PR #24 with the index. Waiting on Mira to review." },
   { type: "user_message", text: "Workspace Follow-up batch 1: fix the CI" },
 ];
 
 test("timeline lines keep the developer and agent words, drop reasoning and Follow-up's own messages, and keep tool output for links only", () => {
   const t = tailLines(items);
-  assert.deepEqual(t.lines, ["Developer: Investigate why the vendor activity query is slow (ACME-1312)", "(tool: Bash)", "Agent: Opened PR #112 with the index. Waiting on Mira to review."]);
-  assert.ok(t.raw.some(r => r.includes("acme/api/pull/112")));
+  assert.deepEqual(t.lines, ["Developer: Investigate why the parcel lookup query is slow (ACME-2468)", "(tool: Bash)", "Agent: Opened PR #24 with the index. Waiting on Mira to review."]);
+  assert.ok(t.raw.some(r => r.includes("acme/api/pull/24")));
   assert.ok(!t.lines.join("\n").includes("secret"));
 });
 
 const ctx = (over: Partial<AboutContext> = {}): AboutContext => ({ async history() { return { first: [], items, source: "live" as const }; }, async subagents() { return ["Benchmark the index"]; }, ...over });
 
 test("the Summary prompt asks for one sentence of purpose and sends only name, goal, first asks and PR titles", async () => {
-  const w = workspace({ title: "Investigate and plan database query fix", goal: "Investigate why the vendor activity query is slow (ACME-1312)", prs: [pr({ snapshot: snapshot({ title: "Add an index for vendor activity" }) })] });
+  const w = workspace({ title: "Plan a faster parcel lookup this week", goal: "Investigate why the parcel lookup query is slow (ACME-2468)", prs: [pr({ snapshot: snapshot({ title: "Add an index for parcel lookup" }) })] });
   const inputs = await collectInputs(w, ctx({ async history() { return { first: [], items: Array.from({ length: 200 }, (_, i) => ({ type: "assistant_message", text: `step ${i} ${"x".repeat(900)}` })), source: "live" as const }; } }));
   const prompt = summaryPrompt(inputs);
   assert.ok(prompt.length < 3000, `small: ${prompt.length} chars`);
-  assert.match(prompt, /Investigate and plan database query fix/); assert.match(prompt, /vendor activity query is slow/); assert.match(prompt, /- Add an index for vendor activity/);
+  assert.match(prompt, /Plan a faster parcel lookup this week/); assert.match(prompt, /parcel lookup query is slow/); assert.match(prompt, /- Add an index for parcel lookup/);
   assert.match(prompt, /at most 140 characters/); assert.match(prompt, /Not where it stands/);
   assert.doesNotMatch(prompt, /step 199|Benchmark the index|xxxx/, "no chat tail or subagents");
 });
 
 test("the Summary reply must be one sentence on one line of at most 140 characters", () => {
-  const ok = summaryOutputSchema.safeParse({ sentence: "Speed up the vendor activity query so the vendor page loads fast." });
+  const ok = summaryOutputSchema.safeParse({ sentence: "Speed up the parcel lookup query so the parcel page loads fast." });
   assert.equal(ok.success, true);
   assert.equal(summaryOutputSchema.safeParse({ sentence: "x".repeat(141) }).success, false);
   assert.equal(summaryOutputSchema.safeParse({ sentence: "Line one.\nLine two." }).success, false);
@@ -250,11 +247,11 @@ test("the Summary reply must be one sentence on one line of at most 140 characte
 });
 
 test("an over-long reply fails the job and keeps the previous sentence", async () => {
-  let text = JSON.stringify({ sentence: "Speed up the vendor activity query so the vendor page loads fast." });
+  let text = JSON.stringify({ sentence: "Speed up the parcel lookup query so the parcel page loads fast." });
   const { s, dir, advance } = await service({ runner: async () => ({ text, costUsd: null, inputTokens: 1, outputTokens: 1 }) });
   try {
     const first = await s.view("w1", { open: true, wait: true });
-    assert.equal(first.record?.gist, "Speed up the vendor activity query so the vendor page loads fast.");
+    assert.equal(first.record?.gist, "Speed up the parcel lookup query so the parcel page loads fast.");
     text = JSON.stringify({ sentence: "This workspace ".repeat(20) });
     advance(1000);
     const again = await s.view("w1", { open: true, refresh: true, wait: true });
@@ -266,7 +263,7 @@ test("an over-long reply fails the job and keeps the previous sentence", async (
 test("older long overviews are never shown; the first view writes the sentence", async () => {
   const { s, dir, calls } = await service();
   try {
-    const old: AboutRecord = { workspaceId: "w1", inputsHash: "old", generatedAt: iso(5), gist: "Fix slow vendor-activity query; PR #112 merged, waiting on Mira", overview: "A long overview.", links: [], basis: { chat: true, source: "live", prs: 1, issues: [] }, failed: [], costUsd: null };
+    const old: AboutRecord = { workspaceId: "w1", inputsHash: "old", generatedAt: iso(5), gist: "Fix slow parcel-lookup query; PR #24 merged, waiting on Mira", overview: "A long overview.", links: [], basis: { chat: true, source: "live", prs: 1, issues: [] }, failed: [], costUsd: null };
     await testStore(AboutStore, dir).mutate(f => { f.entries.w1 = old; });
     const collapsed = await s.view("w1");
     assert.equal(collapsed.record, null, "nothing until the new sentence exists");
@@ -277,18 +274,18 @@ test("older long overviews are never shown; the first view writes the sentence",
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
-async function service(over: { runner?: Runner; sources?: AboutSources; usage?: number; room?: boolean; enabled?: () => Promise<boolean>; ws?: ReturnType<typeof workspace>[]; role?: () => Promise<{ provider: string; model: string | null; thinking: string | null; dailyCap: number | null; maxPromptChars: number | null }> } = {}) {
+async function service(over: { runner?: Runner; sources?: AboutSources; full?: boolean; room?: boolean; enabled?: () => Promise<boolean>; ws?: ReturnType<typeof workspace>[]; role?: () => Promise<{ provider: string; model: string | null; thinking: string | null; dailyCap: number | null; maxPromptChars: number | null }> } = {}) {
   const dir = fileTempDir("about-");
   let now = NOW;
-  const all = over.ws ?? [workspace({ id: "w1", title: "Investigate and plan database query fix", goal: "Investigate why the vendor activity query is slow (ACME-1312)", mainAgentId: "a1", prs: [] })];
-  let calls = 0;
-  const runner: Runner = over.runner ?? (async () => { calls++; return { text: JSON.stringify({ sentence: "Speed up the vendor activity query so the vendor page loads fast." }), costUsd: 0.0012, inputTokens: 1500, outputTokens: 80 }; });
+  const all = over.ws ?? [workspace({ id: "w1", title: "Plan a faster parcel lookup this week", goal: "Investigate why the parcel lookup query is slow (ACME-2468)", mainAgentId: "a1", prs: [] })];
+  let calls = 0; const asked: { provider: string; model: string }[] = [];
+  const runner: Runner = over.runner ?? (async () => { calls++; return { text: JSON.stringify({ sentence: "Speed up the parcel lookup query so the parcel page loads fast." }), costUsd: 0.0012, inputTokens: 1500, outputTokens: 80 }; });
   const s = new AboutService({
-    store: testStore(AboutStore, dir), jobs: new AiJobs({ runner }), sources: over.sources ?? fakeSources(),
+    store: testStore(AboutStore, dir), jobs: new AiJobs({ runner, accountHold: async job => { asked.push(job); return over.full ? { why: "Waiting.", until: null } : null; } }), sources: over.sources ?? fakeSources(),
     workspace: async id => all.find(w => w.id === id) ?? null, context: () => ctx(),
-    usage: async () => ({ accounts: [{ family: "claude", windows: [{ pct: over.usage ?? 10 }] }] }), roomForBackground: async () => over.room ?? true, now: () => now, ...(over.role ? { role: over.role } : {}), ...(over.enabled ? { enabled: over.enabled } : {}),
+    roomForBackground: async () => over.room ?? true, now: () => now, ...(over.role ? { role: over.role } : {}), ...(over.enabled ? { enabled: over.enabled } : {}),
   });
-  return { s, dir, advance: (ms: number) => { now += ms; }, calls: () => calls };
+  return { s, dir, advance: (ms: number) => { now += ms; }, calls: () => calls, asked };
 }
 
 test("the service: collapsed reads only the cache; open writes once; unchanged inputs reuse it; refresh writes again", async () => {
@@ -296,14 +293,14 @@ test("the service: collapsed reads only the cache; open writes once; unchanged i
   try {
     const collapsed = await s.view("w1");
     assert.equal(collapsed.status, "idle"); assert.equal(calls(), 0, "collapsed never starts a job");
-    assert.equal((await s.view("w1")).firstMessage, "Investigate why the vendor activity query is slow (ACME-1312)");
+    assert.equal((await s.view("w1")).firstMessage, "Investigate why the parcel lookup query is slow (ACME-2468)");
     const first = await s.view("w1", { open: true });
-    assert.equal(first.status, "pending"); assert.equal(first.firstMessage, "Investigate why the vendor activity query is slow (ACME-1312)");
-    assert.ok(first.links.some(l => l.key === "ACME-1312"));
+    assert.equal(first.status, "pending"); assert.equal(first.firstMessage, "Investigate why the parcel lookup query is slow (ACME-2468)");
+    assert.ok(first.links.some(l => l.key === "ACME-2468"));
     const done = await s.view("w1", { open: true, wait: true });
-    assert.equal(done.status, "ready"); assert.equal(done.record?.gist, "Speed up the vendor activity query so the vendor page loads fast.");
+    assert.equal(done.status, "ready"); assert.equal(done.record?.gist, "Speed up the parcel lookup query so the parcel page loads fast.");
     assert.equal(done.record?.costUsd, 0.0012);
-    assert.deepEqual(done.record?.links.map(l => l.key), ["ACME-1312", "acme/api#112"]);
+    assert.deepEqual(done.record?.links.map(l => l.key), ["ACME-2468", "acme/api#24"]);
     assert.deepEqual(done.record?.basis.issues, [], "no source is read for the sentence");
     assert.equal(calls(), 1);
     await s.view("w1", { open: true, wait: true });
@@ -326,16 +323,17 @@ test("the service: a failed job is reported, never filled in, and retried only a
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
-test("background: under the daily cap, skipped above 85% usage", async () => {
+test("background: under the daily cap, skipped while the account its own provider uses has no room", async () => {
   const many = Array.from({ length: DAILY_BACKGROUND_CAP + 2 }, (_, i) => workspace({ id: `w${i}`, title: `W${i}`, goal: `Goal ${i}`, mainAgentId: `a${i}` }));
   const { s, dir, calls } = await service({ ws: many });
   try {
     const r = await s.background(many.map(w => w.id));
     assert.equal(r.started, DAILY_BACKGROUND_CAP); assert.equal(r.skipped, "daily-cap"); assert.equal(calls(), DAILY_BACKGROUND_CAP);
   } finally { await rm(dir, { recursive: true, force: true }); }
-  const hot = await service({ usage: 90 });
+  const hot = await service({ full: true, role: async () => ({ provider: "codex", model: "gpt-6-luna", thinking: null, dailyCap: null, maxPromptChars: null }) });
   try {
     assert.deepEqual(await hot.s.background(["w1"]), { started: 0, skipped: "usage" }); assert.equal(hot.calls(), 0);
+    assert.ok(hot.asked.length && hot.asked.every(j => j.provider === "codex" && j.model === "gpt-6-luna"), "asked for the Summary's own provider and model");
   } finally { await rm(hot.dir, { recursive: true, force: true }); }
   const full = await service({ room: false });
   try {
@@ -346,12 +344,12 @@ test("background: under the daily cap, skipped above 85% usage", async () => {
 test("workspace_about returns the Summary sentence and links, and refresh rewrites it like the panel's button", async () => {
   const { s, dir, calls } = await service();
   try {
-    const w = workspace({ id: "w1", title: "Investigate and plan database query fix", goal: "Investigate why the vendor activity query is slow (ACME-1312)", mainAgentId: "a1" });
+    const w = workspace({ id: "w1", title: "Plan a faster parcel lookup this week", goal: "Investigate why the parcel lookup query is slow (ACME-2468)", mainAgentId: "a1" });
     const actions = new AgentActions({ store: { snapshot: async () => ({ workspaces: [w] }) as never, mutate: async () => { throw new Error("read-only"); } }, prActions: {} as never, engine: {} as never, inbox: {} as never, about: s });
     assert.ok(READ_ONLY_TOOLS.includes("workspace_about"));
-    const out = await actions.run("caller", "workspace_about", { workspaceId: "Investigate and plan database query fix" }) as { status: string; summary: string; gist: string; links: { key: string }[] };
-    assert.equal(out.status, "ready"); assert.match(out.summary, /vendor activity query/); assert.equal(out.gist, out.summary);
-    assert.ok(out.links.some(l => l.key === "ACME-1312"));
+    const out = await actions.run("caller", "workspace_about", { workspaceId: "Plan a faster parcel lookup this week" }) as { status: string; summary: string; gist: string; links: { key: string }[] };
+    assert.equal(out.status, "ready"); assert.match(out.summary, /parcel lookup query/); assert.equal(out.gist, out.summary);
+    assert.ok(out.links.some(l => l.key === "ACME-2468"));
     await assert.rejects(actions.run("caller", "workspace_about", { workspaceId: "nope" }), /No tracked workspace/);
     // Agent parity with the panel's Rewrite: refresh writes a new sentence even when one is cached.
     const before = calls();
@@ -386,14 +384,14 @@ test("transcripts: Claude and Codex files are found from the agent record, injec
     const dir = join(roots.claude, "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-")); await mkdir(dir, { recursive: true });
     await writeFile(join(dir, "sess-1.jsonl"), [
       JSON.stringify({ type: "user", message: { role: "user", content: "<command-name>/clear</command-name>" } }),
-      JSON.stringify({ type: "user", message: { role: "user", content: "Fix the slow vendor query (ACME-1312)" } }),
+      JSON.stringify({ type: "user", message: { role: "user", content: "Fix the slow parcel query (ACME-2468)" } }),
       "{not json",
       JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text: "Opened the PR." }, { type: "tool_use", name: "Bash", input: {} }] } }),
       JSON.stringify({ type: "user", message: { content: [{ type: "tool_result", content: "https://github.com/acme/api/pull/7" }] } }),
       JSON.stringify({ type: "summary", whatever: true }),
     ].join("\n"));
     const claude = await readTranscript(roots.paseoHome, "agent-c", 30, roots);
-    assert.deepEqual(claude?.first.map(i => i.text), ["Fix the slow vendor query (ACME-1312)"]);
+    assert.deepEqual(claude?.first.map(i => i.text), ["Fix the slow parcel query (ACME-2468)"]);
     assert.deepEqual(claude?.tail.map(i => i.type), ["user_message", "assistant_message", "tool_call", "tool_call"]);
     assert.match(JSON.stringify(claude?.tail), /pull\/7/);
 
@@ -401,12 +399,12 @@ test("transcripts: Claude and Codex files are found from the agent record, injec
     const day = join(roots.codex, "sessions", "2026", "11", "09"); await mkdir(day, { recursive: true });
     await writeFile(join(day, "rollout-2026-11-09T00-00-01-thread-9.jsonl"), [
       JSON.stringify({ type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "# AGENTS.md instructions for /repo" }] } }),
-      JSON.stringify({ type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "Merge the Northwind vendor domains" }] } }),
+      JSON.stringify({ type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "Merge the Northwind parcel labels" }] } }),
       JSON.stringify({ type: "response_item", payload: { type: "function_call", name: "exec_command", arguments: "{}" } }),
       JSON.stringify({ type: "response_item", payload: { type: "message", role: "assistant", content: [{ type: "output_text", text: "Merged 3 domains." }] } }),
     ].join("\n"));
     const codex = await readTranscript(roots.paseoHome, "agent-x", 2, roots);
-    assert.deepEqual(codex?.first.map(i => i.text), ["Merge the Northwind vendor domains"]);
+    assert.deepEqual(codex?.first.map(i => i.text), ["Merge the Northwind parcel labels"]);
     assert.deepEqual(codex?.tail.map(i => i.type), ["tool_call", "assistant_message"], "the last `limit` items");
     assert.equal(await readTranscript(roots.paseoHome, "missing", 30, roots), null);
     assert.deepEqual(parseLine("garbage"), []);
@@ -419,7 +417,7 @@ test("above the governor's on-demand threshold, opening serves the cache and sta
     let calls = 0;
     const w = workspace({ id: "w1", title: "T", goal: "G", mainAgentId: "a1", prs: [] });
     const s = new AboutService({ store: testStore(AboutStore, dir), jobs: new AiJobs({ runner: async () => { calls++; return { text: "{}", costUsd: 0, inputTokens: 0, outputTokens: 0 }; } }), sources: fakeSources(),
-      workspace: async () => w, context: () => ctx(), usage: async () => ({ accounts: [] }), roomOnDemand: async () => false });
+      workspace: async () => w, context: () => ctx(), roomOnDemand: async () => false });
     const v = await s.view("w1", { open: true, refresh: true, wait: true });
     assert.equal(v.status, "idle"); assert.equal(calls, 0);
   } finally { await rm(dir, { recursive: true, force: true }); }
@@ -457,7 +455,7 @@ test("an overview younger than an hour is served without reading the agent's his
     let now = NOW;
     const w = workspace({ id: "w1", title: "T", goal: "G", mainAgentId: "a1", prs: [] });
     const s = new AboutService({ store: testStore(AboutStore, dir), jobs: new AiJobs({ runner: reply(JSON.stringify({ sentence: "A sentence about the workspace." })) }), sources: fakeSources(),
-      workspace: async () => w, context: () => ctx({ async history() { reads++; return { first: [], items, source: "live" as const }; } }), usage: async () => ({ accounts: [] }), now: () => now });
+      workspace: async () => w, context: () => ctx({ async history() { reads++; return { first: [], items, source: "live" as const }; } }), now: () => now });
     await s.view("w1", { open: true, wait: true });
     assert.equal(reads, 1);
     for (let i = 0; i < 5; i++) await s.view("w1", { open: true });
@@ -473,7 +471,7 @@ test("the excerpt is the developer's first message, never the workspace title re
   const dir = fileTempDir("about-first-");
   try {
     const w = workspace({ id: "w1", title: "Asset inventory filters", goal: "Asset inventory filters", mainAgentId: "a1", prs: [] });
-    const make = (first: string | null) => new AboutService({ store: testStore(AboutStore, dir), jobs: new AiJobs({ runner: reply("{}") }), sources: fakeSources(), workspace: async () => w, context: () => null, usage: async () => ({ accounts: [] }), firstMessage: async () => first });
+    const make = (first: string | null) => new AboutService({ store: testStore(AboutStore, dir), jobs: new AiJobs({ runner: reply("{}") }), sources: fakeSources(), workspace: async () => w, context: () => null, firstMessage: async () => first });
     assert.equal((await make(null).view("w1")).firstMessage, null);
     assert.equal((await make("Add saved filters to the asset inventory.").view("w1")).firstMessage, "Add saved filters to the asset inventory.");
   } finally { await rm(dir, { recursive: true, force: true }); }
@@ -481,7 +479,7 @@ test("the excerpt is the developer's first message, never the workspace title re
 
 test("Settings → Agents: the about role picks the job's provider, model and effort; the footer names the model", async () => {
   const seen: { provider: string; model: string; thinking: string | null }[] = [];
-  const runner: Runner = async input => { seen.push({ provider: input.provider, model: input.model, thinking: input.thinking }); return { text: JSON.stringify({ sentence: "Speed up the vendor activity query with an index." }), costUsd: null, inputTokens: 1, outputTokens: 1 }; };
+  const runner: Runner = async input => { seen.push({ provider: input.provider, model: input.model, thinking: input.thinking }); return { text: JSON.stringify({ sentence: "Speed up the parcel lookup query with an index." }), costUsd: null, inputTokens: 1, outputTokens: 1 }; };
   let role = { provider: "claude", model: "haiku" as string | null, thinking: null as string | null, dailyCap: 60, maxPromptChars: 40_000 };
   const { s, dir, advance } = await service({ runner, role: async () => role });
   try {

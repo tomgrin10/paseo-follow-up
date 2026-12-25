@@ -2,6 +2,7 @@ import { realPrError } from "./pr-error";
 import { z } from "zod";
 import type { ListObligation as Obligation, ListWorkspace as Workspace, ListPr as Pr } from "./list";
 import { deployed } from "./follow-up";
+import { deployFailingLabel } from "./deploy-wait";
 import { dueLabel } from "./task-due";
 import { pendingAt } from "./task-due";
 import { lazySchema } from "./lazy-schema";
@@ -116,9 +117,13 @@ export function taskSchedule(o: Obligation, w: Workspace, now = Date.now()): { r
   // No deploy check for a dependency's repository: wait, say why, and never read a kept observation as a deploy.
   const unchecked = t.event === "deploy" ? prs.find(p => p?.snapshot?.state === "MERGED" && p.snapshot.deployment?.notSetUp) : undefined;
   if (unchecked) return { ready: false, dueAt: null, label: `Deploy check not set up for ${unchecked.repo}` };
+  const closed = prs.find(p => p && !realPrError(p.error) && p.snapshot?.complete && p.snapshot.state === "CLOSED");
+  // The check itself can't be read: say so, not "After deploy", which looks like a slow deploy. A PR already seen
+  // deployed stays deployed when a later read fails, so it gives no reason.
+  const failing = t.event === "deploy" && !closed ? prs.find(p => p?.snapshot?.state === "MERGED" && p.snapshot.deployment?.failing && !deployed(p, now))?.snapshot?.deployment?.failing : undefined;
+  if (failing) return { ready: false, dueAt: null, label: deployFailingLabel(failing) };
   // closed-prs-are-settled: a PR closed unmerged never merges or deploys, so the task comes due now (as taskDue says
   // for a task without a trigger) instead of reading "After merge" for good. The agent decides what it means.
-  const closed = prs.find(p => p && !realPrError(p.error) && p.snapshot?.complete && p.snapshot.state === "CLOSED");
   if (closed) return { ready: true, dueAt: timestampIso(closed.snapshot!.closedAt), label: `${refOf(closed.repo, closed.number)} closed unmerged`, closed: true };
   if (prs.some(p => !p || realPrError(p.error) || !p.snapshot?.complete || p.snapshot.state !== "MERGED" || t.event === "deploy" && !deployed(p, now))) return { ready: false, dueAt: null, label };
   const times = (prs as Pr[]).map(p => t.event === "merge" ? timestamp(p.snapshot?.mergedAt) : p.deploymentAnchor?.mergeCommit === p.snapshot?.mergeCommit ? timestamp(p.deploymentAnchor?.at) : null);

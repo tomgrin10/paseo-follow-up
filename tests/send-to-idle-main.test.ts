@@ -74,6 +74,23 @@ test("the main agent's own turn and, with Wait for background jobs on, its own b
   assert.equal((await f.gateway.observe(workspace())).backgroundBusy, true, "but Done still waits for it");
 });
 
+test("a PR's own agent is busy for its repair by the same rule: its turn, its job, a prompt; never agents it awaits", async t => {
+  const f = await gatewayFixture(t);
+  const read = () => f.gateway.repairAgent("helper-agent");
+  const helper = f.helper as unknown as { status: string; activeTurn: unknown; waitingOn?: number; backgroundWork?: { count: number }; pendingPermissions: unknown[]; archivedAt?: string };
+  assert.deepEqual(await read(), { title: "alice's helper", busy: true, turn: true });
+  helper.status = "idle"; helper.activeTurn = null; helper.waitingOn = 2;
+  assert.deepEqual(await read(), { title: "alice's helper", busy: false }, "agents it awaits never hold it");
+  helper.backgroundWork = { count: 1 };
+  assert.deepEqual(await read(), { title: "alice's helper", busy: true }, "its own job, with Wait for background jobs on");
+  f.gateway.waitForJobs = async () => false;
+  assert.equal((await read())!.busy, false, "off: a job it left running doesn't");
+  helper.pendingPermissions = [{ id: "p" }];
+  assert.deepEqual(await read(), { title: "alice's helper", busy: true });
+  helper.pendingPermissions = []; helper.archivedAt = "2026-01-01T10:00:00Z";
+  assert.equal(await read(), null);
+});
+
 async function engineFixture(t: any, w: Workspace) {
   const root = fileTempDir("follow-idle-main-engine-");
   const store = testStore(Store, root); await store.mutate(s => { s.workspaces.push(w); });

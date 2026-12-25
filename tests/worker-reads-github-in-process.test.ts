@@ -17,8 +17,8 @@ test("worker-reads-github-in-process: no read path spawns gh; tokens resolve onc
   const dir = await tempDir(t, "follow-reads-");
   const log = join(dir, "spawns.log"); await writeFile(log, "");
   const shim = (name: string, body: string) => `#!/usr/bin/env node\nrequire("fs").appendFileSync(${JSON.stringify(log)}, ${JSON.stringify(name)} + " " + process.argv.slice(2).join(" ") + "\\n");\nconst a = process.argv.slice(2);\n${body}\n`;
-  const services = ["backend", "etl", "interpretation", "public-api", "web"].map(role => ({ metadata: { name: `acme-service-app-${role}-x`, labels: { "cloud.googleapis.com/location": "us-central1" } }, status: { conditions: [{ type: "Ready", status: "True" }], traffic: [{ revisionName: `${role}-r1`, percent: 100 }] } }));
-  const revision = { spec: { containers: [{ name: "app", image: `us-central1-docker.pkg.dev/acme-prod/acme-docker/prod-app-backend@sha256:${"1".repeat(64)}` }] }, status: { conditions: [{ type: "Ready", status: "True" }] } };
+  const services = ["api", "site", "jobs"].map(role => ({ metadata: { name: `acme-shop-${role}-x`, labels: { "cloud.googleapis.com/location": "us-central1" } }, status: { conditions: [{ type: "Ready", status: "True" }], traffic: [{ revisionName: `${role}-r1`, percent: 100 }] } }));
+  const revision = { spec: { containers: [{ name: "app", image: `us-central1-docker.pkg.dev/acme-prod/shop-images/shop-api@sha256:${"1".repeat(64)}` }] }, status: { conditions: [{ type: "Ready", status: "True" }] } };
   await writeFile(join(dir, "gh"), shim("gh", `console.log(a[1] === "graphql" ? "{}" : "[]");`));
   // Invariant cloud-run-reads-in-process: gcloud prints the access token and nothing else.
   await writeFile(join(dir, "gcloud"), shim("gcloud", `if (a[0] === "auth") console.log("registry-token"); else process.exit(1);`));
@@ -56,7 +56,7 @@ test("worker-reads-github-in-process: no read path spawns gh; tokens resolve onc
   // Every read path, default wiring.
   const deployments = new Deployments(undefined, registry, undefined, undefined, acmeDeploy);
   const github = new Github(undefined, undefined, deployments);
-  const merged = pr({ repo: "acme/acme-poc", key: "acme/acme-poc#1", snapshot: { ...pr().snapshot!, state: "MERGED", mergeCommit: "a".repeat(40) } });
+  const merged = pr({ repo: "acme/parcel-tracker", key: "acme/parcel-tracker#1", snapshot: { ...pr().snapshot!, state: "MERGED", mergeCommit: "a".repeat(40) } });
   await github.observe([pr(), merged]);
   await deployments.observe([merged]);
   await new ReviewerSuggestions().suggest("example/app");

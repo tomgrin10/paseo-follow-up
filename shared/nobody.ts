@@ -158,7 +158,7 @@ export function nobodyRow(n: NobodyNeed, now: number, timeZone: string): { title
 export type CompassSinceLine = {
   id: string;
   kind: "heard" | "needs" | "suggestion" | "dropped" | "unplaced" | "failed";
-  /** Bold: "Dana on Invoice export", "ACME-18 · in Needs you", "Dana dropped Okta SSO". */
+  /** Bold: "Dana on Invoice export", "ACME-18 · in Needs you", "Dana dropped Fern catalog". */
   head: string;
   /** Muted, after the head: "until Tue", "+2 more". */
   meta: string | null;

@@ -9,7 +9,8 @@
 // (on Slack in its own thread), open a decision each. Neither is posted on the line; the Assistant gets one notice with both.
 // It puts them in its words (buttons-under-the-assistants-message): one is pressed, one answered with its letter, neither
 // wakes it, and each message says what was chosen. On Telegram both go in one message, and the press keeps the other's buttons.
-// Still out ten minutes later, an agent's answer and a decision go to the line themselves, marked, once.
+// Still out ten minutes later, an agent's answer and a decision go to the line themselves, marked, once; on Telegram a
+// second person is paired by then and wrote last, and all of it goes to the one who asked.
 // Waiting behind a turn is check-lines.mjs's, with a provider that takes one. Waits run at a tenth of their length (FOLLOW_UP_QUEUE_TIME_SCALE). Every name, id and token is invented.
 //   HARNESS_PASEO=system ~/paseo-harness/tools/harness-slot node scripts/check-assistant-out.mjs [--pack <tgz>]
 //     [--only slack|telegram] [--just decisions|straight] --out <dir>
@@ -41,7 +42,7 @@ const call = (method, input) => client.invokePluginRpc("follow-up", method, inpu
 const assistantIs = state => fs.writeFile(control, JSON.stringify(state));
 const records = async () => (await fs.readFile(record, "utf8").catch(() => "")).split("\n").filter(Boolean).map(l => JSON.parse(l));
 const prompts = async () => (await records()).filter(r => r.kind === "prompt").map(r => r.text);
-const DANA = { id: 7001, is_bot: false, first_name: "Dana" };
+const DANA = { id: 7001, is_bot: false, first_name: "Dana" }, SAM = { id: 7002, is_bot: false, first_name: "Sam" };
 
 let messageId = 100;
 const LINES = {
@@ -70,11 +71,23 @@ const LINES = {
       this.write((await call("follow.telegram-act", { action: "pair" })).pairing.code);
       await waitUntil("telegram: paired", async () => (await call("follow.telegram-status", {})).paired.length === 1, { baseMs: 60_000 });
     },
-    write(text) { telegram.push({ message: { message_id: messageId++, date: 1_700_000_000, chat: { id: DANA.id, type: "private" }, from: DANA, text } }); return null; },
+    write(text, _thread, from = DANA) { telegram.push({ message: { message_id: messageId++, date: 1_700_000_000, chat: { id: from.id, type: "private" }, from, text } }); return null; },
+    async pairAnother() {
+      this.write((await call("follow.telegram-act", { action: "pair" })).pairing.code, null, SAM);
+      await waitUntil("telegram: a second person", async () => (await call("follow.telegram-status", {})).paired.length === 2, { baseMs: 60_000 });
+      await waitUntil("telegram: they hear so", () => this.elsewhere().length === 1, { baseMs: 60_000 });
+    },
+    /** The other one writes last. */
+    async someoneElse() {
+      const text = "Morning from Sam."; this.write(text, null, SAM);
+      await until("telegram: the Assistant has Sam's message", async () => (await prompts()).some(t => t.includes(text)));
+    },
+    /** Everyone's chats but Dana's. */
+    elsewhere: () => telegram.sent.filter(m => m.chat.id !== DANA.id).map(m => m.text),
     shown(text) { const m = telegram.sent.find(m => m.text.startsWith(text)); return m && { id: m.message_id, text: m.text, buttons: (m.options.reply_markup?.inline_keyboard ?? []).flat().map(b => ({ text: b.text, data: b.callback_data })) }; },
     press: (m, data) => telegram.push({ callback_query: { id: `press-${messageId++}`, from: DANA, data, message: { message_id: m.id, date: 1_700_000_000, chat: { id: DANA.id, type: "private" }, text: m.text } } }),
     said: () => telegram.sent.map(m => ({ thread: null, text: m.text })),
-    answer: (n, text) => `follow_telegram_send ${JSON.stringify({ key: `answer-${n}`, text })}`,
+    answer: (n, text) => `follow_telegram_send ${JSON.stringify({ key: `answer-${n}`, text, to: "Dana" })}`,
   },
 };
 
@@ -161,13 +174,17 @@ async function buttons(name, asked) {
  * button works meanwhile. Back again, the Assistant is told once what went, and the line gets nothing twice.
  */
 async function straight(name) {
-  const line = LINES[name], from = line.said().length, title = `Which backup on ${name}?`, how = `How is the export on ${name}?`, asked = [], said = () => line.said().slice(from);
+  const line = LINES[name];
+  if (line.pairAnother) await line.pairAnother();
+  const from = line.said().length, title = `Which backup on ${name}?`, how = `How is the export on ${name}?`, asked = [], said = () => line.said().slice(from);
   const ask = `follow_ask_question ${JSON.stringify({ title, question: "The backup can go two ways.", options: [{ letter: "A", label: "Keep it" }, { letter: "B", label: "Change it" }], recommend: "B" })}`;
   await assistantIs({ holdIf: "context_reply {requestId" });
   for (const [i, a] of agents.entries()) {
     asked.push(line.write(`Please call follow_send_to_agent ${JSON.stringify({ agentId: a.id, question: true, text: i ? `Please call ${ask}` : how })}`));
     await until(`${name}, straight: ${a.name} has the question`, async () => (await prompts()).some(t => t.includes("context_reply {requestId") && t.includes(i ? title : how)));
   }
+  if (line.someoneElse) await line.someoneElse();
+  const others = line.elsewhere?.().length;
   await until(`${name}, straight: the Assistant rests`, async () => (await assistant())?.status !== "running");
   // The agents go on (each one's last words are its answer, the second opens its decision too); every notice fails the Assistant's turn.
   await assistantIs({ errorIf: "Follow-up notice: ", error: "Claude AI usage limit reached|1800000000" });
@@ -186,6 +203,11 @@ async function straight(name) {
   report.cases.push(r); log("straight", r);
   for (const [i, x] of [answer, decision].entries()) { assert.match(x.text, new RegExp(`^Straight from (?:\\*|<b>)?${agents[i].name}(?:\\*|</b>)?, because the Assistant can't answer now\\.\\n`)); if (asked[i]) assert.equal(x.thread, asked[i], `${name}: where it was asked`); }
   assert.deepEqual([r.chosen, r.told], ["B", [1, 1]], `${name}: told once each`);
+  // a-line-answers-the-person-who-asked: Sam wrote last, and all of it was Dana's.
+  if (line.elsewhere) {
+    assert.deepEqual(line.elsewhere().slice(others), [], `${name}: nothing of Dana's in another person's chat`);
+    for (const text of [how, title]) assert.ok((await prompts()).some(t => t.startsWith("Follow-up notice: ") && t.includes(text) && t.includes('pass to: "Dana"')), `${name}: the notice names who asked`);
+  }
   // One line that it's out, both agents' answers, the decision: nothing else, before or after it was back. (The fake Slack lists the pressed one's rewrite too.)
   const sent = r.all.filter(x => !(asked[0] && x.thread === null && /You chose /.test(x.text)));
   assert.deepEqual([sent.length, sent.filter(x => x.text.startsWith("Straight from")).length], [4, 3], `${name}: once each`);

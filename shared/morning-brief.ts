@@ -86,7 +86,7 @@ export const morningBriefFileSchema = lazySchema(() => z.object({
      */
     stepPlans: z.record(z.string(), z.object({ v: z.literal(2), at: z.string(), hash: z.string(), says: z.string().nullable(), steps: z.array(planStepSchema).max(PLAN_STEPS_MAX) })).catch({}).default({}),
     /** Ask: each source's last ask, a preview or a morning's: its items, the reads it ran, or why it failed. */
-    asked: z.record(z.string(), z.object({ at: z.string(), preview: z.boolean(), items: z.array(askItemSchema).max(ASK.items), calls: z.array(askCallSchema).max(ASK.calls), error: z.string().max(300).nullable() })).default({}),
+    asked: z.record(z.string(), z.object({ at: z.string(), preview: z.boolean(), items: z.array(askItemSchema).max(ASK.items), calls: z.array(askCallSchema).max(ASK.calls), error: z.string().max(300).nullable(), held: z.object({ until: z.string(), why: z.string().max(300), askedAt: z.string().optional() }).nullable().optional() })).default({}),
     /** The MCP endpoint sources are read from first (shared/http-mcp.ts): a URL, a key file path (never the key) and the key's header. */
     endpoint: mcpEndpointSchema.nullable().default(null),
     /** MCP Proxy's endpoint, read beside the usual host since a tool was connected through it (server/mcp-proxy.ts): its URL and key file path. */

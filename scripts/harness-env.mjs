@@ -1,7 +1,8 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { accessSync, constants, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative, isAbsolute, resolve, delimiter, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ENV_PREFIX, LEGACY_ENV_PREFIX } from "../shared/legacy.ts";
+import { writeClaudeWithToken } from "./harness-agents.mjs";
 
 /**
  * The one env builder for every harness script that spawns a Paseo daemon, the Paseo CLI or a plugin
@@ -29,7 +30,9 @@ import { ENV_PREFIX, LEGACY_ENV_PREFIX } from "../shared/legacy.ts";
  * Commands exit 127, except Codex app-server requests, which receive JSON-RPC errors without closing stdin.
  * The stubs sit after any PATH entries inside the root (a script's own fake gh or mcpproxy still wins) and before the
  * host's dirs. The Paseo CLI stays real. tests/harness-env.test.ts fails when one resolves outside the root.
- * `real` keeps named tools unstubbed: only the opt-in live-model check (check-wait, `claude`) passes it.
+ * `real` keeps named tools unstubbed: only the opt-in live-model check (check-wait, `claude`) passes it. A real
+ * `claude` starts through .harness-stubs/claude, which gives an agent on the harness login that login's token
+ * (scripts/harness-agents.mjs, `a-harness-login-lasts`). The caller's own Claude token is stripped like its session ids.
  *
  * 2026-11-12: a phone render showed the VM's real hostname in Paseo's header (Paseo labels its host with os.hostname(),
  * with no setting to override it), and renders go into this public repo's PRs and README. Every harness process
@@ -59,7 +62,7 @@ export const HARNESS_DEFAULTS = { PASEO_DICTATION_ENABLED: "false", PASEO_VOICE_
 export const HARNESS_HOST = "dev-box";
 const HOSTNAME_PRELOAD = join(dirname(fileURLToPath(import.meta.url)), "harness-hostname.cjs");
 const CODEX_STUB = join(dirname(fileURLToPath(import.meta.url)), "harness-codex-stub.cjs");
-export const SESSION_KEYS = new RegExp(`^(PASEO_|CODEX_|${ENV_PREFIX}|${LEGACY_ENV_PREFIX})|^CLAUDE_(CONFIG_DIR|SECURESTORAGE_CONFIG_DIR|SESSION_ID|PROJECT_DIR|CODE_ENTRYPOINT|CODE_SSE_PORT)$|^CLAUDECODE$`);
+export const SESSION_KEYS = new RegExp(`^(PASEO_|CODEX_|${ENV_PREFIX}|${LEGACY_ENV_PREFIX})|^CLAUDE_(CONFIG_DIR|SECURESTORAGE_CONFIG_DIR|SESSION_ID|PROJECT_DIR|CODE_ENTRYPOINT|CODE_SSE_PORT|CODE_OAUTH_[A-Z_]+)$|^ANTHROPIC_AUTH_TOKEN$|^CLAUDECODE$`);
 const ISOLATED = ["HOME", "XDG_CONFIG_HOME", "PASEO_HOME", "CLAUDE_CONFIG_DIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR", "CODEX_HOME"];
 /**
  * The caller's GitHub sign-in never reaches a harness (`harness-never-sees-real-gh`): these are dropped unless the run
@@ -79,6 +82,8 @@ export function harnessEnv(root, { home = join(root, "home"), paseoHome = home, 
   env.NODE_OPTIONS = [`--require "${HOSTNAME_PRELOAD}"`, env.NODE_OPTIONS].filter(Boolean).join(" ");
   const top = resolve(root);
   env.PATH = stubbedPath(top, env.PATH ?? "", stubbedTools(real));
+  const claude = real.includes("claude") ? onPath("claude", env.PATH) : null;
+  if (claude) writeClaudeWithToken(join(top, ".harness-stubs"), claude, { env: base });
   if (!realGh && !("FOLLOW_UP_GH_BIN" in set)) env.FOLLOW_UP_GH_BIN = env.PATH.split(delimiter).map(dir => join(dir, "gh")).find(path => existsSync(path)) ?? join(top, ".harness-stubs", "gh");
   for (const key of ISOLATED) {
     const r = relative(top, resolve(env[key]));
@@ -132,6 +137,11 @@ export function daemonCrashes(log) {
   return log.split("\n").filter(l => /Uncaught exception|Worker crashed|Restarting worker/.test(l)).map(l => {
     try { const d = JSON.parse(l); return `${d.msg}${d.err?.message ? `: ${d.err.message}` : ""}`; } catch { return l.trim(); }
   });
+}
+
+/** The first executable `tool` on `path`, or null. */
+function onPath(tool, path) {
+  return path.split(delimiter).filter(isAbsolute).map(dir => join(dir, tool)).find(file => { try { accessSync(file, constants.X_OK); return true; } catch { return false; } }) ?? null;
 }
 
 /** PATH with the stub dir after the entries inside the root and before everything else. */

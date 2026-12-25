@@ -80,8 +80,10 @@ export const paceExempt = (b: Pick<Batch, "tasks">) => b.tasks.some(t => t.kind 
  */
 export const autoTurnsPerHour = (maxAutoSends: number) => Math.max(1, maxAutoSends) * 3;
 /** Automatic sends that went out in the last hour, every workspace (recovery and the developer's Sends never count). */
-export const autoSentLastHour = (ws: readonly Pick<Workspace, "batches">[], now: number) =>
-  ws.reduce((n, w) => n + w.batches.filter(b => b.automatic && !recoveryBatch(b) && b.sentAt && now - Date.parse(b.sentAt) < 3_600_000).length, 0);
+export const autoSentLastHour = (ws: readonly (Pick<Workspace, "batches"> & Partial<Pick<Workspace, "ownerRepairs">>)[], now: number) =>
+  ws.reduce((n, w) => n + w.batches.filter(b => b.automatic && !recoveryBatch(b) && b.sentAt && now - Date.parse(b.sentAt) < 3_600_000).length
+    // A repair to the PR's own agent is always Auto-send's (shared/owner-repairs.ts); one on its way holds its place.
+    + (w.ownerRepairs ?? []).filter(r => r.state === "sending" || r.sentAt && now - Date.parse(r.sentAt) < 3_600_000).length, 0);
 /** The most Follow-up-started turns running at once, machine-wide (Settings → Following → Advanced, `maxAutoSends`). */
 export const DEFAULT_MAX_AUTO_SENDS = 2;
 export const MAX_AUTO_SENDS_RANGE = { min: 1, max: 10 } as const;
@@ -110,7 +112,9 @@ export function autoTurnRunning(w: Pick<Workspace, "id" | "mainBusy" | "runtimeB
 }
 /** Invariant 133: Auto-send turns running now, across every workspace. */
 export const runningAutoTurns = (ws: readonly Workspace[], now: number, inFlight: InFlight) =>
-  ws.reduce((n, w) => n + w.batches.filter(b => !recoveryBatch(b) && autoTurnRunning(w, b, now, inFlight)).length, 0);
+  ws.reduce((n, w) => n + w.batches.filter(b => !recoveryBatch(b) && autoTurnRunning(w, b, now, inFlight)).length
+    // A repair with the PR's own agent holds its turn until it settles (at most minutes after that turn).
+    + (w.enable_tracking && !w.archived && !w.dormant ? (w.ownerRepairs ?? []).filter(r => ["sending", "sent"].includes(r.state)).length : 0), 0);
 const iso = (ms: number) => new Date(ms).toISOString();
 /** The reason the settle gives: why "in a minute" and not now (Tom, 2026-11-12: "sending in a moment? why not now?"). */
 export const SETTLE_REASON = "waits a minute so new changes join the same message";
@@ -266,6 +270,8 @@ export function settleUnacknowledged(w: Workspace, b: Batch, open: readonly Task
     : `The turn ended without an acknowledgment.${done ? ` ${done} done on GitHub.` : ""}${again ? ` ${again} still open ${again === 1 ? "goes" : "go"} in the next message.` : ""}${capped.length ? ` ${capped.length} sent ${capped.every(queueTask) ? "once" : `${NO_PROGRESS_CAP} times`} with no change ${capped.length === 1 ? "waits" : "wait"} for you.` : ""}`;
 }
 
+/** This answer's wait on a person is over for the task (Batch.holdEnded, shared/person-wait.ts): it holds nothing any more. */
+export const holdEnded = (b: Pick<Batch, "holdEnded">, taskKey: string) => b.holdEnded?.find(e => e.key === taskKey);
 /**
  * The agent said only a person can move this condition (Batch.humanOnly) and it is still the same condition: it waits
  * as the developer's held "person" task, never an agent failure and never sent again on its own. A changed condition
@@ -273,7 +279,7 @@ export function settleUnacknowledged(w: Workspace, b: Batch, open: readonly Task
  */
 export const personHeld = (w: Pick<Workspace, "batches">, t: Pick<Task, "key" | "fingerprint">) => {
   const id = conditionId(t);
-  return w.batches.some(b => b.state === "completed" && !!b.humanOnly && b.tasks.some(x => conditionId(x) === id));
+  return w.batches.some(b => b.state === "completed" && !!b.humanOnly && !holdEnded(b, t.key) && b.tasks.some(x => conditionId(x) === id));
 };
 
 /**
@@ -288,7 +294,7 @@ export function personPart(w: Pick<Workspace, "batches"> & Partial<Pick<Workspac
     const b = w.batches[i]!;
     const t = b.tasks.find(t => t.key === taskKey);
     if (!b.sentAt || !b.settledAt || !["completed", "blocked"].includes(b.state) || b.unacknowledged || !t) continue;
-    if (!b.waitingOn || b.partGone?.includes(taskKey) || w.prs && taskGone({ prs: w.prs, obligations: w.obligations ?? [] }, t)) return null;
+    if (!b.waitingOn || b.partGone?.includes(taskKey) || holdEnded(b, taskKey) || w.prs && taskGone({ prs: w.prs, obligations: w.obligations ?? [] }, t)) return null;
     return { batchId: b.id, text: b.waitingOn };
   }
   return null;

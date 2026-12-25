@@ -107,8 +107,8 @@ export type DecisionsOptions<C extends number | string = number> = {
   send: (route: DecisionRoute<C>, text: string, key: string, agentId: string, buttons: { text: string; data: string }[][], pictures: readonly OutPicture[],
     /** The words are the developer's text to copy: a line with markup of its own (Slack) sends them as plain text. */
     plain?: boolean) => Promise<C | null>;
-  /** The pictures on the card(s) the question points at, read when it is sent (none: text only). */
-  pictures?: (workspaceId: string, q: DecisionQuestion) => Promise<readonly OutPicture[]>;
+  /** The pictures on the card(s) the question points at, at most `room`, read when it is sent (none: text only), and the titles of the cards it had to cut (`left`), which the message names. */
+  pictures?: (workspaceId: string, q: DecisionQuestion, room: number) => Promise<{ pictures: readonly OutPicture[]; left: readonly string[] }>;
   /**
    * The workspace's shown cards. A linked card whose pictures don't go along (it has none, or the line sends no pictures:
    * Slack) is named in the message, so nothing it points at is missing. Required, so no line can leave it out.
@@ -146,9 +146,9 @@ export class TelegramDecisions<C extends number | string = number> {
   private readonly line: string;
   constructor(private readonly o: DecisionsOptions<NoInfer<C>>) { this.now = o.now ?? Date.now; this.text = o.text ?? botText; this.line = o.channel ?? "telegram"; }
 
-  /** One message per question (the key), with a button per option. False: not sent now (nothing to retry: Paseo has it). */
+  /** One message per question (the key), with a button per option. False: it doesn't go (settled, there already, or filtered). Throws when it can't go now; tried again, it goes once. */
   forward(route: DecisionRoute<C>, agentId: string, workspaceId: string, q: DecisionQuestion): Promise<boolean> {
-    return this.post(route, agentId, workspaceId, q, false).then(r => r === "sent", error => { this.o.log?.(`${this.line}: a decision couldn't go out: ${why(error)}`); return false; });
+    return this.post(route, agentId, workspaceId, q, false).then(r => r === "sent");
   }
   /**
    * The same because the Assistant is still out (still-out-after-ten-minutes-it-goes-straight), and saying so. "nothing":
@@ -161,6 +161,7 @@ export class TelegramDecisions<C extends number | string = number> {
     return this.locked(async () => {
       const s = await this.read();
       const here = s.open.filter(x => x.workspaceId === workspaceId && x.questionId === q.id);
+      if (here.length && this.unsaved) await this.save(s);
       // Straight: what counts is this bot's, as in `put`. Open under the one the line had before, nobody sees it here.
       const seen = marked ? here.filter(x => x.bot === route.bot) : [];
       if (seen.some(x => !x.put && x.settled === null)) return "sent";
@@ -168,14 +169,15 @@ export class TelegramDecisions<C extends number | string = number> {
       const options = q.options.map(o => ({ letter: o.letter, label: o.label }));
       const key = `decision:${workspaceId}:${q.id}`;
       const token = this.o.token?.() ?? handle(key, workspaceId, q.id);
-      const cards = [...await this.unsent(workspaceId, q), ...await this.copy(route, q, `${key}:text`, agentId)];
+      const album = await this.album(workspaceId, q);
+      const cards = [...await this.unsent(workspaceId, q), ...album.left, ...await this.copy(route, q, `${key}:text`, agentId)];
       // an-ask-shows-its-links: what the words name is a link in them; every other page the question links stands under it.
       const known = askPrs(this.o.prs ? await this.o.prs(workspaceId).catch(() => []) : [], q.links ?? []);
       const links = questionText(q.question, q.links ?? [], false, known.changes).below.flatMap(l => l.url ? [{ url: l.url, label: l.label?.trim() || l.url }] : []);
       const name = await this.o.name(workspaceId);
       const text = (marked ? `${this.text.straight(name)}\n` : "") + this.text.decision(name, { title: q.title, question: q.question, options, recommend: q.recommend ?? null, cards, asked: linkify(q.question, known), links });
       const buttons = options.map(o => [{ text: this.text.decisionButton(o, q.recommend), data: `qa:${token}:${o.letter}` }]);
-      const messageId = await this.withAlbum(await this.album(workspaceId, q), with_ => this.o.send(route, text, key, agentId, buttons, with_));
+      const messageId = await this.withAlbum(album.pictures, with_ => this.o.send(route, text, key, agentId, buttons, with_));
       if (messageId === null) return "refused";
       await this.keep(s, [{ token, chatId: route.chatId, bot: route.bot, messageId, ...(this.o.threadOf ? { thread: this.o.threadOf(route, messageId) } : {}), workspaceId, questionId: q.id, agentId, text, options, at: this.now(), settled: null }]);
       return "sent";
@@ -195,8 +197,9 @@ export class TelegramDecisions<C extends number | string = number> {
       return [TEXT_IN_PASEO];
     });
   }
-  private async album(workspaceId: string, q: DecisionQuestion): Promise<readonly OutPicture[]> {
-    return this.o.pictures ? this.o.pictures(workspaceId, q).catch(error => { this.o.log?.(`${this.line}: a decision's pictures couldn't be read: ${why(error)}`); return []; }) : [];
+  private async album(workspaceId: string, q: DecisionQuestion, room = ALBUM_MAX): Promise<{ pictures: readonly OutPicture[]; left: readonly string[] }> {
+    const none = { pictures: [], left: [] };
+    return this.o.pictures ? this.o.pictures(workspaceId, q, room).catch(error => { this.o.log?.(`${this.line}: a decision's pictures couldn't be read: ${why(error)}`); return none; }) : none;
   }
   /**
    * The album failing (a network error, or anything else that throws) never keeps the question off the line: it goes
@@ -212,7 +215,11 @@ export class TelegramDecisions<C extends number | string = number> {
   private async keep(s: State<C>, sent: readonly Open<C>[]): Promise<void> {
     const now = this.now(), asking = new Set(s.open.flatMap(x => x.put && x.settled === null ? [x.put] : []));
     // One settled long ago stays while its message still asks another: the message is drawn from both.
-    s.open = [...s.open.filter(x => x.settled === null || now - x.settled < KEEP_MS || !!x.put && asking.has(x.put)), ...sent].slice(-KEPT);
+    const all = [...s.open.filter(x => x.settled === null || now - x.settled < KEEP_MS || !!x.put && asking.has(x.put)), ...sent];
+    // A message of `put`'s is kept with every decision it asks, or not at all: it is drawn from all of them.
+    const from = Math.max(0, all.length - KEPT), puts = new Set(all.slice(from).flatMap(x => x.put ? [x.put] : []));
+    s.open = all.filter((x, i) => i >= from || !!x.put && puts.has(x.put));
+    // It went out, so its buttons work also when this fails: the sender hears so, and its next try only saves (`unsaved`).
     await this.save(s);
   }
 
@@ -225,6 +232,7 @@ export class TelegramDecisions<C extends number | string = number> {
     return this.locked(async () => {
       const s = await this.read();
       const before = s.open.find(x => x.put === key);
+      if (before && this.unsaved) { await this.save(s); return { id: before.messageId }; }
       if (before) return { id: before.messageId, duplicate: true as const };
       const gone = items.flatMap(({ workspaceId, questionId, question: q }) => !q ? [`No question ${questionId} in ${workspaceId}.`]
         : q.answer ? [`${questionId} in ${workspaceId} is already answered (${said(q)}).`] : q.closed ? [`${questionId} in ${workspaceId} is closed.`]
@@ -234,7 +242,10 @@ export class TelegramDecisions<C extends number | string = number> {
       const missing: string[] = [], pictures: OutPicture[] = [];
       for (const { workspaceId, questionId, question: q } of asks) {
         missing.push(...await this.unsent(workspaceId, q), ...await this.copy(route, q, `${key}:text:${workspaceId}:${questionId}`, by));
-        pictures.push(...await this.album(workspaceId, q));
+        // One album holds ten: a question whose pictures don't all fit names the cards they're on.
+        const album = await this.album(workspaceId, q, ALBUM_MAX - pictures.length);
+        missing.push(...album.left);
+        pictures.push(...album.pictures);
       }
       const now = this.now();
       const words = [text.trim(), ...(missing.length ? [missing.map(m => this.text.escaped(`In Paseo: ${m}`)).join("\n")] : []), ""].join("\n\n");
@@ -244,7 +255,7 @@ export class TelegramDecisions<C extends number | string = number> {
         options: q.options.map(o => ({ letter: o.letter, label: o.label })), at: now, settled: null, put: key, title: q.title, recommend: q.recommend ?? null,
       }));
       const drawn = this.draw(open);
-      const messageId = await this.withAlbum(pictures.slice(0, ALBUM_MAX), with_ => this.o.send(route, drawn.text, key, by, drawn.buttons, with_));
+      const messageId = await this.withAlbum(pictures, with_ => this.o.send(route, drawn.text, key, by, drawn.buttons, with_));
       if (messageId === null) return null;
       for (const x of open) { x.messageId = messageId; if (this.o.threadOf) x.thread = this.o.threadOf(route, messageId); }
       await this.keep(s, open);
@@ -434,8 +445,12 @@ export class TelegramDecisions<C extends number | string = number> {
     } catch { this.state = { version: 1, open: [] }; }
     return this.state;
   }
+  /** The last save failed: what is known here isn't all on disk yet. */
+  private unsaved = false;
   private async save(s: State<C>): Promise<void> {
+    this.unsaved = true;
     await writeFileAtomic(join(this.o.directory, DECISIONS_FILE), JSON.stringify(s), { mkdir: true });
+    this.unsaved = false;
   }
 }
 

@@ -7,7 +7,9 @@
    without Follow-up's hook gets all of the hook's SessionStart text in its system prompt on Paseo 0.17 (`hooklessParts`,
    `workspaceInstructions`); an ACP agent, which Paseo gives no plugin system prompt, gets the same text as the
    `follow_session_instructions` tool it is told to read first (`instructionsTool`), and nothing claims a system prompt
-   it never received. ACP is decided from Paseo's config (`isAcp`, the `extends` chain), never from a list of ids alone;
+   it never received. Nothing makes the agent call that tool, so its first other Follow-up tool result carries the text,
+   once (2026-12-24, a user's agent worked for days with the tools and none of the instructions;
+   `tests/first-result-carries-instructions.test.ts`). ACP is decided from Paseo's config (`isAcp`, the `extends` chain), never from a list of ids alone;
    on Paseo 0.21+ the session's own capabilities decide instead (invariant 484).
    The Stop hook's checks (sync, `needs_you`, due tasks) run from Paseo's turn-end event for every provider without the
    hook (`server/turn-end.ts`): one queued message, only when something is due, never for the turn that message

@@ -380,7 +380,7 @@ try {
   const priorReceipts = (await readFile(join(home, "fixture-receipts.jsonl"), "utf8")).trim().split("\n").length;
   const trackedPath = join(root, "acme-project"); await mkdir(trackedPath);
   await exec("git", ["init", "--initial-branch=main", trackedPath], { env });
-  await exec("git", ["-C", trackedPath, "remote", "add", "origin", "https://github.com/acme/acme-poc.git"], { env });
+  await exec("git", ["-C", trackedPath, "remote", "add", "origin", "https://github.com/acme/parcel-tracker.git"], { env });
   const defaultWorkspace = await api.workspaces.create({ title: "Default-tracked workspace", source: { kind: "directory", path: trackedPath } });
   // No repository tracks by default from the code (public-code-carries-no-host-identifiers): the project's own switch does,
   // as the private seed sets it on the developer's machine.

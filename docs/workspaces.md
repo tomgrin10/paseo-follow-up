@@ -200,6 +200,15 @@ Tests: `tests/main-claim.test.ts`, `tests/main-handover.test.ts`.
      as detail) with Ask for re-review (the PR sheet's reviewers; `add_reviewers`), Hand back to agent (`follow.control`
      `retryTask`, the `retry_batch` tool with `task`) and the PR link. A changed condition (a new review, a new head)
      has a new fingerprint and goes out as usual; a merged PR ends it.
+   - **A person wait ends with its PR** (`a-person-wait-ends-with-its-pr`, `shared/person-wait.ts`). An answer can name the PR it
+     waits for (`waitingOn`, or the `result` of a `humanOnly` answer without one): a link, `owner/repo#N`, or `#N` of a PR
+     tracked here. Once one of them merges or closes, the item goes out again, once, and says why ("You left this to a
+     person ("Noor approving #44"); #44 merged since, so check it again"). It holds for a human-only outcome and for a
+     person part, with any outcome. Only a PR that finished after the message went out counts, so an agent that answers
+     the same again is left alone. A named PR that isn't tracked here is read with the pass while an answer waits for it.
+     A failed check held human-only with no open PR named goes out once more 4 hours after the answer
+     (`PARKED_LOOK_MS`), unless it came back before; after that it is the developer's. The end is latched on the answer
+     (`Batch.holdEnded`), which `personHeld` and `personPart` read, and allows one send past the cap.
    - **A person part is a person item** (`a-person-part-is-a-person-item`). When only part of a batch waits on a person
      (one review thread needs the reviewer's call), the agent names it in `acknowledge_batch` `waitingOn` with any
      outcome and goes on with the rest (`Batch.waitingOn`). The agent's latest answer for that task decides
@@ -231,14 +240,15 @@ Tests: `tests/main-claim.test.ts`, `tests/main-handover.test.ts`.
    - Only a Stop holds. Paseo reports a Stop, a turn replaced by a newer message (the developer's or another
      agent's) and a refreshed session all as "Interrupted", so `cancelCause` reads the context: a newer turn already
      started, or Follow-up's own queue started a send to that agent within `OUR_SEND_CANCEL_MS` before the cancel
-     (`replaced`, `ourSendCanceled`, invariant 247: the newer turn the send starts may not be seen yet), the turn was a `/compact` (`compaction`: its prompt, or Smart Session's queue showing a
+     (`replaced`, `ourSendCanceled`, invariant 247: the newer turn the send starts may not be seen yet; a turn that began after the send is
+     the send's own, so a cancel of it is a Stop), the turn was a `/compact` (`compaction`: its prompt, or Smart Session's queue showing a
      `/compact` it just delivered, `compactionDelivered`), the reason names a reload or close (`reload`,
      `closed`), else `stop`. When unsure it doesn't hold: a missed pause is cheap, a stuck one silently stops repairs
      (invariant `only-a-stop-holds`, `tests/cancel-hold.test.ts`).
    - Follow-up's automatic hold is run state: a newer main-agent turn (a different turn id, from anyone) means the
      agent was resumed and lifts it, on the turn start and, as a repair, on the next refresh (`holdSuperseded`,
      invariant `automatic-hold-is-not-stale`). A hold from before the interruption was recorded lifts on any
-     main-agent turn. A hold the developer set stays until they resume; Resume and the `clear_hold` tool clear any hold.
+     main-agent turn. Any other hold stays until the developer resumes; Resume and the `clear_hold` tool clear any hold.
    - A lost provider conversation sets `goneAgent` (`server/delivery.ts`, `conversationGone`), and Follow-up stops
      sending to that agent.
 7. **Done label.** Paseo's Done label is set only when the label changes. On Paseo 0.17.1 and later the worker sets
@@ -348,6 +358,8 @@ all read it (`agentCard` stays as a pure helper for the invariants; the panel no
 The invariants in `shared/status-invariants.ts` check these over a grid of states
 (`tests/status-invariants.test.ts`). After each refresh the worker runs `violations()` and appends changes to
 `plugin-data/follow-up/status-diagnostics.jsonl` (`server/status-check.ts`, rotated at 256 KB).
+A workspace's first check waits until the worker is 2 minutes old, then at most 10 first checks run per tick
+(`the-first-self-check-waits-out-start-up`), so a contradiction can take a few minutes to be logged after a restart.
 
 ## What each agent is working on
 
@@ -596,7 +608,9 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
     **Dry run** (`task_wakes.dry_run`, on by default): every wake is planned and logged but nothing is sent. Every wake
     (whom, its tasks, the exact words) and the first reason each due wake waits (`archived`, `held`, `capped`,
     `unknown`, `top`, or what it waits for: `pr`, `date`) is appended to `task-wakes.jsonl` either way; the book is `task-wakes.json`, and turning dry
-    run off starts a fresh book. Live, each wake is one `wake` queue message: it waits for a running turn to end,
+    run off starts a fresh book. Dry run holds back only these wakes, which are about tasks that stopped: a task whose PRs reached
+    their stage, a trigger and a batch go out as usual, and `workspace_status` (`wakesNote`) and `agent_settings`
+    (`taskWakes.about`) say so. Live, each wake is one `wake` queue message: it waits for a running turn to end,
     cancels for an archived agent or when every task it names moved again or closed; a closed agent is reopened by the
     send (owed work, as for a scheduled task). The thresholds and dry run are `set_agent_setting` `task_wakes` (agent
     parity; `agent_settings` shows them as `taskWakes` with the log's path), and `workspace_status` carries `wakes`:
@@ -717,6 +731,25 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
     list until `until` (tomorrow 09:00 in the developer's zone when no time is named), then returns by itself. A
     picked option is always an answer. Agents do the same through `answer_question` (agent parity). Off: everything
     reads and routes as before, and "later" is sent as an answer.
+  - **A repair goes to the PR's own agent** (`a-repair-goes-to-the-prs-agent`; `shared/owner-repairs.ts` the rule,
+    `server/owner-repairs.ts` the queue kind `pr-repair`). A PR's own agent (`prAgents`) is the `workingAgentId` of the
+    one open handed-off task whose agents, it or one linked to the task, registered the PR; a task that only lists the
+    PR in `afterPrs` may just wait for it. What Auto-send would send the main agent about that PR goes to that agent
+    instead, in whatever workspace it runs, once it is free by the main agent's own rule (Q96 = A: its turn, its own job
+    while Wait for background jobs is on, a permission prompt, a Guard pause; never agents it awaits): `planOwnerRepairs` keeps it on
+    `Workspace.ownerRepairs` (queued, sending, sent, then done or returned), and `tasksFor` leaves those conditions out
+    of the main agent's message. The agent acknowledges nothing: two minutes after its turn the next GitHub read says
+    what is fixed. Each condition gets one try. What stays open, and everything Auto-send wouldn't send by itself
+    (Auto-send off, a hold, the backlog, a repair set to stay with the developer), is the main agent's as before; so is
+    any repair of an agent that is archived, gone, failed or not in use lately, and of a PR the main agent already has
+    a message about. **One agent per PR**: while a condition either agent already tried on a PR is still open, new ones
+    there are the main agent's too, and while the PR's agent has a repair the main agent's message carries nothing about
+    that PR. A wait that never clears ends after `IN_PROGRESS_MAX_MS` (2 h), unless the agent's own turn runs: the turn
+    is freed and what is open is the main agent's. It counts in Auto-send's turns at once and hourly pace. Every status
+    surface reads it like a repair with the main agent (`shared/owner-line.ts`: "1 repair queued for Docs", "Docs is
+    working on 1 repair", Home's Sending, a calm stack bar). The Messages to the agent card shows a line
+    per agent, `workspace_status` lists them as `repairsWithTheirAgents`, and the main agent's own wait for that PR's
+    checks says who has it.
   - **PR routing** (invariant `pr-events-go-to-the-pr-owner`, docs/coordination.md question 1 = A). A workspace's
     **coordinators** (`coordinatorsOf`) are the main agents of other active workspaces (tracked, not archived, not
     dormant, the last read found them neither gone nor `MAIN_UNAVAILABLE`) that own one of its open handed-off tasks,
@@ -737,6 +770,11 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
     closes count, dry-run ones never do; only finishes after the count first ran, `rollup-done-since.json`), each
     once, while One list of tasks nothing moves is on (invariant 876.2). The count never continues a turn by itself:
     it rides on a turn end that continues anyway, else on the next prompt's hook text (invariant 876.3).
+    The workspace's own PRs that merged ride the same way ("Merged since you last heard: example/app#41.", `mergesOf`,
+    `rollup.merged`, receipt `merged`; the last 72 hours, only after `rollup-merged-since.json`), each once, whoever
+    merged them and with no switch (invariant 876.4). A merge something waits for still starts a turn as before: a
+    stacked PR to restack, a task whose PRs landed, a `wait_for_checks`. Guarded by
+    `tests/merges-told-once.test.ts`.
     Providers without the hook don't hear the roll-up yet.
   - **The task is the report** (invariant 1217, `the-task-is-the-report`; `shared/task-updates.ts` the rule, `server/task-updates.ts`
     the worker's side; feature `task-updates`, gate `task-updates:say`, on by default, and in a dry run by default). An
@@ -758,7 +796,9 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
     `hook-state/updates-sent-<workspace>.json`. The worker's also claims what a queued message is about to say, before
     it goes, so the turn that message starts doesn't repeat it; a message cancelled or lost gives its claims back. They
     belong to the workspace, so a new main agent hears what the last one didn't and nothing twice. The worker drops the
-    marks both have said on its next pass (at most once a minute).
+    marks both have said on its next pass (at most once a minute). What its own message said keeps its mark until the
+    main agent's turn ends: when that shows the message was stopped before it ran (invariant 1300,
+    `StoppedPrompts.lost`), its claims are given back and its updates go with the next text.
 
     **Dry run** (`task_updates.dry_run`, `set_agent_setting` `task_updates`, on by default): the same path runs, hook
     included, and every text goes to `task-updates.jsonl` (`how`: `prompt`, `turn-end`, `reply` or `idle`) instead of the
@@ -766,7 +806,7 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
     no message is needed (`UPDATE_HEARD_NOTE`), and an owner's turn-end line asks it to update the task
     (`ownerUpdateLine`) instead of messaging the agent that handed it over, unless it is a root agent of another
     workspace, which can't write the task (invariant 1041), or Hand-offs link their task is off.
-  Guarded by `tests/coordination.test.ts`, `tests/task-updates.test.ts` (`the-task-is-the-report`), `tests/pr-routing.test.ts` (invariant 876), `tests/rollup-done-tasks.test.ts` (invariants 876.2, 876.3), `tests/coordination-load.test.ts` (invariant 886) and `tests/coordination-lanes.test.ts` (invariant 934).
+  Guarded by `tests/coordination.test.ts`, `tests/task-updates.test.ts` (`the-task-is-the-report`), `tests/pr-routing.test.ts` (invariant 876), `tests/owner-repairs.test.ts` (`a-repair-goes-to-the-prs-agent`), `tests/rollup-done-tasks.test.ts` (invariants 876.2, 876.3), `tests/coordination-load.test.ts` (invariant 886) and `tests/coordination-lanes.test.ts` (invariant 934).
 - **Writing tasks.** `update_obligation` writes tasks (`server/obligations.ts`). `afterPrs` uses `owner/repo#number`
   keys. `title` is for a new task; an update by id keeps the stored title unless it passes a new one (invariant 256,
   `title-kept-by-id`). A refusal ends with one valid call, unless it already names the tasks by id (`tasksListed`).
@@ -860,7 +900,7 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
   answered" in Tasks (due-by-fact) and doesn't count as the developer's (`waitsOnDeveloper`, `shared/model.ts`).
   A changed ask drops the cover and looks again. `update_obligation` says "Already asked as Q1" (or answered) in its
   reply's `note`, and `ask_question` and `needs_you` run the sync at once, so a card the task made closes when the
-  richer question arrives. 2026-11-22, Tom: "a lot of the time, 2 questions are created for the same thing"; live data
+  richer question arrives. 2026-11-22, the maintainer: "a lot of the time, 2 questions are created for the same thing"; live data
   had 33 of 96 task-made questions repeating an `ask_question` question, 19 while it was open and 13 after it was
   answered. Guarded by `tests/one-decision-one-card.test.ts` and `INVARIANTS`.
 - **One ask, one item** (`one-ask-one-item`). A blocked task's card is shaped by what its ask wants (`taskNeed`,

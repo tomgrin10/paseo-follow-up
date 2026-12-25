@@ -295,12 +295,13 @@ export class TelegramChannel {
       if (check <= this.settled) return false;
       const p = await this.read();
       const key = botKey(token), bot = { id: me.id, username: me.username!, key };
-      await writeFileAtomic(join(this.o.directory, TOKEN_FILE), token + "\n", { mode: 0o600, mkdir: true });
+      const commit = () => writeFileAtomic(join(this.o.directory, TOKEN_FILE), token + "\n", { mode: 0o600, mkdir: true });
+      // A new token for the same bot (BotFather's /revoke) keeps who is paired and every message still waiting.
+      if (p.bot && p.bot.id === me.id && p.bot.key !== key) await this.poller.renew(p.bot.key, token, commit);
+      else await commit();
       this.settled = Math.max(this.settled, check); // a Disconnect that is waiting for this lock stays the newest
-      // Updates are kept per token. Who is paired belongs to the bot: a new token for the same one (BotFather's /revoke) keeps them.
-      if (p.bot?.key !== key) await this.forgetUpdates();
       if (p.bot?.id === me.id) await this.save({ ...p, bot });
-      else { this.shown = null; await this.save({ ...EMPTY, bot }); }
+      else { await this.forgetUpdates(); this.shown = null; await this.save({ ...EMPTY, bot }); }
       return true;
     });
     if (kept) this.poller.wake();

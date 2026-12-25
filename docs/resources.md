@@ -151,8 +151,8 @@ the Assistant, a recovery agent). Invariant 203 (`follow-up-model-use-is-bounded
   recovery). Only then does the worker read the agent's snapshot once (`lastUsage`, while the agent is still live) and
   write a row. The developer's own turns, and repairs they sent with Send, are theirs.
 - **The hourly ceiling.** A job nobody clicked (`trigger` `background` or `schedule`, the default) runs only while the
-  rolling hour's jobs stay under `MODEL_CEILING` (120 k tokens, 30 calls) and no Claude account is above
-  `USAGE_CEILING_PCT` (85 %, Smart Session's meters). Otherwise `AiJobs.run` returns `ceiling` or `usage` without
+  rolling hour's jobs stay under `MODEL_CEILING` (120 k tokens, 30 calls) and the account the job would run on is not above
+  `USAGE_CEILING_PCT` (85 %, Smart Session's meters; [which account](#which-account-a-background-job-waits-for)). Otherwise `AiJobs.run` returns `ceiling` or `usage` without
   calling the model, and the caller tries again on its next pass: Summaries stop their backlog for the hour, AI priority
   records `skipped: "ceiling"` (not a run, so it doesn't count toward its daily cap). The hour is read back from the
   record, so a reload or an update never resets it. A click (`open`, `developer`) and an agent's call (`agent`) are
@@ -176,3 +176,22 @@ the Assistant, a recovery agent). Invariant 203 (`follow-up-model-use-is-bounded
   backlog" button: it would start every one of those turns at once, the burst this exists to stop.
 - **What a user can switch off.** Settings → Following → Auto-send for new workspaces (and each workspace's own switch),
   Settings → Agents → AI priority, and the Summaries daily cap. The Assistant runs only after its Start click.
+
+### Which account a background job waits for
+
+`accountHold` (`server/account-room.ts`) decides it for every job, with the reason and the time in one answer.
+
+- A job runs through its provider's CLI, so on that CLI's own login: a Claude job on Claude's, a Codex job on Codex's.
+  Only that account counts. Another account near its limit doesn't hold the job, and one with room doesn't take it over.
+  A provider with no meter (Pi, OpenCode…) is never held by usage.
+- The 5-hour and the weekly limit count. A per-model limit counts only when the job surely runs that model. A limit
+  whose reset has passed doesn't count.
+- The login is Smart Session's `main` account, one set aside in ZeroSub included, or its one account without ZeroSub.
+- When the account can't be known (a custom provider with its own home, key, endpoint or command; settings that send the
+  CLI elsewhere; no reading for the login while others have one), the job waits only while every account of that provider
+  is above the ceiling. With no reading at all it runs.
+- `heldUntil` is the reset of the limit that ends last (for an unknown account, when the first one has room). With no
+  reset known the job asks again after `USAGE_AGAIN_MS` (30 min).
+- That time is what the app shows, not the only time to ask: held work asks for room again at the latest an hour after
+  it last did (`askAgainAt`, `a-hold-is-asked-again-within-the-hour`, invariant 1381.2). It asks `AiJobs.hold` before
+  it reads anything, so while the hold stands an hour costs no read and no model call.

@@ -18,7 +18,7 @@ export { SETTLE_MS };
 
 /** Follow-up's own hold after the main agent's turn failed or the developer stopped it (holdOnTurnEnd). */
 export const interruptionHold = (kind: "canceled" | "failed") => kind === "canceled" ? "You stopped the main agent. Resume follow-up when ready." : FAILED_TURN_HOLD;
-/** The hold is Follow-up's automatic one, not one the developer set (a hold they set never lifts on its own). */
+/** The hold is Follow-up's automatic one, not another one (those never lift on their own). */
 export const automaticHold = (w: Pick<Workspace, "hold" | "interruption">) => !!w.interruption && w.hold === interruptionHold(w.interruption.kind);
 /** The id of a turn, from either shape: the directory's patch `{ id }` or Paseo 0.16's `{ turnId }`. */
 export const turnIdOf = (activeTurn: unknown): string | null => {
@@ -73,8 +73,8 @@ export function compactionDelivered(items: readonly unknown[], agentId: string, 
  * the turn doesn't settle within 2 s (agent-manager `cancelAgentRun`); the margin covers the send's own round trip.
  */
 export const OUR_SEND_CANCEL_MS = 15_000;
-/** Whether a turn that ended canceled at `endedAt` follows Follow-up's own send to that agent (`sentAt`, the send's start). `startedAt`, when known: a turn that began after the send is the one it started, so a Stop there is a person's. */
-export const ourSendCanceled = (sentAt: number | null | undefined, endedAt: number, startedAt?: number | null) => typeof sentAt === "number" && !(typeof startedAt === "number" && startedAt >= sentAt) && sentAt - 1_000 <= endedAt && endedAt - sentAt <= OUR_SEND_CANCEL_MS;
+/** Whether a turn that ended canceled at `endedAt` follows Follow-up's own send to that agent (`sentAt`, the send's start). `startedAt`, null when not known: a turn that began after the send is the one it started, so a Stop there is a person's. */
+export const ourSendCanceled = (sentAt: number | null | undefined, endedAt: number, startedAt: number | null) => typeof sentAt === "number" && !(typeof startedAt === "number" && startedAt >= sentAt) && sentAt - 1_000 <= endedAt && endedAt - sentAt <= OUR_SEND_CANCEL_MS;
 /** Only the developer's own Stop pauses Follow-up. When unsure it doesn't: a missed pause is cheap, a stuck one silently stops repairs. */
 export const cancelHolds = (cause: CancelCause) => cause === "stop";
 export type TurnOutcome = { kind: "completed" } | { kind: "failed"; error: { message: string } } | { kind: "canceled"; reason: string };
@@ -98,7 +98,7 @@ export function holdOnTurnEnd(w: Workspace, e: { agentId: string; turnId: string
  * another agent, the host resuming it) supersedes it, like the inbox's error flag (shared/inbox.ts RUN_STATE_REASONS).
  * That holds for a Stop too: the agent running again means someone resumed it. Newer means another turn id: right
  * after the stop Paseo can still read "running" with no active turn. A hold from before Follow-up recorded the
- * interruption (no turn id) lifts on any main-agent turn. A hold the developer set never lifts on its own. Status
+ * interruption (no turn id) lifts on any main-agent turn. Any other hold never lifts on its own. Status
  * invariant automatic-hold-is-not-stale.
  */
 export function holdSuperseded(w: Pick<Workspace, "hold" | "interruption" | "mainAgentId">, turn: { agentId: string; turnId: string | null }): boolean {
