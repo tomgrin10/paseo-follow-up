@@ -38,7 +38,10 @@ async function displayShots({ shoot, call, out, seeded }) {
   await kit.actPlanned(call, seeded.workspaces[0].agentId, "set_display", { values: { sidebar_rows: "one", enable_prs_sidebar_row: true, home_active: "any", sidebar_active: "any" } });
   await state("default", ["Its buttons", "How far back they go: Home any time, sidebar any time"]);
   await kit.actPlanned(call, seeded.workspaces[0].agentId, "set_display", { values: { sidebar_rows: "four", enable_prs_sidebar_row: false } });
-  await state("open", ["Home shows workspaces active"], page => openSettingsFold(page, /^How far back they go/));
+  // Dispatch off: its choice stays, and one line says why the sidebar leaves it out.
+  await call("follow.set-feature", { id: "dispatch", on: false });
+  await state("open", ["Home shows workspaces active", "Off for now, so not shown: Dispatch."], page => openSettingsFold(page, /^How far back they go/));
+  await call("follow.set-feature", { id: "dispatch", on: true });
   await fs.writeFile(join(out, "settings-display.json"), JSON.stringify(results, null, 2));
   if (results.some(r => !r.ok)) kit.fail?.(`settings-display: ${JSON.stringify(results.filter(r => !r.ok))}`);
 }
