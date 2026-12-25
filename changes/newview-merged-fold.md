@@ -1,1 +1,0 @@
-- New workspace view (beta): in All pull requests, merged and closed PRs outside a stack are now behind a toggle at the end of the list. Before, each kept its own row.
