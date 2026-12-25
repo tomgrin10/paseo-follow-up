@@ -1094,6 +1094,8 @@ export default texts(() => ({
         "Button under the Connected list (Settings → Connections)."],
       pastReads: ["Past reads →",
         "Link inside a source whose read failed: opens the reads before it."],
+      none: ["Nothing yet. What you set up below moves up here.",
+        "The Connected list while nothing is connected (Settings → Connections)."],
       another: ["Another source",
         "The last row under Add (Settings → Connections)."],
       anotherHint: ["Chat, issues, mail, meetings: anything with an MCP server.",

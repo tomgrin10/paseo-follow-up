@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { View } from "react-native";
 import { useText } from "./i18n";
 import { FoldButton, useFold } from "./fold";
@@ -15,9 +15,13 @@ import { raised, readable } from "./theme";
 type Look = { theme: Theme; compact: boolean };
 
 /** Every row draws its own line on top; the card hides the first one's, so a row that draws nothing leaves no gap. */
-export function RowsCard({ theme, children, testID }: { theme: Theme; children: ReactNode; testID?: string }) {
+export function RowsCard({ theme, children, testID, none }: { theme: Theme; children: ReactNode; testID?: string; /** Said when no row draws anything; null while that isn't known. */ none?: string | null }) {
   const c = theme.colors;
-  return <View testID={testID} style={{ ...raised(c), borderRadius: 10, backgroundColor: c.surface1, overflow: "hidden" }}><View style={{ marginTop: -1 }}>{children}</View></View>;
+  // Each row decides for itself whether it is here, so only the drawn height says that none is.
+  const [empty, setEmpty] = useState(false);
+  return <View testID={testID} style={{ ...raised(c), borderRadius: 10, backgroundColor: c.surface1, overflow: "hidden" }}><View style={{ marginTop: -1 }} onLayout={none === undefined ? undefined : e => setEmpty(e.nativeEvent.layout.height < 1)}>{children}</View>
+    {empty && !!none && <Text style={[text(c, false).meta, { padding: 16 }]}>{none}</Text>}
+  </View>;
 }
 
 /** As Paseo's own setting rows, which stand between these. */

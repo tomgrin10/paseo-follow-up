@@ -22,7 +22,7 @@ const KEY = ["follow-up", "github-signin"] as const;
 const LOOKING_MS = 500, SOON_MS = 1_500, IDLE_MS = 5_000;
 
 /** The login on this computer, read by Connections' section and by the row on Pull requests that leads to it. */
-function useSignIn() {
+export function useSignIn() {
   const call = useRoutedRpc(githubSignInRpc);
   const read = useQuery({
     queryKey: KEY, staleTime: 0, retry: false, refetchOnWindowFocus: true, queryFn: () => call({ action: "read" }),

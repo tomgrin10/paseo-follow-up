@@ -175,7 +175,7 @@
   reading messages). Under Add, what the connect card offers (`ConnectRows`) and Another source: the Assistant does it,
   or the form and the MCP endpoint open there. What decides your order is the switch for reading sources, the week's plan,
   when it is all read, and one fold for the rest. With sources off that is one row and nothing about them is read.
-- **Rows** (`client/settings-rows.tsx`): `RowsCard`, `Row`, `OpenRow` (opens in place, kept per device by its `id`),
+- **Rows** (`client/settings-rows.tsx`): `RowsCard` (`none`: what it says while no row draws anything), `Row`, `OpenRow` (opens in place, kept per device by its `id`),
   `SubRow` (one option of it) and `MoreRow` (the fold that names what is inside and counts what was changed). Settings
   search reads them as folds and settings (`scripts/settings-index.mjs`): a row whose title is data goes in `UNREAD_OK`,
   an option under it names its fold (`fold`), and `unlisted` keeps one thing's own row out of the index.

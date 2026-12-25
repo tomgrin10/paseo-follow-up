@@ -6,7 +6,7 @@ import { CompassReading, CompassRows, CompassWhen, NewCompassSource, compassChan
 import { ConnectRows } from "./connect-tools";
 import { FeatureSwitch, useFeature } from "./features";
 import { openFold } from "./fold";
-import { GithubSignIn } from "./github-signin";
+import { GithubSignIn, useSignIn } from "./github-signin";
 import { useText } from "./i18n";
 import { Button, Switch, type Theme } from "./kit";
 import { EndpointRow, InputRows, InputsFoot, PlanRow, ReadTimeRow, SlackReadRows, WhenRows, briefChanged, briefSourcesKey, inputBad, listedInputs, slackInput, slackReadLine, useBriefSettings, useSourcesView } from "./morning-brief-settings";
@@ -38,6 +38,7 @@ export function ConnectionsCategory({ theme, compact }: { theme: Theme; compact:
   // What reading Slack's messages adds to its row: the source's options, or the way to connect it.
   const reads = slack && settings ? { on: slack.on, line: slackReadLine(slack, tr), bad: inputBad(slack), rows: <SlackReadRows {...look} row={slack} view={settings} sources={sources} /> }
     : on ? { on: false, line: null, bad: false, rows: <ConnectRows {...look} only="slack" onConnected={connected} frame={x => <SubBody {...look}>{x}</SubBody>} /> } : null;
+  const github = useSignIn().read;
   const setup = useStartSetup(openOverseerPanel);
   const [adding, setAdding] = useState(false);
   // Asking for a source turns them on: it would be added and never read.
@@ -45,7 +46,7 @@ export function ConnectionsCategory({ theme, compact }: { theme: Theme; compact:
   const first = !rows.length && !picked && !slack?.on;
   return <>
     <SettingsSection title={tr("settings.connections.connected")} info={tr("settings.hints.connections")}>
-      <RowsCard theme={theme}>
+      <RowsCard theme={theme} none={github.isPending ? null : tr("settings.connections.none")}>
         <GithubSignIn {...look} place="connected">
           {reviews && <SubRow {...look} fold="brief.github" label={tr("settings.connections.reviews")} hint={reviews.on && reviews.detail ? reviews.detail : tr("settings.connections.reviewsHint")}>
             <Switch {...look} label="" accessibilityLabel={tr("settings.connections.reviews")} value={reviews.on} onChange={v => sources.change.mutate({ on: { [reviews.id]: v } })} />
