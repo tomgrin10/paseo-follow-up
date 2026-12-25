@@ -79,7 +79,6 @@ export default texts(() => ({
       agent: ["Started a workspace for #{{n}}", "Toast after a decision ran on GitHub, with an Undo button. {{n}} is the issue number."],
     },
     settings: {
-      section: ["Issue triage", "Settings → Pull requests section for the Issues tab."],
       button: {
         mine: ["Mine", "Setting: show the Mine button (assigns the issue to the developer)."],
         duplicate: ["Duplicate", "Setting: show the Duplicate button."],
@@ -97,7 +96,6 @@ export default texts(() => ({
       labelsHint: ["Separated by commas. Empty: every label.", "Hint under the labels field."],
       labelsPlaceholder: ["bug, needs-triage", "Placeholder of the labels field: invented label names."],
       buttons: ["Buttons", "Setting: which decisions show in the bar (and whose keys work)."],
-      buttonsHint: ["At least one stays on.", "Hint under the decision switches."],
       lookalikes: ["Suggest a likely duplicate", "Setting: suggest open issues with a closely matching title as likely duplicates."],
       lookalikesHint: ["Suggests an open issue only when its title clearly matches; otherwise nothing shows.", "Hint under the Looks like switch."],
       save: ["Save", "Saves the Repositories or labels field."],

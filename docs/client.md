@@ -165,7 +165,8 @@ still controls focus. `tests/move-testids.test.ts` pins the strings, every rende
 | `client/section-search.tsx`, `shared/section-search.ts` | Section search in the panel's Pull requests and Activity. See [Section search](#section-search). |
 | `client/paged-list.tsx`, `shared/paged.ts`, `shared/history.ts` | Every long list in pages, and a workspace's history bounded on the wire. See [Paged lists](#paged-lists). |
 | `client/pr-sheet.tsx`, `client/pr-controls.tsx` | One PR's sheet, with merge and reviewer controls. |
-| `client/reviewers.tsx` | Reviewer lists and the picker. |
+| `client/reviewers.tsx` | Settings → Pull requests → Reviewers, and the picker. |
+| `client/repo-add.tsx` | The last row of a list that shows only the repositories set differently: a search that adds one (How they ship, Reviewers, Statistics). |
 | `client/assistant-asks.ts` | The Assistant's open asks (its status's `asks`) as a record `NeedsYouBlock` draws, for its panel and its chat card. |
 | `client/needs-you.tsx` | The workspace's one Needs you block: the asks (question cards, the brief), then the decision rows (Send repairs, Merge, Resume, Retry, Check). |
 | `client/question-context.tsx` | A question's own context, `QuestionContextBlock`: its note, links, PR line, task line and More context. `QuestionBody` draws it, and so does the chat's brief card under each decision that is a tracked question (`decisionQuestion`), so a question reads the same in the chat as on the panel (`one-answer-flow-for-every-question`). |

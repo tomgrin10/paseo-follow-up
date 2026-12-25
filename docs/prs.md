@@ -283,10 +283,12 @@ own with that change, an existing one or a new one named after the difference, a
 the rule's. Setup's shipping step and the Needs-you "Let the agent merge" link use them. Without `repo`, `default`,
 `reviewComments` and `reviewFix` edit the rule's workflow for other repositories.
 
-**Settings** (Settings → Pull requests → How they ship, `client/shipping.tsx`): Workflows, one fold each (Ship with, Merge
-method, Review, Review comments, Fix with; Rename, Duplicate, Delete, with Delete refused up front and the reason when
-the rule uses it), New repositories (the rule's two pickers and whose accounts count), then Repositories, each a
-workflow picker ("By the rule · Team review" first) with why and what it ships with. `pr_workflow` reads the same
+**Settings** (Settings → Pull requests → How they ship, `client/shipping.tsx`): the workflow for your own repositories
+and for everyone else's, each with what it does in one line; then only the repositories that ship differently (a workflow
+of their own, a merge queue, a deploy check), each a workflow picker ("By the rule · Team review" first) with why and
+what it ships with; a search that adds another; and Ways to ship, one fold with every workflow (Ship with, Merge method,
+Review, Review comments, Fix with; Rename, Duplicate, Delete, with Delete refused up front and the reason when the rule
+uses it) and Check again. `pr_workflow` reads the same
 (`workflows` with counts, `rule`, `logins`, rows with `workflow` and `workflowFrom`).
 
 ## Review mode
@@ -1245,7 +1247,8 @@ offered, and nothing about issues is read from GitHub (invariant 1012, `tests/is
 - **RPCs:** `follow.request-reviewers` (a pick for this PR, optionally remembered), `follow.reviewer-settings`,
   `follow.save-reviewers`, `follow.reviewer-suggestions`.
 - **Tools:** `add_reviewers`, `reviewer_settings`, `reviewer_suggestions`, `save_reviewers`.
-- **UI:** `client/reviewers.tsx` and `client/pr-controls.tsx`.
+- **UI:** `client/reviewers.tsx` (Settings → Pull requests → Reviewers: Everywhere, then only the repositories with a
+  list of their own, and a search that gives another one its own) and `client/pr-controls.tsx`.
 
 ## Deployments
 

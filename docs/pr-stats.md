@@ -27,13 +27,13 @@ agents read and change the same through `pr_stats`, `pr_stats_settings` and `set
 
 Nothing is on in a new install, and nothing is read until a repository is turned on.
 
-- **Settings → Pull requests → Statistics** (last on the page) lists every repository Follow-up knows (tracked PRs,
-  project remotes, the repositories in How they ship) that has statistics, plus a search to add another `owner/repo`. Each row says where it
-  is: "On · 3,248 PRs · 1.0 MB", "On · reading · back to Oct 3 · ≈ 1,240 of 3,250 PRs", "Paused · data up
-  to Nov 2", or "Off". Why it isn't reading goes on its own line under the row: red with a next step for a read
-  error, amber for GitHub's limit or the hour's share, muted while the machine is busy. A repository that's on has its
-  Options (window, team, hidden people) folded under its own row; the clock and the GitHub share sit below the list as
-  "All repositories". Adding a repository that's already listed says so instead of a dead Add.
+- **Settings → Pull requests → Statistics** (last on the page) lists the repositories with statistics, and a search
+  turns on another, one Follow-up knows (tracked PRs, project remotes, How they ship) or any `owner/repo`. Each row says
+  its options and where it is: "90 days · everyone · On · 3,248 PRs · 1.0 MB", "On · reading · back to Oct 3 · ≈ 1,240 of
+  3,250 PRs", "Paused · data up to Nov 2". Why it isn't reading takes that line's place: red with a next step for a read
+  error, amber for GitHub's limit or the hour's share, muted while the machine is busy. A repository that's on opens to
+  its options (window, team, hidden people); the share of GitHub's limit, how time counts and stacks are in one fold
+  named by their values. Adding a repository that's already listed says so instead of a dead Add.
 - **The opt-in sheet** (the switch turns on only from its Turn on): about N PRs changed in the last 90 days (one
   `search(issueCount)`, 1 point, through the gate), what reading them costs against the share of the hourly limit,
   that stats pause under 40 %, and what is stored where. The count is the developer's read, so a busy machine never

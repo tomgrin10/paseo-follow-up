@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { FEATURES } from "../shared/features.mjs";
 import { readFile } from "node:fs/promises";
 import {
-  SETTINGS_CATEGORIES, followingSummary, hasSavedCategory, isException, reposSummary, readCategory, readOpen, repoSummary, reviewersConfigured, 
+  SETTINGS_CATEGORIES, followingSummary, hasSavedCategory, isException, readCategory, readOpen, repoSummary, 
   workspaceRows, workspaceState, writeCategory, writeOpen, type KeyValue, type WorkspaceSetting,
 } from "../shared/settings-nav";
 
@@ -13,7 +13,7 @@ test("categories: six, General first, in order (Pull requests keeps the id revie
   assert.deepEqual(SETTINGS_CATEGORIES.map(c => c.id), ["general", "brief", "agents", "reviewers", "new", "display"]);
   const source = (await Promise.all(["client/settings.tsx", "client/display.tsx", "client/reviewers.tsx", "client/agents.tsx", "client/agents-page.tsx", "client/job-rows.tsx"].map(f => readFile(f, "utf8")))).join("\n");
   for (const label of ["settings.following.followEveryWorkspace", "settings.following.sendFixesToAgentsOnTheirOwn", "settings.following.pauseAutoSendAfter", "settings.following.repairsAtOnce", "settings.workspaces.followThisWorkspace", "settings.questions.whileAQuestionIsOpen", "settings.display.inTheSidebar", "settings.display.workspaceHeaderButton", "settings.display.pillAboveTheMessageBox",
-    "settings.display.flagAgentsThatNeedYou", "settings.display.flagMergedAndClosedPRs", "settings.agents.askAgentsToSayWhatTheyNeed", "DEFAULT_LIST", "Add reviewer", "settings.agents.approvePromptsForAgentsInBypassOr"]) assert.ok(source.includes(label), label);
+    "settings.display.flagAgentsThatNeedYou", "settings.display.flagMergedAndClosedPRs", "settings.agents.askAgentsToSayWhatTheyNeed", "settings.reviewers.everywhere", "Add reviewer", "settings.agents.approvePromptsForAgentsInBypassOr"]) assert.ok(source.includes(label), label);
   // Agents: what Follow-up does by itself, most changed first, what few change in one fold, then its own agents.
   const agents = await readFile("client/agents-page.tsx", "utf8");
   assert.match(agents, /function AgentsCategory[\s\S]*?<DoesSection [\s\S]*?<AgentSettings /);
@@ -44,17 +44,11 @@ test("category and open state persist per device; unknown or missing values fall
   assert.throws(() => readCategory(broken), "custom stores may throw; deviceStorage itself never does");
 });
 
-test("Reviewers summary: collapsed by default once anything is set, with a one-line summary", () => {
+test("Reviewers: each row says its names, or what it falls back to", () => {
   const omar = { login: "omar-example", name: "Omar" }, lena = { login: "lena-example", name: "Lena" }, team = { login: "acme/backend", name: null };
-  const empty = { defaults: [], repos: {} };
-  assert.equal(reviewersConfigured(empty), false);
-  const set = { defaults: [omar, lena], repos: { "acme/app": [omar], "acme/api": [team], "acme/web": [lena], "acme/old": [] } };
-  assert.equal(reviewersConfigured(set), true);
   assert.equal(repoSummary([team, omar], [lena]), "acme/backend, Omar");
   assert.equal(repoSummary([], [omar, lena, team]), "Uses the default (Omar, Lena +1)");
   assert.equal(repoSummary([], []), "Nobody; opens the picker");
-  assert.equal(reposSummary(["acme/app", "acme/api", "acme/web", "acme/old", "acme/docs"], set), "3 own lists · 2 on the default");
-  assert.equal(reposSummary(["a/b"], { repos: {} }), "1 on the default");
 });
 
 test("Workspaces: search by title words, exceptions first, capped with the rest counted", () => {
@@ -82,8 +76,6 @@ test("desktop Agents page: its line says what is followed; the Helper agents hea
 });
 
 test("P3-21: Settings copy reads as settings: whole words, notes as notes, switches lined up", async () => {
-  const { DEFAULT_LIST } = await import("../shared/reviewers");
-  assert.equal(DEFAULT_LIST, "Default for every repository", "no \"repos\" above a fold called Repositories");
   const brief = await readFile("client/morning-brief-settings.tsx", "utf8");
   assert.match(brief, /<Row key=\{row\.id\} \{\.\.\.head\} slot \/>/, "a row without a chevron keeps its slot, so the switches line up");
 });

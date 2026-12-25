@@ -74,9 +74,9 @@ test("forgiving matching: case, word order, partial words, a typo, words people 
   assert.equal(top("ranker")?.label, "AI priority");
 });
 
-test("Shipping PRs' workflows: 'workflow' and 'review' land on the workflow rows", () => {
+test("How they ship's workflows: 'workflow' and 'review' land on the workflow rows", () => {
   const workflow = searchSettings("workflow", ENGLISH_SETTINGS).map(h => settingPath(h.entry));
-  assert.equal(workflow[0], "Pull requests → Shipping PRs → Workflows");
+  assert.equal(workflow[0], "Pull requests → How they ship → Workflows");
   for (const row of ["Ship with", "Merge method", "Review", "Review comments"]) assert.ok(workflow.includes(`Pull requests → Workflows → ${row}`), `workflow finds ${row}`);
   const review = searchSettings("review", ENGLISH_SETTINGS).slice(0, 5).map(h => settingPath(h.entry));
   assert.ok(review.includes("Pull requests → Workflows → Review"), JSON.stringify(review));
@@ -212,7 +212,7 @@ test("a revealed row stays pinned while cards above it load (invariant 427): any
   holdReveal(row as never, root as never, doc as never, { schedule, cancel });
   run(300);
   assert.equal(scrolls.length, 0, "nothing moved: no re-scroll");
-  rowTop += 320; run(300); // Shipping PRs' card loads above the row
+  rowTop += 320; run(300); // How they ship's card loads above the row
   assert.equal(scrolls.length, 1, "growth above the row re-centres it");
   assert.deepEqual(scrolls[0], { block: "center", behavior: "auto" });
   rowTop += 160; run(4000); // a later card, seconds on

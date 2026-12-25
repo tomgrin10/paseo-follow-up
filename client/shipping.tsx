@@ -35,7 +35,7 @@ type Write = z.input<typeof setPrWorkflowInputSchema>;
 
 /** The section's info tip. Graphite is explained only on a machine where it's in play. */
 export function shippingInfo(view: PrWorkflowView | undefined): string {
-  const base = "Each repository ships with one workflow: how Follow-up checks and merges its PRs, who reviews them, and what agents do with review comments. Auto picks Graphite or GitHub per repository from what's set up on this machine.";
+  const base = `${view?.logins.length ? `${ruleHint(view.logins)} ` : ""}Each repository ships with one workflow: how Follow-up checks and merges its PRs, who reviews them, and what agents do with review comments. Auto picks Graphite or GitHub per repository from what's set up on this machine.`;
   const graphite = !!view && (view.gt.installed || view.repos.some(r => r.effective === "graphite" || r.detected === "graphite"));
   return graphite ? `${base} It picks Graphite where the gt CLI is signed in and the repository is initialised, and only reads files to decide.` : base;
 }
@@ -53,7 +53,7 @@ function viewRules(v: PrWorkflowView) {
 
 /**
  * Settings → Pull requests → How they ship: the workflow your own repositories get, everyone else's, then only the
- * repositories set differently (a pick, a merge queue you set, a deploy check that fails), with a search to add one, and
+ * repositories set differently (a pick, a merge queue, a deploy check), with a search to add one, and
  * the workflows themselves in one fold. Invariant a-no-review-repo-never-asks-for-review-or-merge.
  */
 export function ShippingSettings({ theme, compact }: { theme: Theme; compact: boolean }) {
@@ -76,7 +76,7 @@ export function ShippingSettings({ theme, compact }: { theme: Theme; compact: bo
   // A repository picked from the search stays in the list until the page closes, so it can be set right there.
   const [added, setAdded] = useState<readonly string[]>([]);
   const look = { theme, compact };
-  const listed = (r: RepoWorkflowView) => r.workflowFrom === "repo" || !!r.queueSetting || !!r.deployFailing || added.includes(r.repo);
+  const listed = (r: RepoWorkflowView) => r.workflowFrom === "repo" || queueLineShown(r) || !!r.deploy || added.includes(r.repo);
   const shown = data?.repos.filter(listed) ?? [];
   return <SettingsSection title={tr("settings.shipping.title")} info={shippingInfo(data)}>
     {query.isPending && <SettingsSkeleton rows={2} control="select" c={c} label="Loading how PRs ship" />}

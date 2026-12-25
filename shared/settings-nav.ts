@@ -26,7 +26,7 @@ export const DEFAULT_CATEGORY: SettingsCategory = "general";
  * Where the Pull requests page's gear lands (invariant 427, `a-gear-lands-on-its-settings`): the settings index entry
  * holding the page's own settings, per view, revealed in its category like a Settings search pick.
  */
-export const PRS_SETTINGS = { list: "reviewers.pull-requests", stats: "reviewers.pr-statistics", queue: "reviewers.repositories.merge-queue", aboveRepositories: "reviewers.shipping-prs.other-repositories" } as const;
+export const PRS_SETTINGS = { list: "reviewers.pull-requests", stats: "reviewers.statistics", queue: "reviewers.how-they-ship.merge-queue", aboveRepositories: "reviewers.how-they-ship.everyone-else-s" } as const;
 export const isCategory = (v: unknown): v is SettingsCategory => typeof v === "string" && SETTINGS_CATEGORIES.some(c => c.id === v);
 /** Pages that moved into another one: a device's saved page and old links still open where their settings went. */
 const MOVED: Record<string, SettingsCategory> = { following: "agents" };
@@ -142,13 +142,6 @@ export const isViewKey = (key: string) => key === CATEGORY_KEY || key.startsWith
 
 const names = (list: readonly ReviewerEntry[], max = 3) => list.length <= max ? list.map(reviewerLabel).join(", ") : `${list.slice(0, max).map(reviewerLabel).join(", ")} +${list.length - max}`;
 /** Anything saved: then Reviewers starts collapsed, since it's set up. */
-export const reviewersConfigured = (config: Pick<ReviewerConfig, "defaults" | "repos">) => config.defaults.length > 0 || Object.values(config.repos).some(l => l.length > 0);
-/** The folded Repositories block: "3 own lists · 2 on the default". */
-export function reposSummary(repos: readonly string[], config: Pick<ReviewerConfig, "repos">): string {
-  const own = repos.filter(r => (config.repos[r] ?? []).length > 0).length;
-  const rest = repos.length - own;
-  return [own ? `${own} own list${own === 1 ? "" : "s"}` : "", rest ? `${rest} on the default` : ""].filter(Boolean).join(" · ") || "None yet";
-}
 /** One repository's collapsed line: its names, or what it falls back to. */
 export function repoSummary(list: readonly ReviewerEntry[], defaults: readonly ReviewerEntry[]): string {
   if (list.length) return names(list);

@@ -394,12 +394,6 @@ export function repoWorkflowLine(row: RepoWorkflowView): string {
 export function ruleHint(logins: readonly string[]): string {
   return logins.length ? `Repositories under ${logins.join(", ")}. A repository's own pick wins.` : "Follow-up hasn't read your GitHub login yet, so every repository uses the rule for other repositories for now.";
 }
-/** "3 GitHub · 2 Graphite". */
-export function reposShippingSummary(rows: readonly RepoWorkflowView[]): string {
-  const lab = rows.filter(r => forgeOf(r.repo) === "gitlab").length;
-  const gh = rows.filter(r => r.effective === "github" && forgeOf(r.repo) !== "gitlab").length, gt = rows.length - gh - lab, picked = rows.filter(r => r.workflowFrom === "repo").length;
-  return [gh ? `${gh} GitHub` : "", gt ? `${gt} Graphite` : "", lab ? `${lab} GitLab` : "", picked ? `${picked} picked here` : ""].filter(Boolean).join(" · ") || "None yet";
-}
 /**
  * What setup's per-repository select writes: the shipping tool for that repository. "Auto" while the default is Auto
  * means the rule's (null), so going Graphite → Auto doesn't leave the repository on a workflow of its own.

@@ -9,7 +9,7 @@
 | General → Developer: where Follow-up's reports go (`reportWorkspaceId`) | `state.json` | `server/report-local.ts`; RPCs `follow.report-destination`, `follow.set-report-destination` ([report-issue.md](../docs/report-issue.md#reports-to-a-workspace)) |
 | Following, projects, per-workspace exceptions; its Advanced section: the active window (`activeWindowDays`) and repairs at once (`maxAutoSends`); Finished workspaces: the weekly archive review (`archive_review`, absent is Off) | `state.json` | `shared/settings.ts`; RPCs `follow.follow-settings`, `follow.set-follow-settings`, `follow.project-settings`, `follow.set-project-tracking` |
 | Agents (incl. Dispatch, role `dispatch`) and Wait | `agents.json` | [ai-roles.md](ai-roles.md), [wait.md](wait.md) |
-| Shipping PRs | `pr-workflow.json` | [prs.md](prs.md) |
+| How PRs ship | `pr-workflow.json` | [prs.md](prs.md) |
 | PR statistics (which repositories are on, window, team filter, hidden people, clock, GitHub share) | `stats.json` | [pr-stats.md](pr-stats.md), `client/pr-stats-settings.tsx` |
 | Reviewers | `reviewers.json` | [prs.md](prs.md) |
 | Dispatch: Dispatch's actions (order, shown, edits), team rules, bases per project, the no-team rule | `dispatch.json` (with Dispatch's records) | [dispatch.md](dispatch.md#settings), `client/new-settings.tsx` |
@@ -179,6 +179,10 @@
   moving (one switch; its nine parts open under it, and it says how many are off), asking agents, approving prompts and
   questions, then one fold whose title is the values inside. Follow-up's own agents: one row a job with its model and
   its switch; pressing the model opens the pickers, what the job needs and costs, and its limits.
+- **Pull requests lists only what differs** (`client/shipping.tsx`, `client/reviewers.tsx`, `client/pr-stats-settings.tsx`).
+  The page's switch and Issue triage (its options open while it is on), How they ship, Reviewers and Statistics. Each of
+  the last three names the repositories set differently and ends with one search that adds another (`RepoAdd`,
+  `client/repo-add.tsx`), so a long list of repositories never shows at once.
 - **Rows** (`client/settings-rows.tsx`): `RowsCard` (`none`: what it says while no row draws anything), `Row`, `OpenRow` (opens in place, kept per device by its `id`),
   `SubRow` (one option of it) and `MoreRow` (the fold that names what is inside and counts what was changed). Settings
   search reads them as folds and settings (`scripts/settings-index.mjs`): a row whose title is data goes in `UNREAD_OK`,
