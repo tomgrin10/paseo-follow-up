@@ -14,6 +14,17 @@ import { fakeServer, hangingHost, HUNG_TOOLS, type Registered } from "./hanging-
  */
 type Before = (input: { request: Record<string, unknown> }, context: { paseo: unknown }) => Promise<Record<string, unknown>>;
 const turn = setImmediate;
+/** Real work under way that can end without the clock moving: a file call, a program Follow-up started. */
+const working = () => process.getActiveResourcesInfo().some(r => r.startsWith("FSReq") || r === "ProcessWrap");
+/** Between two file calls of one job there are a few turns with neither: it has settled after this many in a row. */
+const QUIET_TURNS = 40;
+async function settled(): Promise<void> {
+  const from = performance.now();
+  for (let quiet = 0; quiet < QUIET_TURNS; quiet++) {
+    await new Promise(r => turn(r));
+    if (working()) { quiet = -1; assert.ok(performance.now() - from < 30_000, `still working after 30 s: ${process.getActiveResourcesInfo().join(", ")}`); }
+  }
+}
 
 export async function workerStartsBeforePaseo(t: TestContext, lateMs: number): Promise<void> {
   const host = await hangingHost(); t.after(() => host.close());
@@ -41,8 +52,8 @@ export async function workerStartsBeforePaseo(t: TestContext, lateMs: number): P
   // Before the import: the worker's connection keeps the clock it finds then.
   mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: Date.now() }); t.after(() => mock.timers.reset());
   const { default: contribute } = await import("../../index.server");
-  // Files are read in real time, so each step of the clock lets what is due finish.
-  const pass = async (ms: number, done?: () => Promise<boolean>) => { for (let at = 0; at < ms; at += 250) { if (await done?.()) return at; mock.timers.tick(250); for (let i = 0; i < 40; i++) await new Promise(r => turn(r)); } return ms; };
+  // Files are read and programs run in real time, so the clock stands still until what is due has finished.
+  const pass = async (ms: number, done?: () => Promise<boolean>) => { for (let at = 0; at < ms; at += 250) { if (await done?.()) return at; mock.timers.tick(250); await settled(); } return ms; };
   const { server, handlers } = fakeServer(); const befores = new Map<string, Before>();
   (server as { before: unknown }).before = (name: string, handler: Before) => { befores.set(name, handler); return () => undefined; };
   const stop = contribute(server as never) as unknown as () => Promise<void>;
