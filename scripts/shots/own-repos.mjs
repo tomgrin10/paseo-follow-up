@@ -29,16 +29,18 @@ async function ownReposShots({ shoot: shootAny, call }) {
     await shoot(`or-settings-${size}-${theme}`, vp, theme, async page => {
       await page.setViewportSize(vp);
       await openSettingsAt(page, "prs", vp);
-      await visible(page.getByText("Workflows", { exact: true })).waitFor({ timeout: 60_000 });
+      await visible(page.getByText("How they ship", { exact: true })).waitFor({ timeout: 60_000 });
+      // Only repositories that ship differently are listed: both on the rule are added from the search.
+      for (const repo of ["dana-dev/notes", "example/app"]) await kit.addSettingsRepo(page, /^Another repository that ships differently$/, repo);
       await visible(page.getByText(/^Your own repo, by the rule · ships with/)).waitFor();
-      await visible(page.getByText(/Repositories under dana-dev\. A repository's own pick wins\./)).waitFor();
-      const fold = visible(page.getByRole("button", { name: /^Agent merges, / }));
+      await kit.openSettingsFold(page, /^Ways to ship/);
+      const fold = visible(page.getByRole("button", { name: /^(Show|Hide) Agent merges's settings$/ }));
       if (await fold.getAttribute("aria-expanded") !== "true") await fold.click();
       await visible(page.getByText(REVIEW_NONE_HINT)).waitFor();
       const rows = await page.evaluate(() => document.body.innerText);
       if (!/dana-dev\/notes[\s\S]{0,200}Your own repo, by the rule/.test(rows)) throw new Error("own-repos: dana-dev/notes doesn't say it's on the rule as your own repo");
       if (!/example\/app[\s\S]{0,200}By the rule · ships with/.test(rows)) throw new Error("own-repos: example/app isn't on the rule's other workflow");
-      await visible(page.getByText("Workflows", { exact: true })).evaluate(el => el.scrollIntoView({ block: "start" }));
+      await visible(page.getByText("How they ship", { exact: true })).evaluate(el => el.scrollIntoView({ block: "start" }));
       await page.waitForTimeout(600);
       if (await page.evaluate(() => document.documentElement.scrollWidth) > page.viewportSize().width) throw new Error("own-repos scrolls sideways");
       return vp.width >= 768 ? { x: 400, y: 0, width: vp.width - 400, height: vp.height } : undefined;

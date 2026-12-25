@@ -8,7 +8,7 @@ import { SETTINGS_INDEX_CATEGORIES } from "../shared/settings-index.mjs";
 import { SYNONYMS, closestCategory, groupSettingHits, searchSettings, settingPath } from "../shared/settings-search.mjs";
 import { ENGLISH_SETTINGS, ENGLISH_SETTINGS as SETTINGS_INDEX, settingsForAgent } from "../shared/settings-agent.mjs";
 import { SETTINGS_CATEGORIES, readOpen, writeOpen } from "../shared/settings-nav";
-import { ROOT_ID, findSettingRow, holdReveal, pickSetting, revealPending } from "../client/settings-reveal";
+import { ROOT_ID, findSettingRow, holdReveal, pickSetting, revealPending, revealSetting } from "../client/settings-reveal";
 import { callableTools, findActions } from "../server/mcp.mjs";
 import { until } from "./support/until";
 
@@ -74,14 +74,15 @@ test("forgiving matching: case, word order, partial words, a typo, words people 
   assert.equal(top("ranker")?.label, "AI priority");
 });
 
-test("Shipping PRs' workflows: 'workflow' and 'review' land on the workflow rows", () => {
+test("How they ship's workflows: 'workflow' and 'review' land on the workflow rows", () => {
   const workflow = searchSettings("workflow", ENGLISH_SETTINGS).map(h => settingPath(h.entry));
-  assert.equal(workflow[0], "Pull requests → Shipping PRs → Workflows");
-  for (const row of ["Ship with", "Merge method", "Review", "Review comments"]) assert.ok(workflow.includes(`Pull requests → Workflows → ${row}`), `workflow finds ${row}`);
+  assert.equal(workflow[0], "Pull requests → How they ship → Ways to ship");
+  for (const row of ["Ship with", "Merge method", "Review", "Review comments"]) assert.ok(workflow.includes(`Pull requests → Ways to ship → ${row}`), `workflow finds ${row}`);
   const review = searchSettings("review", ENGLISH_SETTINGS).slice(0, 5).map(h => settingPath(h.entry));
-  assert.ok(review.includes("Pull requests → Workflows → Review"), JSON.stringify(review));
-  assert.ok(review.includes("Pull requests → Workflows → Review comments"), JSON.stringify(review));
-  assert.equal(top("graphite")?.label, "Workflows");
+  assert.ok(review.includes("Pull requests → Ways to ship → Review"), JSON.stringify(review));
+  assert.ok(review.includes("Pull requests → Ways to ship → Review comments"), JSON.stringify(review));
+  assert.equal(top("graphite")?.label, "Ways to ship");
+  assert.equal(top("workflows")?.label, "Ways to ship", "the word it had before");
 });
 
 test("action words are optional and lift switches: 'turn off the pill' finds the switch", () => {
@@ -167,6 +168,22 @@ test("a section is revealed by its heading alone, never widened to its card whil
   assert.equal(findSettingRow(root as never, { label: "PR statistics", hint: "Who opens PRs." }), section, "without the kind it widens, as rows do");
 });
 
+test("a workflow's setting lands on the Ways to ship fold while the workflow's own row is closed", async () => {
+  // As client/shipping.tsx draws it: the fold's heading goes on with the workflows' names, and each workflow is closed.
+  const heading = el("text", ["Ways to ship · Agent merges, Team review"]);
+  const root = el("root", [el("section", [el("title", ["How they ship"]), el("card", [el("fold", [el("head", [heading]), el("row", [el("label", ["Agent merges"]), el("line", ["GitHub · Squash"])])])])])]);
+  let marked: unknown = null;
+  const mark = (n: FakeNode) => { Object.assign(n, { scrollIntoView() {}, animate(this: unknown) { marked = this; } }); n.children.forEach(mark); };
+  mark(root); Object.assign(root, { offsetParent: {} });
+  const doc = { querySelector: () => root, querySelectorAll: () => [root] };
+  for (const id of ["reviewers.how-they-ship.ways-to-ship", "reviewers.ways-to-ship.ship-with"]) {
+    const entry = SETTINGS_INDEX.find(e => e.id === id)!;
+    assert.ok(entry, id);
+    assert.equal(revealSetting(entry, doc as never, { accent: "#3b82f6", surface0: "#ffffff", foreground: "#111111" } as never, true), true, id);
+    assert.equal(marked, heading.children[0], id); marked = null;
+  }
+});
+
 test("on web a pick is revealed on the screen that shows it: the row scrolls to the middle and is marked", async () => {
   const entry = SETTINGS_INDEX.find(e => e.label === "Fixes sent at once")!;
   // The category's page as Paseo draws it after the switch: the previous screen's copy still mounted but hidden.
@@ -212,7 +229,7 @@ test("a revealed row stays pinned while cards above it load (invariant 427): any
   holdReveal(row as never, root as never, doc as never, { schedule, cancel });
   run(300);
   assert.equal(scrolls.length, 0, "nothing moved: no re-scroll");
-  rowTop += 320; run(300); // Shipping PRs' card loads above the row
+  rowTop += 320; run(300); // How they ship's card loads above the row
   assert.equal(scrolls.length, 1, "growth above the row re-centres it");
   assert.deepEqual(scrolls[0], { block: "center", behavior: "auto" });
   rowTop += 160; run(4000); // a later card, seconds on

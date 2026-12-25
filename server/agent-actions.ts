@@ -253,7 +253,7 @@ export type AgentActionDeps = {
   outsideRuns?: { status(): Promise<OutsideRunsStatus> };
   /** Providers whose last session got none of Follow-up's tools, with why and the switches Turn on can flip (agent_settings.toolsOff). */
   toolsOff?: () => Promise<readonly { provider: string; label: string; turnOn?: readonly string[] }[]>;
-  /** Each known repository's PR workflow (Settings -> Pull requests -> Shipping PRs). */
+  /** Each known repository's PR workflow (Settings -> Pull requests -> How they ship). */
   prWorkflows?: () => Promise<{ default: string; repos: { repo: string; effective: string; setting: string; reason: string; reviewFix: unknown; reviewComments?: unknown }[]; reviewFix: unknown; reviewComments?: unknown }>;
   /** Runs a developer RPC's own handler (the button's path), and checks an input against its contract. */
   rpc?: { call(method: string, input: unknown, actor?: Actor): Promise<unknown>; validate(method: string, input: unknown): Promise<unknown> };
@@ -353,7 +353,7 @@ export function prRow(w: Workspace, p: Pr) {
     ...(s?.cancelledChecks?.length ? { cancelledChecks: s.cancelledChecks } : {}),
     openThreads: s?.threads.length ?? 0, reviewDecision: s?.reviewDecision ?? null,
     reviewers: s?.reviewers ? { requested: s.reviewers.requested, teams: s.reviewers.teams, reviewed: s.reviewers.reviewed } : null,
-    // Read-only: who Add reviewers would ask here and where that list comes from (Settings -> Pull requests -> Reviewer lists).
+    // Read-only: who Add reviewers would ask here and where that list comes from (Settings -> Pull requests -> Reviewers).
     configuredReviewers: (({ reviewers, source }) => ({ source, reviewers: reviewers.map(r => ({ login: r.login, name: reviewerLabel(r) })) }))(askedFor(p.repo, null)),
     needsReviewers: noReviewers(p) && !s!.draft, mergeable: blockers.length === 0, mergeBlockers: blockers,
     // How this PR ships: "github" (gh pr merge, GitHub auto-merge) or "graphite". Older snapshots were Graphite's.
@@ -684,7 +684,7 @@ export class AgentActions {
         if (realPrError(p.error) || !s?.complete || !s.reviewers?.complete) blockers.push("Reviewer status is unavailable. Refresh first.");
         else if (s.state !== "OPEN" || s.draft) blockers.push("Not an open PR that is ready for review.");
         else if (!noReviewers(p)) blockers.push("Reviewers already assigned.");
-        if (!chosen.length) blockers.push(`No reviewers set for ${p.repo}. Pass reviewers, or ask the developer to set them in Settings → Pull requests → Reviewer lists.`);
+        if (!chosen.length) blockers.push(`No reviewers set for ${p.repo}. Pass reviewers, or ask the developer to set them in Settings → Pull requests → Reviewers.`);
         else if (!reviewers.length) blockers.push("Only the PR author was given.");
         return { pr: p.key, workspaceId: w.id, title: s?.title ?? null, reviewers, source: args.reviewers ? "given" : "defaults", blockers };
       } catch (error) { return { pr: key, workspaceId: null, title: null, reviewers: [] as string[], source: args.reviewers ? "given" : "defaults", blockers: [error instanceof Error ? error.message : String(error)] }; }

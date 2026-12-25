@@ -3381,6 +3381,12 @@ async function openSettingsFold(page, name) {
   await fold.waitFor({ timeout: 60_000 });
   if (await fold.getAttribute("aria-expanded") !== "true") await fold.click();
 }
+/** Adds a repository to one of the Pull requests settings' lists (client/repo-add.tsx): opens the list's last row, searches and picks it. */
+async function addSettingsRepo(page, row, repo) {
+  await openSettingsFold(page, row);
+  const field = page.getByLabel("Search repositories").filter({ visible: true }).first();
+  await field.fill(repo); await page.getByRole("button", { name: `Pick ${repo}`, exact: true }).filter({ visible: true }).first().click();
+}
 /** The sidebar shot's window: every group of the fixture fits, down to Quiet, and the chat beside it lays out whole. */
 const SIDEBAR = { width: 960, height: 1060 };
 /** Setup's sizes (Tom's screens, up to 2560): a phone, the side panel's 860, 1440, 1920 and 2560. */
@@ -8465,6 +8471,7 @@ const kit = {
   openHome,
   openSettingsAt,
   openSettingsFold,
+  addSettingsRepo,
   openSettingsRow,
   get ORIGIN() { return ORIGIN; }, set ORIGIN(v) { ORIGIN = v; },
   out,

@@ -206,7 +206,7 @@ const reviewerSettingsSchema = lazySchema(() => z.object({ config: reviewerConfi
   review: z.object({ own: reviewModeSchema, other: reviewModeSchema, logins: z.array(z.string()), repos: z.record(z.string(), reviewModeSchema),
     /** Each repository's picked workflow id (Undo puts this back). */
     assigned: z.record(z.string(), z.string()).default({}) }).optional() }));
-/** Settings -> Pull requests -> Reviewer lists: the saved lists and the repositories Follow-up has seen PRs in. */
+/** Settings -> Pull requests -> Reviewers: the saved lists and the repositories Follow-up has seen PRs in. */
 export const reviewerSettingsRpc = defineRpc({ name: "follow.reviewer-settings", input: lazySchema(() => z.object({})), output: reviewerSettingsSchema });
 /** `repo: null` is the default for all repos. An empty list clears it. */
 export const saveReviewersRpc = defineRpc({ name: "follow.save-reviewers", input: lazySchema(() => z.object({ repo: z.string().regex(REPO).nullable(), reviewers: reviewerListSchema })), output: reviewerSettingsSchema });
@@ -693,7 +693,7 @@ export const setUpSendToPaseoRpc = defineRpc({ name: "follow.set-up-send-to-pase
 export const worksWellRpc = defineRpc({ name: "follow.works-well", input: lazySchema(() => z.object({ fresh: z.boolean().optional() })), output: worksWellViewSchema });
 export const installRecommendedRpc = defineRpc({ name: "follow.install-recommended", input: lazySchema(() => z.strictObject({ pluginId: z.enum(WORKS_WELL_IDS) })), output: worksWellViewSchema });
 /**
- * Settings -> Pull requests -> Shipping PRs, and onboarding's "How do you ship PRs?": the global default, each repository's
+ * Settings -> Pull requests -> How they ship, and onboarding's "How do you ship PRs?": the global default, each repository's
  * setting and what auto detected (filesystem checks only, cached; `refresh` re-checks). Never polled.
  */
 // The Pull requests page (docs/prs.md#the-pull-requests-page): its search, the badge's cached read, the pane's

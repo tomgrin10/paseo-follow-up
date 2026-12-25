@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { View } from "react-native";
 import { useText } from "./i18n";
 import { FoldButton, useFold } from "./fold";
-import { IconButton, text, type Theme } from "./kit";
+import { IconButton, Switch, text, type Theme } from "./kit";
 import { Pressable, Text } from "./text";
 import { raised, readable } from "./theme";
 
@@ -28,21 +28,21 @@ export function RowsCard({ theme, children, testID, none }: { theme: Theme; chil
 const rowTitle = (t: ReturnType<typeof text>) => [t.label, { fontSize: 14, fontWeight: "400" as const }];
 const pad = (compact: boolean) => ({ paddingHorizontal: compact ? 14 : 16, paddingVertical: compact ? 12 : 10 }) as const;
 
-export type RowTone = "ok" | "warn" | null;
+export type RowTone = "ok" | "warn" | "bad" | null;
 type RowProps = Look & { title: string; /** Its mark, 28 wide. */ mark?: ReactNode; /** What is so now, or what it gives. */ line?: ReactNode; /** A dot before the line: it works, or it needs you. */ tone?: RowTone;
   controls?: ReactNode; /** Two buttons: on a phone they get their own line. */ wide?: boolean; /** Keeps the chevron's room, so a list's switches line up. */ slot?: boolean; testID?: string };
 
 function RowHead({ theme, compact, title, mark, line, tone, controls, wide, slot, testID, open, onToggle, opener }: RowProps & { open?: boolean; onToggle?: () => void; opener?: ReactNode }) {
   const c = theme.colors; const t = text(c, compact); const tr = useText();
   const under = compact && wide && !!controls;
-  const color = tone === "warn" ? c.statusWarning : c.statusSuccess;
+  const color = tone === "warn" ? c.statusWarning : tone === "bad" ? c.statusDanger : c.statusSuccess;
   const words = <>
     {mark && <View style={{ width: 28, height: 28, borderRadius: 7, backgroundColor: c.surface2, alignItems: "center", justifyContent: "center" }}>{mark}</View>}
     <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
       <Text style={rowTitle(t)}>{title}</Text>
       {!!line && <View style={{ flexDirection: "row", gap: 6 }}>
         {tone && <View style={{ width: 7, height: 7, borderRadius: 4, marginTop: ((t.meta.lineHeight ?? 16) - 7) / 2, backgroundColor: color }} />}
-        <Text style={[t.meta, { flex: 1, minWidth: 0 }, tone === "warn" ? { color: readable(color, c) } : null]}>{line}</Text>
+        <Text style={[t.meta, { flex: 1, minWidth: 0 }, tone === "warn" || tone === "bad" ? { color: readable(color, c) } : null]}>{line}</Text>
       </View>}
     </View>
   </>;
@@ -83,6 +83,10 @@ export function SubRow({ theme, compact, label, hint, children, below, testID, l
   </View>;
 }
 
+/** An option that is on or off. */
+export const SwitchRow = ({ value, onChange, disabled, ...p }: Omit<Parameters<typeof SubRow>[0], "children"> & { value: boolean; onChange: (on: boolean) => void; disabled?: boolean }) =>
+  <SubRow {...p}><Switch theme={p.theme} compact={p.compact} label="" accessibilityLabel={p.label} value={value} disabled={disabled} onChange={onChange} /></SubRow>;
+
 /** One of Paseo's own setting rows in the card, with the line every row draws. */
 export function Lined({ theme, sub = false, compact, children }: Look & { sub?: boolean; children: ReactNode; /** As SubRow's. */ fold?: string }) {
   return <View style={{ borderTopWidth: 1, borderTopColor: theme.colors.border, paddingLeft: sub ? compact ? 8 : 40 : 0 }}>{children}</View>;
@@ -94,13 +98,14 @@ export function SubBody({ theme, compact, children, testID, plain = false }: Loo
 }
 
 /** What few people change: `title` names what is inside, `changed` how many of them aren't as they came. */
-export function MoreRow({ theme, compact, id, title, changed = 0, children }: Look & { id: string; title: string; changed?: number; children: ReactNode }) {
+export function MoreRow({ theme, compact, id, title, changed = 0, sub = false, flat = false, children }: Look & { id: string; title: string; changed?: number; /** Under another row, at its options' indent. */ sub?: boolean; /** Its rows stand there without the fold. */ flat?: boolean; children: ReactNode }) {
   const c = theme.colors; const t = text(c, compact); const tr = useText();
   const { open, toggle } = useFold(id, false);
+  if (flat) return <>{children}</>;
   const news = changed ? tr("settings.rows.changed", { count: changed }) : null;
   return <View style={{ borderTopWidth: 1, borderTopColor: c.border }}>
     <FoldButton open={open} onToggle={toggle} label={news ? `${title}, ${news}` : title} theme={theme} chevron="end"
-      style={(hovered, pressed) => [pad(compact), { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 44, backgroundColor: pressed || hovered ? c.surface2 : "transparent" }]}>
+      style={(hovered, pressed) => [pad(compact), { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 44, backgroundColor: pressed || hovered ? c.surface2 : "transparent" }, sub && { paddingLeft: compact ? 22 : 56 }]}>
       <Text style={[t.meta, { flex: 1, minWidth: 0 }]}>{title}</Text>
       {news && <Text style={[t.meta, { color: c.foreground, fontWeight: "600" }]}>{news}</Text>}
     </FoldButton>

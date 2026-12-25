@@ -71,7 +71,7 @@ async function configOptionShots({ shoot, call, seeded }) {
         await vis(page, "Summaries").evaluate(el => { el.scrollIntoView({ block: "start" }); for (let p = el.parentElement; p; p = p.parentElement) if (p.scrollHeight > p.clientHeight && getComputedStyle(p).overflowY !== "visible") { p.scrollTop -= 120; break; } });
         await page.waitForTimeout(600); await noSideways(page, "cfg-settings-agents");
       });
-      // Settings → Pull requests → Shipping PRs (2.9; Following before): set_pr_workflow without a repository changes the
+      // Settings → Pull requests → How they ship (2.9; Following before): set_pr_workflow without a repository changes the
       // rule's workflow for other repositories (shared/workflows.ts), so its fold shows Review comments in every choice
       // (Fix and reply, Fix only, Off), once per device and theme. Fix with (the command) follows it, and hides under Off.
       if (state === "on") for (const choice of ["reply", "fix", "off"]) {
@@ -82,8 +82,8 @@ async function configOptionShots({ shoot, call, seeded }) {
         const label = { reply: "Fix and reply", fix: "Fix only", off: "Off" }[choice];
         await shoot(`cfg-shipping-${choice}-${device}-${theme}`, size, theme, async page => {
           await page.setViewportSize(size); await openSettingsAt(page, "prs", size);
-          await vis(page, "Workflows").waitFor({ timeout: 60_000 });
-          const fold = page.getByRole("button", { name: new RegExp(`^${workflow.name}, `) }).filter({ visible: true }).first();
+          await vis(page, "How they ship").waitFor({ timeout: 60_000 }); await kit.openSettingsFold(page, /^Ways to ship/);
+          const fold = page.getByRole("button", { name: new RegExp(`^(Show|Hide) ${workflow.name}'s settings$`) }).filter({ visible: true }).first();
           if (await fold.getAttribute("aria-expanded") !== "true") await fold.click();
           await vis(page, "Review comments").waitFor();
           await fold.evaluate(el => el.scrollIntoView({ block: "start" }));

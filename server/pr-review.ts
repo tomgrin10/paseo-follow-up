@@ -129,7 +129,7 @@ export class PrReviews {
     const repo = parsePrKey(key)?.repo ?? "";
     const mode = this.d.reviewComments?.(repo) ?? "reply";
     return mode === "reply" ? null
-      : `Review comments for ${repo} are left to people (Settings → Pull requests → Shipping PRs → Review comments: ${mode === "fix" ? "Fix only" : "Off"}), so an agent doesn't write or send a review there.`;
+      : `Review comments for ${repo} are left to people (Settings → Pull requests → How they ship → Review comments: ${mode === "fix" ? "Fix only" : "Off"}), so an agent doesn't write or send a review there.`;
   }
   private async read(key: string): Promise<PrForReview> {
     const ref = parsePrKey(key);

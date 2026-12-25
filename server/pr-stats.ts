@@ -207,9 +207,9 @@ export class PrStats {
     const range = periodRange(period, now, timeZone, weekStart);
     const clock = input.clock ?? settings.clock;
     const base: PrStatsOutput = { repo, repos: withStats, period, range, clock, timeZone, hours, model: null, person: null, sync: null, teamNotice: null, empty: null };
-    if (!repo) return { ...base, empty: "PR statistics aren't on for any repository. Turn them on per repository in Settings → Pull requests → PR statistics (set_pr_stats)." };
+    if (!repo) return { ...base, empty: "PR statistics aren't on for any repository. Turn them on per repository in Settings → Pull requests → Statistics (set_pr_stats)." };
     const own = settings.repos[repo];
-    if (!own) return { ...base, empty: `PR statistics aren't on for ${repo}. Turn them on in Settings → Pull requests → PR statistics (set_pr_stats).` };
+    if (!own) return { ...base, empty: `PR statistics aren't on for ${repo}. Turn them on in Settings → Pull requests → Statistics (set_pr_stats).` };
     // A refresh is the developer's read (the page's icon, `pr_stats fresh`): it skips the governor (invariant 106).
     if (input.fresh && own.enable_stats) await this.runRepo(repo, { backfillPages: 0, origin: "developer" });
     const stats = await this.store.open(repo);

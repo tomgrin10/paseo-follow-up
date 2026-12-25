@@ -119,7 +119,7 @@ const WAITING = [
   ...["Permissions", "Written ahead per day", "Rename title with AI: words", "Rename title with AI: characters", "Ranks every", "At most per day"].map(l => `agents.tsx SettingsSelect "${l}"`),
   ...["Provider", "Model", "Effort"].map(l => `job-rows.tsx SettingsSelect "${l}"`), 'onboarding.tsx SwitchRow "Summaries"',
   'new-settings.tsx Switch {tr("settings.actions.showIn", { action: row.name, dispatch: NEW_NAME })}', 'new-settings.tsx SettingsSelect {tr("settings.routing.everythingElse")}', 'new-settings.tsx SettingsSelect {tr("settings.routing.issues", { team: rule.team })}',
-  "pr-stats-settings.tsx SettingsSwitch {row.repo}", 'pr-stats-settings.tsx SettingsSwitch {tr("settings.stats.countStacksFairly")}', ...["mostOfGitHubSHourlyLimitStats", "clock", "history", "team"].map(k => `pr-stats-settings.tsx SettingsSelect {tr("settings.stats.${k}")}`),
+  'pr-stats-settings.tsx SettingsSwitch {tr("settings.stats.countStacksFairly")}', ...["mostOfGitHubSHourlyLimitStats", "clock", "history", "team"].map(k => `pr-stats-settings.tsx SettingsSelect {tr("settings.stats.${k}")}`),
 ];
 const minus = (a: readonly string[], b: readonly string[]) => a.filter(x => !b.includes(x));
 

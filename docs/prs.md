@@ -21,7 +21,7 @@
 - **Where the workflow is used.** `scopes.json` carries each agent's workflow, so the hook's and the tools'
   instructions match (`describeAction` in `server/mcp.mjs`). The engine words repairs per repository
   (`TaskWording` in `server/tasks.ts`).
-- **UI:** Settings → Pull requests → Shipping PRs (`client/shipping.tsx`). Tests: `tests/pr-workflow.test.ts`.
+- **UI:** Settings → Pull requests → How they ship (`client/shipping.tsx`). Tests: `tests/pr-workflow.test.ts`.
   End to end: `npm run test:github-mode`.
 
 ## Repositories, keys and links (GitHub and GitLab)
@@ -189,7 +189,7 @@ only, never a Settings choice): `glab mr create --fill --yes`, `glab mr update -
 request's unresolved discussions through `glab api`, and a checks line and polling nudge in glab's words
 (`checksLineFor`, `pollsGitlab`). `register_pr` takes the merge request's `url` in place of `repo` and `number`, and
 submissions count `glab mr create`'s URL line as ownership evidence (`server/submissions.ts`). Still GitHub-only, each
-said where its control would be: Graphite, merge queues and deploy checks (Settings → Shipping PRs' row: "aren't on
+said where its control would be: Graphite, merge queues and deploy checks (Settings → Pull requests → How they ship: "aren't on
 GitLab yet"), PR statistics ("PR statistics aren't on GitLab yet."), and reviewer suggestions. Guarded by `tests/gitlab-writes.test.ts`.
 
 ## Without GitHub (optional integration)
@@ -283,10 +283,12 @@ own with that change, an existing one or a new one named after the difference, a
 the rule's. Setup's shipping step and the Needs-you "Let the agent merge" link use them. Without `repo`, `default`,
 `reviewComments` and `reviewFix` edit the rule's workflow for other repositories.
 
-**Settings** (Settings → Pull requests → Shipping PRs, `client/shipping.tsx`): Workflows, one fold each (Ship with, Merge
-method, Review, Review comments, Fix with; Rename, Duplicate, Delete, with Delete refused up front and the reason when
-the rule uses it), New repositories (the rule's two pickers and whose accounts count), then Repositories, each a
-workflow picker ("By the rule · Team review" first) with why and what it ships with. `pr_workflow` reads the same
+**Settings** (Settings → Pull requests → How they ship, `client/shipping.tsx`): the workflow for your own repositories
+and for everyone else's, each with what it does in one line; then only the repositories that ship differently (a workflow
+of their own, a merge queue, a deploy check), each a workflow picker ("By the rule · Team review" first) with why and
+what it ships with; a search that adds another; and Ways to ship, one fold with every workflow (Ship with, Merge method,
+Review, Review comments, Fix with; Rename, Duplicate, Delete, with Delete refused up front and the reason when the rule
+uses it) and Check again. `pr_workflow` reads the same
 (`workflows` with counts, `rule`, `logins`, rows with `workflow` and `workflowFrom`).
 
 ## Review mode
@@ -537,7 +539,7 @@ every snapshot and Pull requests page row as `queue` {kind `none` | `github` | `
 
 | Source | How it's read | Reliability |
 | --- | --- | --- |
-| The developer's override | `pr-workflow.json` `repos[key].mergeQueue`, Settings → Shipping PRs → Repositories, `set_pr_workflow` `mergeQueue` | decides |
+| The developer's override | `pr-workflow.json` `repos[key].mergeQueue`, Settings → Pull requests → How they ship, `set_pr_workflow` `mergeQueue` | decides |
 | GitHub's merge queue | `repository.mergeQueue { id }` in the PR read (no extra request) | reliable |
 | A label queue | the rule on main and the PRs that landed there ([label queues](#label-queues)) | certain, or `other`: Merge isn't offered |
 | Graphite's queue | a label among `repository.labels(query: "queue")` that Graphite's description names, else one named like `merge-queue`; only for a repository that ships through Graphite | heuristic: Graphite has no public API for its queue settings |
@@ -769,7 +771,7 @@ where every repository is GitLab's (`changeNoun`, `shared/forge.ts`).
   `PrActions.inboxAct`, pinned to the head the row showed.
 - **Add reviewers in one click** (invariant 395, `add-reviewers-is-one-click-everywhere`; `shared/reviewer-preset.ts`).
   Every row on No reviewers yet knows whom its click asks and says where they came from in its word ("Rin Quill, asked
-  on #3095"): the repository's saved list (Settings → Pull requests → Reviewer lists), else the default list, else the people last asked on
+  on #3095"): the repository's saved list (Settings → Pull requests → Reviewers), else the default list, else the people last asked on
   that repository, from the developer's newest other PR on the page with reviewers or Follow-up's own record of a
   request (`lastAskedFromHistory` over the workspaces' PR actions, plus the page's own requests), whichever is newer,
   at most `RECENT_MAX`, never the author or the developer. The worker's read carries the lists it asks from
@@ -1255,7 +1257,8 @@ offered, and nothing about issues is read from GitHub (invariant 1012, `tests/is
 - **RPCs:** `follow.request-reviewers` (a pick for this PR, optionally remembered), `follow.reviewer-settings`,
   `follow.save-reviewers`, `follow.reviewer-suggestions`.
 - **Tools:** `add_reviewers`, `reviewer_settings`, `reviewer_suggestions`, `save_reviewers`.
-- **UI:** `client/reviewers.tsx` and `client/pr-controls.tsx`.
+- **UI:** `client/reviewers.tsx` (Settings → Pull requests → Reviewers: Everywhere, then only the repositories with a
+  list of their own, and a search that gives another one its own) and `client/pr-controls.tsx`.
 
 ## Deployments
 
@@ -1263,7 +1266,7 @@ offered, and nothing about issues is read from GitHub (invariant 1012, `tests/is
 entry in `pr-workflow.json` (`deployConfigSchema` in `shared/pr-workflow.ts`: GCP project, service label and name
 prefix, roles, registry, image path and names, an optional build-SHA env var). It is host settings, never code
 (invariant `public-code-carries-no-host-identifiers`): an agent sets or clears it with `set_pr_workflow` (`deploy`,
-planned and confirmed), `pr_workflow` returns it, and Settings → Pull requests → Shipping PRs → the repository's fold shows
+planned and confirmed), `pr_workflow` returns it, and Settings → Pull requests → How they ship → the repository's fold shows
 it read-only (Deploy check: Production · project, or Not set up). With no config there is no gcloud call.
 
 A fleet read (at most once a minute per configuration) is one Cloud Run services list, filtered by the configured label
