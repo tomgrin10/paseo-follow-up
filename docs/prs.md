@@ -1275,6 +1275,12 @@ for agents) hides it until the check works again or its configuration changes, a
 seen deployed stays deployed when a later read fails, so its tasks stay due. Only Cloud Run is read: a role that runs elsewhere
 reads as missing.
 
+**In a resting workspace too** (invariant 438.3, `a-resting-workspace-still-learns-its-deploy`,
+`server/resting-deploys.ts`). A resting workspace's PRs aren't read by the regular pass, so its unconfirmed deploys get
+their own look after it, every 5 minutes: each merged PR an open task waits for, and 10 of the others in turn, so a
+machine that sets up its first deploy check doesn't compare every old PR at once. It asks the deploy check and nothing
+else. A task that comes due is queued and waits for Send, or goes out once the workspace is in use again.
+
 **Is the merge in production** (invariant 438, `the-deploy-check-reads-no-diff`): one REST compare per (merge, serving
 commit), cached for good, from production to the merge, `compare/<prod>...<merge>?per_page=1`. Its diff is what the
 merge has that production lacks, so once deployed it is empty and the answer is a few hundred bytes ("behind" or
