@@ -1,5 +1,5 @@
 import { useText } from "./i18n";
-import { useSyncExternalStore, useState, type ReactNode } from "react";
+import { useSyncExternalStore } from "react";
 import { View } from "react-native";
 import { useLineRpc } from "./fleet";
 import type { LineHost } from "./assistant-host";
@@ -11,7 +11,6 @@ import { displayValues } from "./display-store";
 import { subscribeDisplay } from "./display-store";
 import { errorText, type Theme } from "./kit";
 import { SwitchRow } from "./settings-rows";
-import { hoverWithinHandlers } from "../shared/hover-within";
 
 /**
  * The screens' side of the feature registry (shared/features.mjs, invariant 242 one-switch-per-big-feature).

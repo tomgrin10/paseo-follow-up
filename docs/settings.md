@@ -250,6 +250,7 @@ follow the Display feed, so a switch flipped anywhere takes effect live without 
 - **Off keeps everything.** Settings, sources, notes, actions, rules and queued dispatches are kept; on again picks
   up where it was. The settings under a switch that's off stay editable, so a feature can be set up first.
   Dispatch is the one exception: off, its page is the switch alone (everything is kept, and agents can still change it).
+  Connections lists what reading sources found, and off reads nothing, so those rows wait for their switch too.
 - **Findable.** Settings search indexes each `FeatureSwitch` by its registry label and what it does (`scripts/settings-index.mjs`), so "Sources" or "turn off Dispatch" lands on the switch.
 - **Settings stay reachable to agents.** Off takes only the tools that do the feature's work; reading and changing its
   settings (`compass`, `set_compass`, `dispatch_actions`, `set_dispatch_settings`…) still work.
