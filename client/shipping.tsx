@@ -165,9 +165,9 @@ function WorkflowFields({ w, view, theme, compact, busy, change }: { w: Workflow
       options={REVIEW_MODES.map(m => ({ value: m, label: REVIEW_MODE_LABELS[m].label }))}
       onValueChange={v => edit({ review: v }, REVIEW_MODE_LABELS[v].label.toLowerCase())} /></Lined>
     <Lined {...sub}><ReviewCommentsSelect value={w.reviewComments}
-        onChange={v => { if (v) edit({ reviewComments: v }, `review comments: ${REVIEW_COMMENTS_LABELS[v].label}`); }} /></Lined>
+        onChange={v => edit({ reviewComments: v }, `review comments: ${REVIEW_COMMENTS_LABELS[v].label}`)} /></Lined>
     {w.reviewComments !== "off" && <Lined {...sub}><ReviewFixSelect label="Fix with" value={w.reviewFix} theme={theme} compact={compact}
-      onSave={fix => { if (fix) edit({ reviewFix: fix }, `fix review comments with ${reviewFixLabel(fix)}`); }} /></Lined>}
+      onSave={fix => edit({ reviewFix: fix }, `fix review comments with ${reviewFixLabel(fix)}`)} /></Lined>}
     <Lined {...sub}>
     {naming ? <SubmitScope enabled={nameOk} onSubmit={() => { edit({ name: name.trim() }, `renamed to ${name.trim()}`); setNaming(false); }}
       style={compact ? { gap: 8, paddingHorizontal: 16, paddingVertical: 12 } : { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14, paddingVertical: 10 }}>
@@ -197,33 +197,27 @@ function signInWarning(view: PrWorkflowView): string | null {
 /**
  * The Review comments row (shared/pr-workflow.ts REVIEW_COMMENTS): Fix and reply, Fix only (people write every GitHub
  * comment) or Off. First, since it's the choice people come for; "Fix with" (the command) follows it unless it's Off.
- * `inherited`: a repository's row.
  */
-function ReviewCommentsSelect({ value, inherited, onChange }: { value: ReviewComments | null; inherited?: ReviewComments; onChange: (v: ReviewComments | null) => void }) {
-  const shown = value ?? (inherited ? "inherit" : "reply");
-  const hint = shown === "inherit" ? `Uses the default: ${REVIEW_COMMENTS_LABELS[inherited!].label}. ${REVIEW_COMMENTS_LABELS[inherited!].hint}` : REVIEW_COMMENTS_LABELS[shown].hint;
-  return <SettingsSelect<"inherit" | ReviewComments> label="Review comments" hint={hint} value={shown}
-    options={[...(inherited ? [{ value: "inherit" as const, label: `Default · ${REVIEW_COMMENTS_LABELS[inherited].label}` }] : []), ...REVIEW_COMMENTS.map(v => ({ value: v, label: REVIEW_COMMENTS_LABELS[v].label }))]}
-    onValueChange={next => onChange(next === "inherit" ? null : next)} />;
+function ReviewCommentsSelect({ value, onChange }: { value: ReviewComments; onChange: (v: ReviewComments) => void }) {
+  return <SettingsSelect<ReviewComments> label="Review comments" hint={REVIEW_COMMENTS_LABELS[value].hint} value={value}
+    options={REVIEW_COMMENTS.map(v => ({ value: v, label: REVIEW_COMMENTS_LABELS[v].label }))} onValueChange={onChange} />;
 }
 
 /**
- * Built-in steps or a skill/command name. Choosing "A skill or command" opens a one-line field with Save; an
- * inherited row (`inherited` set) adds "Same as default".
+ * Built-in steps or a skill/command name. Choosing "A skill or command" opens a one-line field with Save.
  */
-function ReviewFixSelect({ label, value, inherited, theme, compact, onSave }: { label: string; value: ReviewFix | null; inherited?: ReviewFix; theme: Theme; compact: boolean; onSave: (fix: ReviewFix | null) => void }) {
+function ReviewFixSelect({ label, value, theme, compact, onSave }: { label: string; value: ReviewFix; theme: Theme; compact: boolean; onSave: (fix: ReviewFix) => void }) {
   const tr = useText();
   const c = theme.colors; const t = text(c, compact);
-  const current = value ? value.kind : inherited ? "inherit" : "builtin";
   const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(value && commandName(value) || "");
+  const [draft, setDraft] = useState(commandName(value) || "");
   const valid = /^\/?[\w:.-]{1,80}$/.test(draft.trim());
-  const shown = editing ? "command" : current;
-  const hint = shown === "inherit" ? `Uses the default: ${reviewFixLabel(inherited!)}.` : shown === "builtin" ? tr("settings.hints.reviewFixBuiltin") : value?.kind === "command" && !editing ? `Agents run ${commandName(value)} for review comments.` : "The skill or slash command agents run for review comments, such as /fix-pr.";
+  const shown = editing ? "command" : value.kind;
+  const hint = shown === "builtin" ? tr("settings.hints.reviewFixBuiltin") : value.kind === "command" && !editing ? `Agents run ${commandName(value)} for review comments.` : "The skill or slash command agents run for review comments, such as /fix-pr.";
   return <View>
-    <SettingsSelect<"inherit" | "builtin" | "command"> label={label} hint={hint} value={shown}
-      options={[...(inherited ? [{ value: "inherit" as const, label: `Default · ${reviewFixLabel(inherited)}` }] : []), { value: "builtin" as const, label: "Built-in steps" }, { value: "command" as const, label: value?.kind === "command" ? commandName(value)! : "A skill or command…" }]}
-      onValueChange={next => { if (next === "command") { setEditing(true); return; } setEditing(false); onSave(next === "inherit" ? null : { kind: "builtin" }); }} />
+    <SettingsSelect<"builtin" | "command"> label={label} hint={hint} value={shown}
+      options={[{ value: "builtin", label: "Built-in steps" }, { value: "command", label: value.kind === "command" ? commandName(value)! : "A skill or command…" }]}
+      onValueChange={next => { if (next === "command") { setEditing(true); return; } setEditing(false); onSave({ kind: "builtin" }); }} />
     {/* Phones: the field gets the full width and Save / Cancel split the row under it. */}
     {editing && <SubmitScope enabled={valid} onSubmit={() => { onSave({ kind: "command", command: draft.trim() }); setEditing(false); }} style={compact ? { gap: 8, paddingHorizontal: 16, paddingBottom: 12 } : { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14, paddingBottom: 12 }}>
       <Field accessibilityLabel="Skill or command for review comments" value={draft} onChangeText={setDraft} placeholder="/fix-pr" placeholderTextColor={c.foregroundMuted} autoCapitalize="none" autoCorrect={false} autoFocus

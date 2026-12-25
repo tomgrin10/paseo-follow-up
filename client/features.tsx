@@ -3,7 +3,7 @@ import { useSyncExternalStore } from "react";
 import { View } from "react-native";
 import { useLineRpc } from "./fleet";
 import type { LineHost } from "./assistant-host";
-import { SettingsCard, SettingsSwitch, useToast } from "@getpaseo/plugin/client/ui";
+import { useToast } from "@getpaseo/plugin/client/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { featuresRpc, setFeatureRpc } from "../shared/contracts";
 import { featureById, featureOn, type FeatureId, type FeatureState } from "../shared/features.mjs";
@@ -73,11 +73,8 @@ export function useFeature(id: FeatureId, host: LineHost | null = null): { state
  * The feature's switch, first in its settings section: its name, one line (what it does while on, what off stops while
  * off) and the switch. `label` overrides the row's words where the section already names the feature.
  */
-export function FeatureSwitch({ id, label, host, look }: { id: FeatureId; label?: string; host?: LineHost | null; /** One option of a row (client/settings-rows.tsx) instead of a card of its own. */ look?: { theme: Theme; compact: boolean; lead?: boolean; /** Its name says it all. */ bare?: boolean } }) {
+export function FeatureSwitch({ id, label, host, look }: { id: FeatureId; label?: string; host?: LineHost | null; /** One row of a card, or an option of one (client/settings-rows.tsx). */ look: { theme: Theme; compact: boolean; lead?: boolean; /** Its name says it all. */ bare?: boolean } }) {
   const f = useFeature(id, host);
   const def = featureById(id)!;
-  if (look) return <SwitchRow theme={look.theme} compact={look.compact} lead={look.lead} testID={`feature-switch-${id}`} label={label ?? def.label} hint={look.bare ? undefined : f.on ? def.does : def.off} value={f.on} onChange={f.set} />;
-  return <SettingsCard testID={`feature-switch-${id}`}>
-    <SettingsSwitch label={label ?? def.label} hint={f.on ? def.does : def.off} value={f.on} disabled={f.busy} onValueChange={on => f.set(on)} />
-  </SettingsCard>;
+  return <SwitchRow theme={look.theme} compact={look.compact} lead={look.lead} testID={`feature-switch-${id}`} label={label ?? def.label} hint={look.bare ? undefined : f.on ? def.does : def.off} value={f.on} onChange={f.set} />;
 }
