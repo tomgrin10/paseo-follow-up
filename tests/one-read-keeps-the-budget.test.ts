@@ -230,7 +230,7 @@ test("a scheduled ask without mcpproxy: held it keeps what it had and its window
   tools.useAgent({ tools: async () => [listed(TRACKER, "list_things")], upstreams: async () => [{ name: TRACKER, host: "claude", enabled: true, connected: true, authenticated: true, oauth: false, quarantined: false, action: null, summary: null, tools: 1, listed: true }], wantedNow: async () => new Set([TRACKER]), listError: () => null } as unknown as AgentReader);
   const yesterday = iso(now - 24 * HOUR); const item = { title: "ACME-14 needs you", why: "asked", url: null, due: null };
   await store.mutate(f => { f.sources.on[id] = true; f.sources.asked[id] = { at: yesterday, preview: false, items: [item] as never, calls: [], error: null }; });
-  const ask = async (_: string, o: { since: number }): Promise<AskResult> => { since.push(o.since); return hold ? { at: iso(now), items: [], calls: [], error: "Waiting: the budget is used.", plan: null, held: { until: iso(now + HOUR), why: "Waiting: the budget is used." } } : { at: iso(now), items: [], calls: [], error: null, plan: null }; };
+  const ask = async (_: string, o: { since: number }): Promise<AskResult> => { since.push(o.since); return hold ? { at: iso(now), items: [], calls: [], error: "Waiting: the budget is used.", plan: null, held: { until: iso(now + HOUR), why: "Waiting: the budget is used.", retry: false } } : { at: iso(now), items: [], calls: [], error: null, plan: null }; };
   const sources = new BriefSources({ store, tools, deviceZone: () => "UTC", now: () => now, ranker: async () => null, sweep: async () => null, githubAccounts: async () => ["alice"], probe: async () => {}, ask: ask as never } as never);
   await sources.tick(); await sources.settled();
   const row = (await sources.view()).sources.find(r => r.id === id)!;
@@ -246,10 +246,10 @@ test("a scheduled ask without mcpproxy: held it keeps what it had and its window
 
 test("one held read holds the whole ask: half a morning is never kept as all of it", async () => {
   const tools = [listed(TRACKER, "list_a"), listed(TRACKER, "list_b")]; let extracted = 0;
-  const directory = { serverTools: async () => tools, callTool: async (_: string, tool: string) => { if (tool === "list_b") throw new HeldError("Waiting: the budget is used.", iso(NOW + HOUR)); return "{\"rows\":[]}"; } };
+  const directory = { serverTools: async () => tools, callTool: async (_: string, tool: string) => { if (tool === "list_b") throw new HeldError({ why: "Waiting: the budget is used.", until: iso(NOW + HOUR) }); return "{\"rows\":[]}"; } };
   const plan = { v: 2 as const, at: iso(NOW), hash: toolsHash(tools), says: null, steps: [{ use: "read" as const, tool: "list_a", args: {} }, { use: "read" as const, tool: "list_b", args: {} }] };
   const r = await askSource({ tools: directory as never, jobs: new AiJobs({ runner: async () => { extracted++; return { text: "{\"items\":[]}", costUsd: null, inputTokens: 1, outputTokens: 1 }; } }), role: async () => ({ provider: "claude", model: null, thinking: null }) }, TRACKER, { since: NOW - HOUR, now: NOW, timeZone: "UTC", plan, trigger: "background" });
-  assert.deepEqual(r.held, { until: iso(NOW + HOUR), why: "Waiting: the budget is used." });
+  assert.deepEqual(r.held, { until: iso(NOW + HOUR), why: "Waiting: the budget is used.", retry: false });
   assert.equal(extracted, 0); assert.ok(r.plan, "the plan it made is kept, so it isn't made again");
 });
 

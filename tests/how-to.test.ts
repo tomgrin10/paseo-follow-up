@@ -10,7 +10,7 @@ import { featureById } from "../shared/features.mjs";
 import { AgentHooks } from "../server/agent-hooks";
 import { HowTo } from "../server/how-to";
 import { scopeWriter } from "../server/scopes";
-import { tempDir } from "./support/store-temp-dir";
+import { tempDir, trackPersistence } from "./support/store-temp-dir";
 import { hookEnv } from "./support/hook-env";
 import { pr, workspace } from "./fixtures";
 
@@ -26,6 +26,7 @@ async function rig(t: import("node:test").TestContext) {
   await mkdir(join(dir, "hook-state"), { recursive: true });
   const s = { rows: [row("lead", null)] as AgentRow[] | null, on: true, w: kiln(), updates: false, links: true };
   let writes: Promise<unknown> = Promise.resolve();
+  trackPersistence(dir, { flush: async () => { await writes; } }); // the last one lands before the folder goes
   const snapshot = async () => ({ version: 1, workspaces: [s.w] }) as never;
   const make = () => new HowTo(dir, { snapshot, rows: async () => s.rows, on: async () => s.on, facts: () => ({ updates: s.updates, links: s.links }), changed: () => { writes = writes.then(async () => write(await snapshot())); } });
   let howTo = make();

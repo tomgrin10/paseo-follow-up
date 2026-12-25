@@ -300,6 +300,7 @@ export function scaleDiagReadings(logText) {
     const inPhase = typeof d.idleInPhase === "boolean" ? d.idleInPhase : idleInPhase(d.idleSettles, d.idleWindowS ?? IDLE_WINDOW_S);
     out.push({ idleMb: d.idleMedianMb, peakMb: d.judgedPeakMb ?? null, roundPeakMb: roundPeakMb(d), cpu: d.runner?.model ?? null, image: runnerImage(d.runner), youngCapMb: typeof d.youngCapMb === "number" ? d.youngCapMb : null, ...(typeof d.cpuPct === "number" ? { cpuPct: d.cpuPct } : {}), ...(inPhase === null ? {} : { inPhase }), ...("idleFloorMb" in d ? { floorMb: typeof d.idleFloorMb === "number" ? d.idleFloorMb : null } : {}),
       ...("forcedFloorMb" in d ? { forcedFloorMb: typeof d.forcedFloorMb === "number" ? d.forcedFloorMb : null, forcedFloorWhy: d.forcedFloorWhy ?? null } : {}),
+      ...(typeof d.forcedFloorAgeS === "number" ? { floorAgeS: d.forcedFloorAgeS } : {}),
       ...(typeof d.idleWaitS === "number" ? { waitS: d.idleWaitS } : {}) });
   }
   return out;
@@ -451,6 +452,8 @@ export async function floorSamples({ at, readMb, now, sleep }) {
   }
   return timed;
 }
+/** How long scale-check still waits before it asks for the floor: until the worker is `minAgeS` old, 0 when it is. */
+export const floorWaitMs = ({ workerAt, now, minAgeS }) => Math.max(0, workerAt + minAgeS * 1e3 - now);
 export function forcedFloor({ answer, askedAt, pid, timed }) {
   const none = why => ({ mb: null, why });
   if (!answer) return none("no answer from the worker");
@@ -720,8 +723,17 @@ export const PROBE_MAX_PAIRS = PROBE_ROUNDS * PROBE_PAIRS;
  * reading) left the rounds under PROBE_MAX_PAIRS. Without it 11 readable pairs would refuse a stable for good.
  */
 export const PROBE_MAX_RUNS = PROBE_ROUNDS + 1;
-/** One round's usual time once it starts (4-pair probes of 2026-12-22 and 12-23 took 55 to 75 min). */
-export const PROBE_ROUND_MIN = 60;
+/** One round's usual time once it starts (4-pair probes of 2026-12-22 and 12-23 took 55 to 75 min, plus PROBE_FLOOR_AGE_S's wait). */
+export const PROBE_ROUND_MIN = 70;
+/**
+ * a-probe-reads-both-trees-at-one-age (2026-12-25): the youngest worker a probe asks for its forced floor. Before, the
+ * reading came whenever the idle window ended, 6 to 17 min after the worker's start, so one side of a pair was read
+ * minutes younger than the other, and a worker still doing its start-up work was compared with one that had finished.
+ * At 12 min that work is done on both. scale-probe.yml passes it (--floor-min-age) for both trees; no other run waits.
+ */
+export const PROBE_FLOOR_AGE_S = 720;
+/** Both sides' floors were read from a worker at least PROBE_FLOOR_AGE_S old. */
+export const readAtAge = pair => [pair.base, pair.head].every(r => r.floorAgeS >= PROBE_FLOOR_AGE_S);
 /**
  * How far apart one pair reads two copies of ONE tree (the SD of head - base): one reading's SD within a tree, times
  * sqrt(2), as if a pair's two readings were independent (they are, within noise, for the floor: base and head on one
@@ -806,6 +818,7 @@ export function probeVerdict(pairs, { peakLimitMb = PEAK_DRIFT_LIMIT_MB, floorLi
   const out = {
     pairs: judged.length, read: got.length, floor: null, peak: null,
     idleStepMb: idle.length ? round1(median(idle)) : null,
+    floorAges: { base: ageRange(got.map(p => p.base)), head: ageRange(got.map(p => p.head)) },
     idleLate: { base: got.filter(p => p.base.waitS > 0).length, head: got.filter(p => p.head.waitS > 0).length },
   };
   if (!looks) return { state: "inconclusive", ...out };
@@ -816,25 +829,34 @@ export function probeVerdict(pairs, { peakLimitMb = PEAK_DRIFT_LIMIT_MB, floorLi
   const state = legs.some(l => l.up) ? "confirmed" : !legs.every(l => l.ruledOut) ? "inconclusive" : legs.some(l => l.down) ? "lower" : "cleared";
   return { state, ...out, floor, peak };
 }
+/** The youngest and oldest worker age (s) the floors were read at; null when a reading doesn't say. */
+function ageRange(readings) {
+  const ages = readings.map(r => r.floorAgeS);
+  return ages.length && ages.every(a => typeof a === "number") ? [Math.min(...ages), Math.max(...ages)] : null;
+}
+const ageLine = a => (a ? `${a[0]}-${a[1]} s` : "unknown");
 const legLine = (name, l) => `${name} ${fmt(l.stepMb)} (${signedMb(l.lowMb)} to ${fmt(l.highMb)}, limit ${l.limitMb})`;
 const signedMb = x => `${x >= 0 ? "+" : ""}${x}`;
 /** The verdict's numbers in one line: both judged legs, the pairs, and the idle median beside them (not judged). */
 export function probeNumbers(v) {
   const extra = v.read > v.pairs ? ` (${v.read - v.pairs} more read, judged with the next round)` : "";
   if (!v.floor) return `${v.read} pairs read so far, too few to judge (a look needs ${PROBE_PAIRS})`;
-  return `${legLine("memory after a forced collection", v.floor)}, ${legLine("peak", v.peak)} over ${v.pairs} pairs${extra}; not judged: idle ${fmt(v.idleStepMb)}, read late in ${v.idleLate.base} base and ${v.idleLate.head} head runs of ${v.read}`;
+  return `${legLine("memory after a forced collection", v.floor)}, ${legLine("peak", v.peak)} over ${v.pairs} pairs${extra}; not judged: idle ${fmt(v.idleStepMb)}, read late in ${v.idleLate.base} base and ${v.idleLate.head} head runs of ${v.read}${v.floorAges.base || v.floorAges.head ? `; forced collection at worker age ${ageLine(v.floorAges.base)} (base), ${ageLine(v.floorAges.head)} (head)` : ""}`;
 }
 /**
  * pool-only-the-same-server (invariant 1259): which pairs of other probes count beside `own` (one commit's). Only pairs
  * against the same base commit whose head printed the same server fingerprint as this commit's own pairs did: the bytes the
  * worker runs, never a commit message or a guess. All of them, whatever they read, oldest first. Own pairs that printed
  * none, or more than one, pool nothing: one commit is only ever proven the same as itself.
+ * Two ways of reading never mix (a-probe-reads-both-trees-at-one-age): another probe's pair counts only when both its
+ * floors were read at age, and once one own pair was, the commit's own younger ones don't count either.
  */
 export function pooledPairs(own, others) {
   const prints = new Set(own.map(o => o.pair?.server ?? null));
   const [server] = prints; const proven = prints.size === 1 && !!server;
-  const all = [...own, ...(proven ? others.filter(o => o.pair && o.pair.server === server) : [])];
-  return all.filter(o => o.pair).sort((a, b) => a.at - b.at || a.id - b.id).map(o => o.pair);
+  const aged = own.some(o => o.pair && readAtAge(o.pair));
+  const all = [...own.filter(o => o.pair && (!aged || readAtAge(o.pair))), ...(proven && aged ? others.filter(o => o.pair && o.pair.server === server && readAtAge(o.pair)) : [])];
+  return all.sort((a, b) => a.at - b.at || a.id - b.id).map(o => o.pair);
 }
 /** The kind of version a release check is for: only an `-beta.N` is a beta; an rc, a stable or no version waits. */
 export const releaseKind = version => (/-beta\.\d+$/.test(version ?? "") ? "beta" : "stable");

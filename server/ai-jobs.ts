@@ -7,6 +7,7 @@ import { CheckFailedError, codexPlan, UnguardedError } from "./codex-tools";
 import { refusedCalls, withGuard, type ToolGrant } from "./job-guard";
 import { claudeEndpoint, codexEndpoint, forgetPiPlan, modelProblem, piPlan } from "./job-models";
 import { guardedProvider } from "../shared/agent-settings";
+import type { HeldWords } from "../shared/held";
 import { GUARDED_PHRASE, baseProvider, providerKind } from "../shared/provider-support";
 import { HOUR_MS, isBackground, MODEL_CEILING, type UsageRow, type UsageTrigger } from "../shared/usage-record";
 import { UsageRecord } from "./usage-record";
@@ -65,7 +66,7 @@ export type JobSpec<T> = {
 };
 export type JobResult<T> =
   | { ok: true; value: T; costUsd: number | null; durationMs: number; inputTokens?: number | null; outputTokens?: number | null }
-  | { ok: false; error: string; reason: "timeout" | "too-large" | "invalid-json" | "invalid-shape" | "failed" | "model" | "stopped" | "unguarded" | "ceiling" | "usage"; /** Held (`ceiling`, `usage`): when it may run (ISO). */ heldUntil?: string; /** With `unguarded`: the check itself failed this once, so the next job may run. */ passing?: boolean; costUsd: number | null; durationMs: number; inputTokens?: number | null; outputTokens?: number | null };
+  | { ok: false; error: string; reason: "timeout" | "too-large" | "invalid-json" | "invalid-shape" | "failed" | "model" | "stopped" | "unguarded" | "ceiling" | "usage"; /** Held (`ceiling`, `usage`): when it may run (ISO). */ heldUntil?: string; /** No reset is known: `heldUntil` is only when to ask again. */ heldRetry?: true; /** With `unguarded`: the check itself failed this once, so the next job may run. */ passing?: boolean; costUsd: number | null; durationMs: number; inputTokens?: number | null; outputTokens?: number | null };
 /** One job's row in the usage record (shared/usage-record.ts). */
 export type JobLog = UsageRow;
 
@@ -82,11 +83,12 @@ export function askAgainAt(until: string, askedAt: string | null | undefined): n
   const at = Date.parse(until), asked = Date.parse(askedAt ?? "");
   return !Number.isFinite(asked) ? 0 : asked >= at ? asked + HOUR_MS : Math.min(at, asked + HOUR_MS);
 }
-export type Hold = { reason: "ceiling" | "usage"; why: string; until: string };
+/** `retry`: no reset is known, so `until` is only when to ask again, and moves on with each ask. */
+export type Hold = { reason: "ceiling" | "usage"; why: string; until: string; retry?: true };
 /** Background work that waits for room. It travels as an error through the readers, and is never kept as a failure. */
-export class HeldError extends Error { constructor(message: string, readonly until: string) { super(message); } }
+export class HeldError extends Error { readonly until: string; readonly retry: boolean; constructor(hold: HeldWords) { super(hold.why); this.until = hold.until; this.retry = !!hold.retry; } }
 /** The hold in a job's result, or null when it ran or failed. */
-export const heldBy = (r: JobResult<unknown>): HeldError | null => !r.ok && r.heldUntil ? new HeldError(r.error, r.heldUntil) : null;
+export const heldBy = (r: JobResult<unknown>): HeldError | null => !r.ok && r.heldUntil ? new HeldError({ why: r.error, until: r.heldUntil, retry: r.heldRetry }) : null;
 
 export const DEFAULT_SYSTEM = "You turn the material you are given into the JSON object the user asks for. Reply with that JSON object only: no prose, no code fence. Use only facts in the material; never guess names, numbers or links.";
 
@@ -125,7 +127,7 @@ export class AiJobs {
     const hour = await this.record?.ceiling(this.opts.ceiling ?? MODEL_CEILING, { keep });
     if (hour && !hour.allowed) return { reason: "ceiling", why: CEILING_TEXT, until: hour.resetsAt ?? after(HOUR_MS) };
     const full = await this.opts.accountHold?.(runsOn(job)).catch(() => null);
-    return full ? { reason: "usage", why: full.why, until: full.until ?? after(USAGE_AGAIN_MS) } : null;
+    return full ? { reason: "usage", why: full.why, until: full.until ?? after(USAGE_AGAIN_MS), ...(full.until ? {} : { retry: true as const }) } : null;
   }
 
   /** Whether the jobs named `name` are under a share of their own in this rolling hour, beside `room()`: one feature with a long backlog leaves the rest of the hour to the others. */
@@ -156,7 +158,7 @@ export class AiJobs {
     // waits; the caller tries again later. A click or an agent's call is never held.
     if (isBackground(spec.trigger ?? "background")) {
       const held = await this.hold(spec, spec.keep);
-      if (held) return done({ ok: false, reason: held.reason, error: held.why, heldUntil: held.until, costUsd: null, durationMs: 0 });
+      if (held) return done({ ok: false, reason: held.reason, error: held.why, heldUntil: held.until, ...(held.retry ? { heldRetry: true as const } : {}), costUsd: null, durationMs: 0 });
     }
     const provider = spec.provider ?? "claude";
     // Someone else's words never reach a model that has tools: refused before any runner, the tests' included.

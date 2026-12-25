@@ -1,1 +1,0 @@
-- With more than one person paired on Telegram, an answer or a decision now goes to the person who asked, not to whoever wrote last. One whose send failed is tried again, and none arrives twice.
