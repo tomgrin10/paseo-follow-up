@@ -177,7 +177,7 @@ export function Setup({ theme, compact, view, deps, open = true, onRefused }: { 
       </View>
       {step === "connect" ? <ChecksStep theme={theme} compact={compact} checks={checks} deps={deps} />
         : step === "choose" ? <ChooseStep theme={theme} compact={compact} held={view.holdsAutoSends} install={view.install} updates={updates} />
-        : step === "sidebar" ? <SidebarSetup theme={theme} compact={compact} />
+        : step === "sidebar" ? <SidebarSetup theme={theme} compact={compact} preview />
         : step === "works" ? <WorksWellList theme={theme} compact={compact} />
         : <SendStep theme={theme} compact={compact} />}
       {step === "send" && compact && send.data?.state !== "working" && <Text style={t.meta}>{SEND_SKIP_LINE}</Text>}

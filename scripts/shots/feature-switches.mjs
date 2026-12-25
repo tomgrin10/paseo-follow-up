@@ -37,13 +37,13 @@ async function featureSwitchShots({ shoot, call, seeded }) {
     await shoot(`fs-settings-agents-${device}-${theme}`, size, theme, async page => {
       await page.setViewportSize(size); await openSettingsAt(page, "display", size);
       await vis(page, CARDS_SWITCH).waitFor({ timeout: 60_000 });
-      await vis(page, "In your chats").evaluate(el => el.scrollIntoView({ block: "start" }));
+      await vis(page, "Chats").evaluate(el => el.scrollIntoView({ block: "start" }));
       await page.waitForTimeout(600); await noSideways(page, "fs-settings-agents");
     });
     await shoot(`fs-settings-display-${device}-${theme}`, size, theme, async page => {
       await page.setViewportSize(size); await openSettingsAt(page, "display", size);
       await vis(page, "Show Follow-up beside the chat").waitFor({ timeout: 60_000 });
-      await vis(page, "Opening from the sidebar and Home").evaluate(el => el.scrollIntoView({ block: "start" }));
+      await vis(page, "Opening").evaluate(el => el.scrollIntoView({ block: "start" }));
       await page.waitForTimeout(600); await noSideways(page, "fs-settings-display");
     });
     // Settings → Agents → Keep tasks moving: the tips switch (the how-to and the load line).
@@ -65,7 +65,7 @@ async function featureSwitchShots({ shoot, call, seeded }) {
     await shoot(`fs-cards-off-settings-${device}-${theme}`, size, theme, async page => {
       await page.setViewportSize(size); await openSettingsAt(page, "display", size);
       await vis(page, CARDS_SWITCH).waitFor({ timeout: 60_000 });
-      await vis(page, "In your chats").evaluate(el => el.scrollIntoView({ block: "start" }));
+      await vis(page, "Chats").evaluate(el => el.scrollIntoView({ block: "start" }));
       await page.waitForTimeout(600);
     });
     await shoot(`fs-cards-off-home-${device}-${theme}`, size, theme, async page => {

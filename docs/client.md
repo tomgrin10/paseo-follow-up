@@ -454,7 +454,7 @@ the next, so the decision reads first as it does in one column. Activity and Spe
 
 ## The new workspace view (beta)
 
-Settings → Display → **New workspace view (beta)** (Display `enable_workspace_view_beta`, default off;
+Settings → Display → **New workspace overview** (Display `enable_workspace_view_beta`, default off;
 invariant 220) draws the workspace view as an index and a reader (`client/view-r.tsx`). Off, `WorkspaceView` draws as
 above, unchanged. Neither key the 2.7 betas stored (`enable_new_workspace_view`, `use_previous_workspace_view`) is
 read, so an update starts with it off whatever it stored. On, `WorkspaceViewBody` returns `ViewR` with its own one-row header (`client/view-r-header.tsx`:
@@ -1222,7 +1222,7 @@ permission prompt two levels down shows nowhere above the composer without it.
     feature-detected by `replacesSupported`), Follow-up offers one (`contributeAgentsPillItem`, `client/agent-tree.tsx`).
     Paseo mounts it only where the developer picked it (Settings → Chat → Subagents pill), in the subagents slot, so a
     mount is the pick; Follow-up's own pill steps aside in that chat (`Replaced`). Off by default; offered once: a line
-    in Settings → Display → In your chats (`AgentsPillSetup`) and a dismissible line in the tree, kept per
+    in Settings → Display → Chats (`AgentsPillSetup`) and a dismissible line in the tree, kept per
     developer (`agents_pill_offer`, invariant 500).
 - **The tree** (`AgentTreeSection`), right under the ask and above its moves (while moves follow, only its first `ROWS_ABOVE_MOVES` rows (3 in the desktop popover, 4 on a phone), then "Show N more", naming any live agent it holds back ("· 1 working"), with Archive finished waiting until it opens, so the moves stay on screen): "Agents · 1 needs input · 4 working" (just "Agents" on a phone, where Paseo titles the sheet with the pill's title, which already says the counts: `treeHeading`; the stand-in item's sheet is titled "Follow-up", so its heading keeps them), then each agent: Paseo's mark, its title (the name its parent gave
   it, never an invented role), its workspace when it isn't this chat's, background work, its age, and one line on what
@@ -1321,7 +1321,7 @@ Follow-up adds up to four rows at the top of Paseo's sidebar (invariants 332, 33
 | Dispatch | Dispatch (`contributeNewRow`, `client/new-entry.tsx`) | `enable_new_sidebar_row` | ClipboardPlus (`NEW_ICON`) |
 | Pull requests | the Pull requests page (`contributePrsRow`, `client/prs-entry.tsx`) | `enable_prs_sidebar_row` | GitPullRequest |
 
-- **One place to switch them:** Settings → Display → In the sidebar, a card with a live picture of the
+- **One place to switch them:** Settings → Display → Sidebar, a card with a live picture of the
   sidebar beside a switch per row (`SidebarRowsCard`). Each is a host-scoped Display field, on by default, live on
   every device, and `set_display` sets it. Dispatch's tab keeps its own switch and points here; Pull requests' tab only
   points here. With Dispatch or Pull requests off, that row's switch is disabled and says where to turn it on. Every

@@ -1,13 +1,14 @@
-import { english, type Tr } from "../shared/i18n";
 import { useText } from "./i18n";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { WithFleet } from "./fleet-view";
 import { Animated, Easing, Image, View } from "react-native";
 import { useSettings } from "@getpaseo/plugin/client";
 import type { PluginClientContext, PluginSidebarItemProps } from "@getpaseo/plugin/client";
-import { Icon, SettingsCard, SettingsSwitch } from "@getpaseo/plugin/client/ui";
+import { Icon, SettingsSelect } from "@getpaseo/plugin/client/ui";
 import { Pressable, Text } from "./text";
 import { displayPreferences, followUpRowOn } from "../shared/display";
+import type { Display } from "./display-store";
+import { ChipGroup, Lined, RowsCard, SubRow } from "./settings-rows";
 import { displayValues } from "./display-store";
 import { subscribeDisplay } from "./display-store";
 import { sidebarVisibility } from "./sidebar-visibility";
@@ -22,14 +23,14 @@ import { FOLLOW_UP_ICON } from "./follow-up-icon";
 import { EndMark, OwnedSidebarRow } from "./sidebar-mark";
 import { NEW_NAME } from "../shared/new-name";
 import { MODE } from "../shared/catch-up";
-import { ROW_ICONS, type RowIcon, SIDEBAR_CARD_ROWS, catchUpRowOn, cornerCountLayout, countRow, oneRowChosen, oneRowOn, ownedTitle, rowRegistered, sidebarBadges } from "../shared/sidebar-rows";
+import { ROW_ICONS, type RowIcon, SIDEBAR_CARD_ROWS, catchUpRowOn, cornerCountLayout, countRow, oneRowOn, ownedTitle, rowRegistered, sidebarBadges } from "../shared/sidebar-rows";
 import { PRS_NAME } from "../shared/pr-inbox";
 import type { Theme } from "./kit";
 import { hoverTitle } from "./hover-title";
 
 /**
  * Follow-up's sidebar rows (invariants 332 and 333): Follow-up (Home), Catch up and Dispatch, each its own Display
- * switch, all three in one card under Settings → Display → In the sidebar. Paseo owns their order and a
+ * switch, all in one card under Settings → Display → Sidebar. Paseo owns their order and a
  * per-device hide (its Settings → Sidebar), which it lists by title with one shared icon, so each title names Follow-up
  * (`ownedTitle`) and each row draws an icon of its own (`ROW_ICONS`). The Needs-you count sits on one row: Catch up
  * while its row is on, Follow-up's otherwise (`countRow`).
@@ -97,21 +98,9 @@ export function contributeCatchUpRow(client: Pick<PluginClientContext, "addSideb
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Settings → Display → In the sidebar: one card, a live picture of the sidebar beside a switch per row.
+// Settings → Display → Sidebar, and setup's page with a live picture of the sidebar over the same rows.
 
 type RowKey = "home" | "catchUp" | "dispatch" | "prs" | "oneRow";
-type Field = (typeof SIDEBAR_CARD_ROWS)[number]["field"];
-/** The card's words, one place (Settings search reads them from the switches, invariant 268). */
-export const rowHints = (tr: Tr = english) => ({
-  home: tr("app.sidebarRows.opensHomeNeedsYouFirstThenYour"),
-  oneRow: tr("app.sidebarRows.oneRowHint"),
-  catchUp: tr("app.sidebarRows.whatNeedsYouOneCardAtA"),
-  dispatch: tr("app.sidebarRows.startWorkFromAnIssueAPR"),
-  dispatchOff: tr("app.sidebarRows.isOffInSettings"),
-  prs: tr("app.sidebarRows.yourPullRequestsInOnePlaceWith"),
-  prsOff: tr("app.sidebarRows.isOffInSettingsFollowing"),
-} as const);
-
 const PREVIEW_COUNT = cornerCountLayout("preview");
 /** One row of the picture: slides open and fades in when switched on, folds away when off. */
 /** `marked`: a Follow-up row other than Follow-up's own, drawn with the sidebar's mark (invariant 429). */
@@ -173,30 +162,33 @@ function CountedPreview({ sources, ...rest }: { sources: HomeSources; theme: The
   return <SidebarPreview {...rest} needs={useHomeCounts(sources).needs} />;
 }
 
-export function SidebarRowsCard({ theme, compact }: { theme: Theme; compact: boolean }) {
-  const tr = useText();
+type Rows = { on: Record<RowKey, boolean>; offered: { dispatch: boolean; prs: boolean }; saving: boolean; save: (patch: Partial<Display>) => void };
+/** Which rows are on, and one write for them; null until Display is read. */
+function useSidebarRows(): Rows | null {
   const settings = useSettings(displayPreferences);
   if (settings.status !== "ready") return null;
   const values = settings.values;
-  const dispatchOn = featureOnNow("dispatch");
-  const prsOn = featureOnNow("prs");
-  const on: Record<RowKey, boolean> = { home: followUpRowOn(values), catchUp: catchUpRowOn(values), dispatch: dispatchOn && values.enable_new_sidebar_row !== false,
-    prs: prsOn && (values as { enable_prs_sidebar_row?: boolean }).enable_prs_sidebar_row !== false, oneRow: oneRowOn(values) };
-  const save = (field: Field, v: boolean) => void settings.save({ ...values, [field]: v }, settings.revision);
-  const saveOneRow = (v: boolean) => void settings.save({ ...values, sidebar_rows: v ? "one" : "four" }, settings.revision);
-  const sources = countSources;
-  return <SettingsCard>
-    <View style={{ flexDirection: compact ? "column" : "row", gap: compact ? 4 : 20, padding: compact ? 12 : 16, paddingBottom: compact ? 0 : 16, alignItems: compact ? "stretch" : "flex-start" }}>
-      {sources ? <CountedPreview sources={sources} theme={theme} on={on} compact={compact} /> : <SidebarPreview theme={theme} on={on} needs={0} compact={compact} />}
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <SettingsSwitch label={tr("app.sidebarRows.oneRow")} hint={rowHints(tr).oneRow} value={oneRowChosen(values)} disabled={settings.saving} onValueChange={saveOneRow} />
-        <SettingsSwitch label={tr("app.sidebarRows.followUp")} hint={rowHints(tr).home} value={on.home} disabled={settings.saving} onValueChange={v => save("enable_follow_up_sidebar_row", v)} />
-        <SettingsSwitch label={MODE.name} hint={rowHints(tr).catchUp} value={on.catchUp} disabled={settings.saving} onValueChange={v => save("enable_catch_up_sidebar_row", v)} />
-        <SettingsSwitch label={NEW_NAME} hint={dispatchOn ? rowHints(tr).dispatch : rowHints(tr).dispatchOff} value={on.dispatch} disabled={settings.saving || !dispatchOn} onValueChange={v => save("enable_new_sidebar_row", v)} />
-        <SettingsSwitch label={PRS_NAME} hint={prsOn ? rowHints(tr).prs : rowHints(tr).prsOff} value={on.prs} disabled={settings.saving || !prsOn} onValueChange={v => save("enable_prs_sidebar_row", v)} />
-      </View>
-    </View>
-  </SettingsCard>;
+  const offered = { dispatch: featureOnNow("dispatch"), prs: featureOnNow("prs") };
+  const on: Record<RowKey, boolean> = { home: followUpRowOn(values), catchUp: catchUpRowOn(values), dispatch: offered.dispatch && values.enable_new_sidebar_row !== false,
+    prs: offered.prs && values.enable_prs_sidebar_row !== false, oneRow: oneRowOn(values) };
+  return { on, offered, saving: settings.saving, save: patch => void settings.save({ ...values, ...patch }, settings.revision) };
+}
+
+const FIELDS = { home: "enable_follow_up_sidebar_row", catchUp: "enable_catch_up_sidebar_row", dispatch: "enable_new_sidebar_row", prs: "enable_prs_sidebar_row" } satisfies Record<string, (typeof SIDEBAR_CARD_ROWS)[number]["field"]>;
+/** One row with buttons or a row each, then which of them: the buttons of the one row, or the rows (Follow-up's own among them). A feature that is off isn't offered here; its page has its switch. */
+function SidebarRows({ theme, compact, rows, tip }: { theme: Theme; compact: boolean; rows: Rows; tip?: string }) {
+  const tr = useText(); const look = { theme, compact };
+  const { on, offered, save } = rows;
+  const picks: { value: keyof typeof FIELDS; label: string }[] = [
+    ...(on.oneRow ? [] : [{ value: "home" as const, label: tr("app.sidebarRows.followUp") }]), { value: "catchUp", label: MODE.name },
+    ...(offered.dispatch ? [{ value: "dispatch" as const, label: NEW_NAME }] : []), ...(offered.prs ? [{ value: "prs" as const, label: PRS_NAME }] : [])];
+  const label = tr(on.oneRow ? "app.sidebarRows.itsButtons" : "app.sidebarRows.itsRows");
+  return <>
+    <Lined {...look}><SettingsSelect label={tr("app.sidebarRows.showsAs")} value={on.oneRow ? "one" : "four"} options={[{ value: "one", label: tr("app.sidebarRows.oneRow") }, { value: "four", label: tr("app.sidebarRows.aRowEach") }]}
+      disabled={rows.saving} onValueChange={v => save(v === "one" ? { sidebar_rows: "one", enable_follow_up_sidebar_row: true } : { sidebar_rows: "four" })} /></Lined>
+    <SubRow {...look} lead label={on.oneRow ? tr("app.sidebarRows.itsButtons") : tr("app.sidebarRows.itsRows")} hint={tip} below={<ChipGroup {...look} none label={label} options={picks} value={picks.filter(p => on[p.value]).map(p => p.value)}
+      onChange={next => !rows.saving && save(Object.fromEntries(picks.map(p => [FIELDS[p.value], next.includes(p.value)])))} />} />
+  </>;
 }
 
 /** Paseo's Settings → Sidebar with Follow-up picked (shared/sidebar-setup.ts), in the theme's own variant. */
@@ -208,19 +200,21 @@ function SidebarPicture({ theme, compact }: { theme: Theme; compact: boolean }) 
 }
 
 /**
- * What Follow-up adds to Paseo's sidebar, one component for Settings → Display → In the sidebar and setup's In
- * your sidebar page (setup-does-it-in-place, invariant 451): the rows card, where Paseo reorders them, and, on a Paseo
- * with sidebar views while Follow-up isn't the sidebar yet (invariant 289), how to make it the whole sidebar: one click
- * on Paseo 0.21+ (`client.sidebarView.select`, invariant 801; agents: use_sidebar_view), else the place and its picture.
+ * What Follow-up adds to Paseo's sidebar, one component for Settings → Display → Sidebar and setup's In your sidebar page
+ * (setup-does-it-in-place, invariant 451): one row or a row each, which of them, and, on a Paseo with sidebar views while
+ * Follow-up isn't the sidebar yet (invariant 289), how to make it the whole sidebar: one click on Paseo 0.21+
+ * (`client.sidebarView.select`, invariant 801; agents: use_sidebar_view), else the place and its picture. Setup draws a
+ * live picture of the sidebar over it (`preview`); in Settings the sidebar itself is beside it.
  */
-export function SidebarSetup({ theme, compact, tip }: { theme: Theme; compact: boolean; /** One more line about the rows, right under them (Display's, about Paseo's own New workspace row). */ tip?: string }) {
+export function SidebarSetup({ theme, compact, tip, preview = false }: { theme: Theme; compact: boolean; /** One more line about the rows, under their name (Display's, about Paseo's own New workspace row). */ tip?: string; preview?: boolean }) {
   const tr = useText();
-  const c = theme.colors;
+  const c = theme.colors; const look = { theme, compact };
+  const rows = useSidebarRows();
   const view = sidebarSetupShown({ offered: useSidebarViewOffered(), chosen: useSidebarViewActive() });
   const way = sidebarSetupWay(useSidebarViewSelectable());
   const [switching, setSwitching] = useState(false);
   const [failed, setFailed] = useState(false);
-  // After the click the group goes (Follow-up is the sidebar); a phone's sidebar is a closed drawer, so say it happened.
+  // After the click the row goes (Follow-up is the sidebar); a phone's sidebar is a closed drawer, so say it happened.
   const [done, setDone] = useState(false);
   const meta = { color: c.foregroundMuted, fontSize: 12, lineHeight: 17 } as const;
   const place = <Text style={{ color: c.foreground }}>{SIDEBAR_SETUP_PLACE}</Text>;
@@ -229,26 +223,20 @@ export function SidebarSetup({ theme, compact, tip }: { theme: Theme; compact: b
     const ok = await selectSidebarView();
     setSwitching(false); setFailed(!ok); setDone(ok);
   };
+  const button = way === "button"; const sources = countSources;
   return <View style={{ gap: 10 }}>
-    <SidebarRowsCard theme={theme} compact={compact} />
-    <Text style={[meta, { paddingHorizontal: 4 }]}>{tr("app.sidebarRows.paseoOrder")}</Text>
-    {tip && <Text style={[meta, { paddingHorizontal: 4 }]}>{tip}</Text>}
-    {!view && done && <View accessibilityLiveRegion="polite" style={{ flexDirection: "row", gap: 8, alignItems: "flex-start", marginTop: 6, paddingHorizontal: 4 }}>
+    {preview && rows && (sources ? <CountedPreview sources={sources} {...look} on={rows.on} /> : <SidebarPreview {...look} on={rows.on} needs={0} />)}
+    <RowsCard theme={theme}>
+      {rows && <SidebarRows {...look} rows={rows} tip={tip} />}
+      {view && <SubRow {...look} lead label={tr("app.sidebarRows.orMakeFollowUpTheWholeSidebar")}
+        hint={button ? failed ? <>{tr("app.sidebarRows.paseoDidntSwitch")}{place}.</> : tr("app.sidebarRows.needsYouAndYourWorkspaces") : <>{tr("app.sidebarRows.needsYouAndYourWorkspacesInPlace")}{place}.</>}
+        below={button ? undefined : <SidebarPicture theme={theme} compact={compact} />}>
+        {button && <Button {...look} title={tr("app.sidebarRows.useFollowUpsView")} loading={switching} testID="sidebar-setup-use-view" onPress={() => { void use(); }} />}
+      </SubRow>}
+    </RowsCard>
+    {!view && done && <View accessibilityLiveRegion="polite" style={{ flexDirection: "row", gap: 8, alignItems: "flex-start", paddingHorizontal: 4 }}>
       <Icon name="CircleCheck" size={15} color={c.statusSuccess} />
       <Text style={[meta, { flex: 1 }]}><Text style={{ color: c.foreground }}>{tr("app.sidebarRows.followUpIsYourSidebarNow")}</Text> {tr("app.sidebarRows.switchBackAnyTime")}</Text>
-    </View>}
-    {view && <View style={{ gap: 8, marginTop: 6, paddingHorizontal: 4 }}>
-      <Text accessibilityRole="header" style={{ color: c.foreground, fontSize: 13, lineHeight: 18, fontWeight: "600" }}>{tr("app.sidebarRows.orMakeFollowUpTheWholeSidebar")}</Text>
-      {way === "button" ? <>
-        <Text style={meta}>{tr("app.sidebarRows.needsYouAndYourWorkspaces")} {tr("app.sidebarRows.switchBackAnyTime")}</Text>
-        <View style={{ alignItems: compact ? "stretch" : "flex-start", marginTop: 2 }}>
-          <Button theme={theme} compact={compact} kind="secondary" icon="PanelLeft" title={tr("app.sidebarRows.useFollowUpsView")} loading={switching} testID="sidebar-setup-use-view" onPress={() => { void use(); }} />
-        </View>
-        {failed && <Text accessibilityLiveRegion="polite" style={meta}>{tr("app.sidebarRows.paseoDidntSwitch")}{place}.</Text>}
-      </> : <>
-        <Text style={meta}>{tr("app.sidebarRows.needsYouAndYourWorkspacesInPlace")}{place}.</Text>
-        <SidebarPicture theme={theme} compact={compact} />
-      </>}
     </View>}
   </View>;
 }

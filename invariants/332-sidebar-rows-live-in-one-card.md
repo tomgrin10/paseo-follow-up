@@ -2,7 +2,7 @@
    rows to Paseo's sidebar: Follow-up (Home), Catch up, Dispatch and Pull requests. Each is one host-scoped Display field
    (`showSidebar`, `enable_catch_up_sidebar_row`, `enable_new_sidebar_row`, `enable_prs_sidebar_row`; on by default, unreadable means on, invariant 7), registered
    only while on, live on every device, and set by agents with `set_display`. All four switch in one card, Settings →
-   Display → In the sidebar (`SidebarRowsCard`, `client/sidebar-rows.tsx`), beside a live picture of the
+   Display → Sidebar (`SidebarRowsCard`, `client/sidebar-rows.tsx`), beside a live picture of the
    sidebar, and every row registered anywhere is in it (`SIDEBAR_CARD_ROWS`); Dispatch's and Pull requests'
    pages point there with no second switch, and the row of a feature switched off shows
    greyed with where to turn it on. Off removes only that row: Home stays in ⌘K, the search

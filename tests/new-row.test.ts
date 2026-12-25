@@ -72,9 +72,9 @@ test("off still leaves Dispatch reachable: Home's + New, ⌘K and the key open i
   const display = await readFile(join(root, "client/display.tsx"), "utf8"), page = await readFile(join(root, "client/new-settings.tsx"), "utf8");
   // Never while Dispatch is off (it would recommend what isn't there), and right under the rows, above the whole-sidebar offer.
   assert.match(display, /const dispatchOn = useFeatureOn\("dispatch"\)/);
-  assert.match(display, /<SidebarSetup [^\n]*tip=\{dispatchOn && settings\.values\.enable_new_sidebar_row !== false \? NEW_ROW\.paseo : undefined\}/);
+  assert.match(display, /<SidebarSetup [^\n]*tip=\{dispatchOn && values\.enable_new_sidebar_row !== false \? NEW_ROW\.paseo : undefined\}/);
   const rows = await readFile(join(root, "client/sidebar-rows.tsx"), "utf8");
-  const at = ["<SidebarRowsCard theme", "{tip && ", "orMakeFollowUpTheWholeSidebar"].map(x => rows.lastIndexOf(x));
+  const at = ["sidebarRows.showsAs", "hint={tip}", "orMakeFollowUpTheWholeSidebar"].map(x => rows.lastIndexOf(x));
   assert.ok(at.every((x, i) => x > (at[i - 1] ?? 0)), "rows, tip, then Or make Follow-up the whole sidebar");
   assert.match(NEW_ROW.paseo, /Paseo Settings → Sidebar → Header/);
   assert.match(page, /ROW_POINTER/); assert.doesNotMatch(page, /enable_new_sidebar_row|useNewRowSetting/);

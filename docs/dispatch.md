@@ -261,7 +261,7 @@ RPCs the agent tools `set_dispatch_actions` and `set_dispatch_settings` run.
   it or remove it), Add a rule (a team key and a project), and each team whose history points at one project without a
   rule, offered as "Make it a rule".
 - **Bases**: the base branch per project that can take a worktree; empty is the repository's default branch.
-- **Its sidebar row** switches in Settings → Display → In the sidebar, where the last line points; there, while it's on,
+- **Its sidebar row** switches in Settings → Display → Sidebar, where the last line points; there, while it's on,
   one line says how to hide Paseo's own New workspace row ([below](#paseos-new-workspace)). Agents: `set_display`.
 
 The agent Dispatch starts for an action without its own is **Settings → Agents → Dispatch** (role `dispatch`). Its default

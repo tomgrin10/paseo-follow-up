@@ -1,12 +1,10 @@
-import { english, type Tr } from "../shared/i18n";
+import { english } from "../shared/i18n";
 import type { PluginClientContext, PluginSidebarItemContribution, PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { useSettings } from "@getpaseo/plugin/client";
-import { useRoutedRpc as useRpc } from "./fleet";
-import { useQuery } from "@tanstack/react-query";
-import { displayFeed, inboxListRpc } from "../shared/contracts";
+import { displayFeed } from "../shared/contracts";
 import { SettingsSkeleton } from "./settings-skeleton";
 import { openFeed } from "./feeds";
-import { SettingsAction, SettingsCard, SettingsRow, SettingsSection, SettingsSelect, SettingsSwitch } from "@getpaseo/plugin/client/ui";
+import { SettingsAction, SettingsCard, SettingsRow, SettingsSection, SettingsSelect } from "@getpaseo/plugin/client/ui";
 import { useKeyBadge } from "./key-badge";
 import { NEW_ACTION, SEARCH_ACTION } from "./anywhere-actions";
 import { isMac, searchShortcutOf, searchShortcutOptions, type SearchShortcut , isDesktopApp, newShortcutHint, newShortcutOptions, newShortcutPreset, type NewShortcut} from "../shared/search-key";
@@ -17,6 +15,8 @@ import { sharedRead } from "./shared-read";
 import { followUpRowOn, DEFAULT_OPEN_WORKSPACE_ON, headerButtonOpens, type HeaderButtonOpens, displayPreferences, displayRpc, type OpenWorkspaceOn } from "../shared/display";
 import { sidebarVisibility } from "./sidebar-visibility";
 import { SidebarSetup } from "./sidebar-rows";
+import { Lined, MoreRow, RowsCard, SubRow } from "./settings-rows";
+import { Switch } from "./kit";
 import { AgentsPillSetup } from "./agent-tree";
 import { appVisible, onVisible } from "./visibility";
 import { NEW_NAME, NEW_ROW } from "../shared/new-name";
@@ -37,15 +37,6 @@ function PaseoKeyRow({ label, hint, badge }: { label: string; hint: string; badg
   return <KeyRow label={label} hint={hint}>{badge}</KeyRow>;
 }
 const KeyRow = SettingsRow;
-
-/** R2's measurement, where it's cheap to look: how often agents stated what they need on a flagged turn. */
-export function briefShareText(stats: { days: number; total: number; tool: number; structured: number; fallback: number } | undefined, tr: Tr = english): string {
-  if (!stats) return "";
-  if (!stats.total) return tr("settings.display.noFlaggedTurnsInTheLastDays", { days: stats.days });
-  const pct = Math.round((stats.tool / stats.total) * 100);
-  const rest = [stats.structured ? tr("settings.display.fromAPermissionPauseErrorOrPR", { structuredTurns: stats.structured }) : "", stats.fallback ? tr("settings.display.withNothingStated", { fallbackTurns: stats.fallback }) : ""].filter(Boolean).join(", ");
-  return tr("settings.display.lastDaysAgentsStatedWhatTheyNeed", { days: stats.days, statedTurns: stats.tool, totalTurns: stats.total, percent: pct, details: rest ? ` ${rest[0].toUpperCase()}${rest.slice(1)}.` : "" });
-}
 
 /**
  * Settings → General → Language (invariant 199): Follow-up's own language. Same as Paseo follows the app; any other
@@ -98,17 +89,13 @@ export function KeyboardSection({ theme }: Pick<PluginSurfaceProps, "theme">) {
   </SettingsSection>;
 }
 
-/** The Display page: In your chats, In the sidebar, Where it shows, Opening, Lists (what each switch touches). */
+/** The Display page: Sidebar, Chats, Opening, Home and the sidebar list, New (what each switch touches). */
 export function DisplaySections({ theme, compact = false }: Pick<PluginSurfaceProps, "theme"> & { compact?: boolean }) {
   const tr = useText();
   const settings = useSettings(displayPreferences);
   const dispatchOn = useFeatureOn("dispatch");
-  const list = useRpc(inboxListRpc);
-  const share = useQuery({ queryKey: ["follow-up", "brief-share"], queryFn: () => list({}), refetchInterval: 60_000 });
-  const values = settings.status === "ready" ? settings.values : undefined;
-  useEffect(() => {
-    if (values !== undefined) publishDisplay(values);
-  }, [values]);
+  const ready = settings.status === "ready" ? settings.values : undefined;
+  useEffect(() => { if (ready !== undefined) publishDisplay(ready); }, [ready]);
 
   if (settings.status === "loading") return <SettingsSkeleton rows={3} c={theme.colors} label={tr("settings.display.loadingDisplaySettings")} />;
   if (settings.status !== "ready") return (
@@ -123,59 +110,64 @@ export function DisplaySections({ theme, compact = false }: Pick<PluginSurfacePr
     </View>
   );
 
-  const save = (patch: Partial<Display>) => void settings.save({ ...settings.values, ...patch }, settings.revision);
-  return (
-    <>
-    <SettingsSection title={tr("settings.display.inYourChats")} info={tr("settings.display.whatFollowUpAddsToYourAgents")}>
-      <SettingsCard>
-        <SettingsSwitch label={tr("settings.display.pillAboveTheMessageBox")} hint={tr("settings.display.showsOnlyWhileThatAgentOrIts")} value={settings.values.enable_composer_pill} disabled={settings.saving} onValueChange={(enable_composer_pill) => save({ enable_composer_pill })} />
-        <SettingsSwitch label={tr("settings.display.cardsInChats")} hint={tr("settings.display.theCardAtTheEndOfA")} value={settings.values.enable_chat_cards} disabled={settings.saving} onValueChange={(enable_chat_cards) => save({ enable_chat_cards })} />
-        <SettingsSwitch label={tr("settings.display.screenshotsAndReportsFromAgents")} hint={tr("settings.display.screenshotsBenchmarksAndReportsAgentsShowIn")} value={settings.values.enable_cards} disabled={settings.saving} onValueChange={(enable_cards) => save({ enable_cards })} />
-        <SettingsSwitch label={tr("settings.display.questionsYouAskInChat")} hint={tr("settings.display.theyLandInYourQuestionsWithThe")} value={settings.values.enable_chat_questions} disabled={settings.saving} onValueChange={(enable_chat_questions) => save({ enable_chat_questions })} />
-      </SettingsCard>
-      <AgentsPillSetup theme={theme} />
-      {settings.values.enable_inbox && !!share.data?.briefStats && <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12, lineHeight: 17, paddingHorizontal: 4 }}>{briefShareText(share.data.briefStats, tr)}</Text>}
-      {settings.saveError && <Text accessibilityRole="alert" style={{ color: theme.colors.statusDanger }}>{settings.saveError}</Text>}
-    </SettingsSection>
+  const { values } = settings;
+  const save = (patch: Partial<Display>) => void settings.save({ ...values, ...patch }, settings.revision);
+  const look = { theme, compact };
+  const windows = activeWindows(values);
+  const ages = ACTIVE_WINDOWS.map(w => ({ value: w, label: ACTIVE_LABEL[w] }));
+  return <>
+    {settings.saveError && <Text accessibilityRole="alert" style={{ color: theme.colors.statusDanger }}>{settings.saveError}</Text>}
     <SettingsSection title={tr("settings.display.inTheSidebar")} info={tr("app.sidebarRows.info")}>
-      <SidebarSetup theme={theme} compact={compact} tip={dispatchOn && settings.values.enable_new_sidebar_row !== false ? NEW_ROW.paseo : undefined} />
+      <SidebarSetup theme={theme} compact={compact} tip={dispatchOn && values.enable_new_sidebar_row !== false ? NEW_ROW.paseo : undefined} />
     </SettingsSection>
-    <SettingsSection title={tr("settings.display.whereItShows")} info={tr("settings.display.commandKCtrlKOnWindowsAnd")}>
-      <SettingsCard>
-        <SettingsSwitch label={tr("settings.display.workspaceHeaderButton")} hint={tr("settings.display.anIconInEachWorkspaceHeaderA")} value={settings.values.enable_header_button} disabled={settings.saving} onValueChange={(enable_header_button) => save({ enable_header_button })} />
-        <SettingsSelect label={tr("settings.display.headerButtonOpens")} hint={tr("settings.display.pressItAgainToGoBackOr")}
-          value={headerButtonOpens(settings.values)} options={[{ value: "view", label: tr("settings.display.workspaceView") }, { value: "side", label: tr("settings.display.sidePanel") }]} disabled={settings.saving || !settings.values.enable_header_button}
-          onValueChange={(header_button_opens: HeaderButtonOpens) => save({ header_button_opens })} />
-        <SettingsSwitch label={tr("settings.display.flagAgentsThatNeedYou")} hint={tr("settings.display.eachAgentThatNeedsYouGetsIts")} value={settings.values.enable_inbox} disabled={settings.saving} onValueChange={(enable_inbox) => save({ enable_inbox })} />
-        <SettingsSwitch label={tr("settings.display.flagMergedAndClosedPRs")} hint={tr("settings.display.movesAWorkspaceToTheBottomOnce")} value={settings.values.enable_inbox_pr_closed} disabled={settings.saving || !settings.values.enable_inbox} onValueChange={(enable_inbox_pr_closed) => save({ enable_inbox_pr_closed })} />
-      </SettingsCard>
-    </SettingsSection>
-    <SettingsSection title={tr("settings.display.openingFromTheSidebarAndHome")} info={tr("settings.display.aWorkspaceInFollowUpSSidebar")}>
-      <SettingsCard>
-        <SettingsSelect label={tr("settings.display.openAWorkspaceOn")} hint={tr("settings.display.itsWorkspaceViewPRsWhatTheAgents")}
-          value={settings.values.open_workspace_on ?? DEFAULT_OPEN_WORKSPACE_ON} options={[{ value: "view", label: tr("settings.display.workspaceView") }, { value: "chat", label: tr("settings.display.mainAgentSChat") }]} disabled={settings.saving}
-          onValueChange={(open_workspace_on: OpenWorkspaceOn) => save({ open_workspace_on })} />
-        <SettingsSwitch label={tr("settings.display.showFollowUpBesideTheChat")} hint={tr("settings.display.openingAChatFromFollowUpAlso")} value={settings.values.enable_dock_beside_chat} disabled={settings.saving} onValueChange={(enable_dock_beside_chat) => save({ enable_dock_beside_chat })} />
-      </SettingsCard>
-      {settings.saveError && <Text accessibilityRole="alert" style={{ color: theme.colors.statusDanger }}>{settings.saveError}</Text>}
-    </SettingsSection>
-    <SettingsSection title={tr("settings.display.lists")} info={tr("settings.display.whichWorkspacesHomeAndFollowUpS")}>
-      <SettingsCard>
-        {/* Display → Active on each list (invariant 294): the same two settings, here so Settings search finds them. */}
-        <SettingsSelect label={tr("settings.display.homeShowsWorkspacesActive")} hint={tr("settings.display.alsoInHomeSDisplayMenuWorkspaces")} value={activeWindows(settings.values).home}
-          options={ACTIVE_WINDOWS.map(w => ({ value: w, label: ACTIVE_LABEL[w] }))} disabled={settings.saving} onValueChange={(home_active: ActiveWindow) => save({ home_active })} />
-        <SettingsSelect label={tr("settings.display.sidebarListShowsWorkspacesActive")} hint={tr("settings.display.alsoInTheSidebarSDisplayMenu")} value={activeWindows(settings.values).sidebar}
-          options={ACTIVE_WINDOWS.map(w => ({ value: w, label: ACTIVE_LABEL[w] }))} disabled={settings.saving} onValueChange={(sidebar_active: ActiveWindow) => save({ sidebar_active })} />
-      </SettingsCard>
-    </SettingsSection>
-    <SettingsSection title={tr("settings.display.tryNewThings")} info={tr("settings.display.featuresStillBeingShapedEachIsOff")}>
-      <SettingsCard>
-        <SettingsSwitch label={tr("settings.display.newWorkspaceViewBeta")} hint={tr("settings.display.everythingInTheWorkspaceAsAList")} value={settings.values.enable_workspace_view_beta} disabled={settings.saving} onValueChange={(enable_workspace_view_beta) => save({ enable_workspace_view_beta })} />
-      </SettingsCard>
-      {settings.saveError && <Text accessibilityRole="alert" style={{ color: theme.colors.statusDanger }}>{settings.saveError}</Text>}
-    </SettingsSection>
-    </>
-  );
+    <SettingsSection title={tr("settings.display.inYourChats")} info={tr("settings.display.whatFollowUpAddsToYourAgents")}><RowsCard theme={theme}>
+      <SubRow {...look} lead label={tr("settings.display.pillAboveTheMessageBox")} hint={tr("settings.display.showsOnlyWhileThatAgentOrIts")}>
+        <Switch {...look} label="" accessibilityLabel={tr("settings.display.pillAboveTheMessageBox")} value={values.enable_composer_pill} disabled={settings.saving} onChange={enable_composer_pill => save({ enable_composer_pill })} />
+      </SubRow>
+      <SubRow {...look} lead label={tr("settings.display.cardsInChats")} hint={tr("settings.display.theCardAtTheEndOfA")}>
+        <Switch {...look} label="" accessibilityLabel={tr("settings.display.cardsInChats")} value={values.enable_chat_cards} disabled={settings.saving} onChange={enable_chat_cards => save({ enable_chat_cards })} />
+      </SubRow>
+      <SubRow {...look} lead label={tr("settings.display.screenshotsAndReportsFromAgents")} hint={tr("settings.display.screenshotsBenchmarksAndReportsAgentsShowIn")}>
+        <Switch {...look} label="" accessibilityLabel={tr("settings.display.screenshotsAndReportsFromAgents")} value={values.enable_cards} disabled={settings.saving} onChange={enable_cards => save({ enable_cards })} />
+      </SubRow>
+      <SubRow {...look} lead label={tr("settings.display.questionsYouAskInChat")} hint={tr("settings.display.theyLandInYourQuestionsWithThe")}>
+        <Switch {...look} label="" accessibilityLabel={tr("settings.display.questionsYouAskInChat")} value={values.enable_chat_questions} disabled={settings.saving} onChange={enable_chat_questions => save({ enable_chat_questions })} />
+      </SubRow>
+      <AgentsPillSetup {...look} />
+    </RowsCard></SettingsSection>
+    <SettingsSection title={tr("settings.display.openingFromTheSidebarAndHome")}><RowsCard theme={theme}>
+      <Lined {...look}><SettingsSelect label={tr("settings.display.openAWorkspaceOn")} hint={tr("settings.display.aWorkspaceInFollowUpSSidebar")}
+        value={values.open_workspace_on ?? DEFAULT_OPEN_WORKSPACE_ON} options={[{ value: "view", label: tr("settings.display.itsOverview") }, { value: "chat", label: tr("settings.display.mainAgentSChat") }]}
+        disabled={settings.saving} onValueChange={(open_workspace_on: OpenWorkspaceOn) => save({ open_workspace_on })} /></Lined>
+      {/* One row for the button and what it opens: with no button there is nothing to open. */}
+      <Lined {...look}><SettingsSelect<HeaderButtonOpens | "none"> label={tr("settings.display.headerButtonOpens")} hint={tr("settings.display.anIconInEachWorkspaceHeaderA")}
+        value={values.enable_header_button ? headerButtonOpens(values) : "none"} options={[{ value: "view", label: tr("settings.display.itsOverview") }, { value: "side", label: tr("settings.display.sidePanel") }, { value: "none", label: tr("settings.display.noButton") }]}
+        disabled={settings.saving} onValueChange={v => save(v === "none" ? { enable_header_button: false } : { enable_header_button: true, header_button_opens: v })} /></Lined>
+      <SubRow {...look} lead label={tr("settings.display.showFollowUpBesideTheChat")} hint={tr("settings.display.openingAChatFromFollowUpAlso")}>
+        <Switch {...look} label="" accessibilityLabel={tr("settings.display.showFollowUpBesideTheChat")} value={values.enable_dock_beside_chat} disabled={settings.saving} onChange={enable_dock_beside_chat => save({ enable_dock_beside_chat })} />
+      </SubRow>
+    </RowsCard></SettingsSection>
+    <SettingsSection title={tr("settings.display.lists")} info={tr("settings.display.commandKCtrlKOnWindowsAnd")}><RowsCard theme={theme}>
+      <SubRow {...look} lead label={tr("settings.display.flagAgentsThatNeedYou")} hint={tr("settings.display.eachAgentThatNeedsYouGetsIts")}>
+        <Switch {...look} label="" accessibilityLabel={tr("settings.display.flagAgentsThatNeedYou")} value={values.enable_inbox} disabled={settings.saving} onChange={enable_inbox => save({ enable_inbox })} />
+      </SubRow>
+      <SubRow {...look} lead label={tr("settings.display.flagMergedAndClosedPRs")} hint={tr("settings.display.movesAWorkspaceToTheBottomOnce")}>
+        <Switch {...look} label="" accessibilityLabel={tr("settings.display.flagMergedAndClosedPRs")} value={values.enable_inbox_pr_closed} disabled={settings.saving || !values.enable_inbox} onChange={enable_inbox_pr_closed => save({ enable_inbox_pr_closed })} />
+      </SubRow>
+      {/* Display → Active on each list (invariant 294): the same two settings, here so Settings search finds them. */}
+      <MoreRow {...look} id="display.lists" title={tr("settings.display.howFarBack", { home: ACTIVE_LABEL[windows.home].toLowerCase(), sidebar: ACTIVE_LABEL[windows.sidebar].toLowerCase() })}>
+        <Lined {...look} sub><SettingsSelect label={tr("settings.display.homeShowsWorkspacesActive")} hint={tr("settings.display.alsoInHomeSDisplayMenuWorkspaces")} value={windows.home}
+          options={ages} disabled={settings.saving} onValueChange={(home_active: ActiveWindow) => save({ home_active })} /></Lined>
+        <Lined {...look} sub><SettingsSelect label={tr("settings.display.sidebarListShowsWorkspacesActive")} hint={tr("settings.display.alsoInTheSidebarSDisplayMenu")} value={windows.sidebar}
+          options={ages} disabled={settings.saving} onValueChange={(sidebar_active: ActiveWindow) => save({ sidebar_active })} /></Lined>
+      </MoreRow>
+    </RowsCard></SettingsSection>
+    <SettingsSection title={tr("settings.display.tryNewThings")} info={tr("settings.display.featuresStillBeingShapedEachIsOff")}><RowsCard theme={theme}>
+      <SubRow {...look} lead label={tr("settings.display.newWorkspaceViewBeta")} hint={tr("settings.display.everythingInTheWorkspaceAsAList")}>
+        <Switch {...look} label="" accessibilityLabel={tr("settings.display.newWorkspaceViewBeta")} value={values.enable_workspace_view_beta} disabled={settings.saving} onChange={enable_workspace_view_beta => save({ enable_workspace_view_beta })} />
+      </SubRow>
+    </RowsCard></SettingsSection>
+  </>;
 }
 
 /** Settings notifications reach mounted screens; poll for changes made on other clients. */

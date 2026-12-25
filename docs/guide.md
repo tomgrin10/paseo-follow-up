@@ -27,7 +27,7 @@ defaults. Close (X) puts it away without losing your place: Home shows **Finish 
    click: sending fixes on their own, asking agents to say what they need, approving prompts for agents in Bypass or
    Full access, what agents do while a question is open, following every workspace, Summaries and updates. Each says
    what it costs.
-3. **In your sidebar** is the same card as Settings → Display → In the sidebar: a picture of Paseo's sidebar
+3. **In your sidebar** is the same card as Settings → Display → Sidebar: a picture of Paseo's sidebar
    and a switch for each of Follow-up's rows (Follow-up, Catch up, Dispatch, Pull requests). On a Paseo with sidebar
    views, it also shows where in Paseo to make Follow-up the whole sidebar.
 4. **Send to Paseo** says what it is (each pull request's GitHub page in Chrome shows the workspace and agent that own

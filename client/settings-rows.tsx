@@ -1,10 +1,11 @@
 import { useState, type ReactNode } from "react";
 import { View } from "react-native";
 import { useText } from "./i18n";
+import { Icon } from "@getpaseo/plugin/client/ui";
 import { FoldButton, useFold } from "./fold";
 import { IconButton, text, type Theme } from "./kit";
 import { Pressable, Text } from "./text";
-import { raised, readable } from "./theme";
+import { raised, readable, withAlpha } from "./theme";
 
 /**
  * The rows a settings page is made of (docs/settings.md#rows): a card of rows, a row that opens in place for its own
@@ -106,4 +107,22 @@ export function MoreRow({ theme, compact, id, title, changed = 0, sub = false, c
     </FoldButton>
     {open && children}
   </View>;
+}
+
+/** A labelled row of on/off chips (checkboxes): at least one stays on, unless `none` allows it. 44 px on a phone. */
+export function ChipGroup({ label, options, value, onChange, theme, compact, none = false }: { label: string; options: { value: string; label: string }[]; value: readonly string[]; onChange: (v: string[]) => void; theme: Theme; compact: boolean; none?: boolean }) {
+  const c = theme.colors;
+  return <View role="group" aria-label={label} style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+      {options.map(choice => {
+        const on = value.includes(choice.value);
+        const last = !none && on && value.length === 1;
+        return <Pressable key={choice.value} accessibilityRole="checkbox" accessibilityState={{ checked: on, disabled: last }} aria-checked={on} accessibilityLabel={choice.label} disabled={last}
+          onPress={() => onChange(on ? value.filter(x => x !== choice.value) : options.map(x => x.value).filter(x => x === choice.value || value.includes(x)))}
+          style={state => ({ minWidth: compact ? 44 : 40, minHeight: compact ? 44 : 30, paddingHorizontal: 10, borderRadius: 6, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5, borderWidth: 1,
+            borderColor: on ? withAlpha(c.accent, 0.55) : c.border, backgroundColor: on ? withAlpha(c.accent, 0.1) : (state as { hovered?: boolean }).hovered ? c.surface1 : "transparent" })}>
+          {on && <Icon name="Check" size={12} color={c.foreground} />}
+          <Text style={{ color: on ? c.foreground : c.foregroundMuted, fontSize: 13, fontWeight: "500" }}>{choice.label}</Text>
+        </Pressable>;
+      })}
+    </View>;
 }

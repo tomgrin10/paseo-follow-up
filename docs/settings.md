@@ -21,7 +21,7 @@
   through `followUpRowOn`, and `set_display` still takes `showSidebar` for a release.
 - **One sidebar row** is the Display field `sidebar_rows` (`"one"` or `"four"`; unset is one row, the default since
   2.9.1; one of yours in settings sync): Follow-up's row with the other rows as buttons ([client.md](client.md#one-row)).
-  Settings → Display → In the sidebar's One row switch writes it; while Follow-up's row is off the
+  Settings → Display → Sidebar's One row switch writes it; while Follow-up's row is off the
   sidebar shows the rows that are on and the choice waits for that row (`oneRowOn`, `oneRowChosen`);
   `set_display` sets it with `{ values: { sidebar_rows: "four" } }`, and still takes 2.9.0's
   `enable_one_sidebar_row` (true one, false four) for a release. 2.9.0's key had a schema default of false, which
@@ -68,14 +68,14 @@
 - **Opening a workspace** is the Display field `open_workspace_on`: `view` (the default when absent) or `chat`. A row in
   Follow-up's sidebar list and Home's Open open the workspace's view as a main-area tab (`follow-up-view`) or its
   main agent's chat; Cmd/Ctrl-click opens the other one (`rowOpens`, `shared/display.ts`). Enter on a Home row still
-  opens the chat (invariant 57). Settings → Display → Opening from the sidebar and Home picks it; `set_display` sets it with
+  opens the chat (invariant 57). Settings → Display → Opening picks it; `set_display` sets it with
   `{ values: { open_workspace_on: "chat" } }`.
 - **What the header button opens** is the Display field `header_button_opens` (invariant 352): `view` (the default
   when absent) opens the workspace view as a tab in the main area, and `side` docks it in the side panel beside the
   chat. A second press goes back to the tab that was in front, else the view's neighbour in its pane (`view`), or hides the side panel (`side`), as Paseo's own
   side panel button does (`pressHeader`, `shared/header-press.ts`, on Paseo 0.19's workspace layout; older Paseo opens
   on every press). Follow-up's list as Paseo's sidebar view isn't a choice: Paseo lets a plugin register a sidebar view
-  but not switch to it. Settings → Display → Where it shows, under Workspace header button (greyed out while
+  but not switch to it. Settings → Display → Opening, The button in a workspace's header opens (greyed out while
   the button is off); `set_display` sets it with `{ values: { header_button_opens: "side" } }`.
 - **How the Pull requests pane lists files** is the Display field `prs_files_view` (invariant 434): `list` (the default
   when absent) or `tree`. The pane's List / Tree switch writes it; `set_display` sets it with
@@ -93,15 +93,15 @@
   screens. Settings → General → Language picks it, a row shown only once Follow-up ships a second language (with
   English alone a picker has one real choice; `languageRowShown`); `display_settings` lists the choices as `languages` and
   `set_display` sets it with `{ values: { language: "en" } }`, refusing a language Follow-up doesn't ship.
-- **New workspace view (beta)** is the Display field `enable_workspace_view_beta` (default off): the workspace view as
+- **New workspace overview** is the Display field `enable_workspace_view_beta` (default off): the workspace view as
   an index and a reader ([client](client.md#the-new-workspace-view-beta), invariant 220). Off draws the view as before.
-  Settings → Display → Opening from the sidebar and Home; `set_display` sets it. The 2.7 betas' keys
+  Settings → Display → Opening; `set_display` sets it. The 2.7 betas' keys
   (`enable_new_workspace_view`, `use_previous_workspace_view`) are never read, so an update starts with it off.
 - **Show Follow-up beside the chat** is the Display field `enable_dock_beside_chat` (default on): every chat Follow-up
   opens (a sidebar row on the chat setting, Home's Enter and Open, Open chat in the workspace view's More and its tab)
   docks the workspace view in the side panel beside it; off opens the chat alone (`rowOpenSteps`' `dock`,
-  `dockBesideChat` in `client/open-steps.ts`). Settings → Display → Opening from the sidebar and Home, under the select.
-- **Agent cards and Questions you ask in chat** (Settings → Display → In your chats; until 2.7 a card under Agents → Questions) are the switches that take a 2.6 feature away from agents
+  `dockBesideChat` in `client/open-steps.ts`). Settings → Display → Opening, under the select.
+- **Agent cards and Questions you ask in chat** (Settings → Display → Chats; until 2.7 a card under Agents → Questions) are the switches that take a 2.6 feature away from agents
   (`settings-turn-features-off-for-agents`, invariant 193): `enable_cards` (cards in the workspace view, `show_card`)
   and `enable_chat_questions` (a question asked in an agent's chat lands in Your questions, `note_question`), both on by
   default. Off, the tool is never listed or callable (`featuresOff` in `shared/agent-text.mjs`, read by `toolList`,
@@ -116,15 +116,16 @@
   Summary job on any path, nothing drawn (the line under the title shows the goal, as before a sentence exists), no
   Rewrite summary, and `workspace_about` is taken from agents (`FEATURE_TOOLS`). The row says what it costs
   (`ROLE_COST`): up to 6 short calls an hour and 60 a day.
-- **Cards in chats** is the Display field `enable_chat_cards` (default on), Settings → Display → In your chats:
+- **Cards in the chat** is the Display field `enable_chat_cards` (default on), Settings → Display → Chats:
   the card at the end of an agent's turn (`BriefTimeline`'s append) and Follow-up's chat transformers (repairs,
   answers, Done, created agents, tool rows; `chatCardsOn` in `client/display-store.ts`). Off, the worker appends nothing and
   chats show Paseo's own rows; a card a later feature adds to chats asks `chatCardsOn` too. `set_display` sets it.
-- **Settings → Display is grouped by what a switch touches** (2.7): In your chats (Composer pill, Cards in
-  chats, Ask agents to state what they need, Agent cards, Questions you ask in chat), In the sidebar (2.8: the Follow-up, Catch up and Dispatch rows in one card,
-  [client.md](client.md#sidebar-rows)), Where it shows (Workspace header button, Needs-you inbox, Flag merged and closed PRs), Opening from the sidebar and Home, Keyboard.
-  Jobs that spend model usage on their own are Settings → Agents, each with its switch and cost; Auto-send is Settings
-  → Agents.
+- **Settings → Display is grouped by what a switch touches** (`client/display.tsx`): Sidebar (one row with buttons or a row
+  each, which of them, and Follow-up as the whole sidebar; setup draws the same rows with a live picture over them,
+  [client.md](client.md#sidebar-rows)), Chats (what needs you above the message box, cards, screenshots and reports,
+  the questions you ask), Opening (what a workspace opens on, its header's button, Follow-up beside a chat), Home and the
+  sidebar list (a row for each agent, finished workspaces, and how far back each list goes in one fold) and New, still
+  changing. The header button is one choice: what it opens, or no button.
 - **Search from anywhere** is the Display field `search_shortcut`: `mod-shift-k` (⌘⇧K on a Mac, Ctrl+Shift+K elsewhere; the
   default when absent or saved as the retired `mod-slash`), `mod-shift-h` or `none`. Settings → General → Keyboard picks it (web
   and desktop only); `set_display` sets it with `{ values: { search_shortcut: "none" } }`. No choice is a key Paseo

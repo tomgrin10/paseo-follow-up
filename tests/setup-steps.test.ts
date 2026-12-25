@@ -23,13 +23,13 @@ test("setup-does-it-in-place: two more steps after Choose, then Works well with,
 
 test("setup-does-it-in-place: In your sidebar uses Settings' one sidebar component, with the sidebar-view picture below", () => {
   const rows = read("client/sidebar-rows.tsx");
-  // One component, defined once, used by both Settings → Display → In the sidebar and setup.
+  // One component, defined once, used by both Settings → Display → Sidebar and setup.
   assert.match(rows, /export function SidebarSetup\(/);
   assert.match(read("client/display.tsx"), /<SidebarSetup theme=\{theme\} compact=\{compact\}/);
   assert.match(onboarding, /<SidebarSetup theme=\{theme\} compact=\{compact\}/);
   for (const name of ["function SidebarPreview", "function SidebarPicture", "SIDEBAR_SETUP_IMAGE"]) assert.doesNotMatch(onboarding, new RegExp(name), `${name} lives in sidebar-rows.tsx only`);
   const shared = between(rows, "export function SidebarSetup(", "\n}\n");
-  assert.match(shared, /<SidebarRowsCard /);
+  assert.match(shared, /<SidebarRows /);
   assert.match(shared, /sidebarSetupShown\(\{ offered: useSidebarViewOffered\(\), chosen: useSidebarViewActive\(\) \}\)/);
   assert.match(shared, /SIDEBAR_SETUP_PLACE/);
 });
