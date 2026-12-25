@@ -41,9 +41,10 @@ export function PrStatsSettings({ theme, compact, onPage = false }: { theme: The
   const change = useOptimisticSetting<StatsSettingsView, SetPrStatsInput & { toast?: string }>({
     queryKey: prStatsSettingsKey,
     write: ({ toast: _, ...input }) => write(input),
-    // A repository's switch shows in the click's frame. One without settings yet comes with the reply: its row has nothing to say before.
-    apply: (view, { repo, enable, delete: gone }) => enable === undefined ? view
-      : { ...view, repos: view.repos.map(r => r.repo === repo && r.settings ? { ...r, state: enable ? "on" : gone ? "off" : "paused" } : r) },
+    // Every change shows in the click's frame. A repository without settings yet comes with the reply: its row has nothing to say before.
+    apply: (view, { repo, enable, delete: gone, toast: _, ...set }) => repo
+      ? { ...view, repos: view.repos.map(r => r.repo === repo && r.settings ? { ...r, state: enable === undefined ? r.state : enable ? "on" : gone ? "off" : "paused", settings: { ...r.settings, ...set } } : r) }
+      : { ...view, settings: { ...view.settings, ...set } as StatsSettingsView["settings"] },
     onSuccess: (_, input) => { if (input.toast) toast.show(input.toast, { variant: "success" }); },
   });
   const [optIn, setOptIn] = useState<string | null>(null);
@@ -133,8 +134,10 @@ function RepoOptions({ row, theme, compact, busy, set }: { row: Row; theme: Them
   const tr = useText();
   const c = theme.colors; const t = text(c, compact);
   const s = row.settings!;
-  const [teamDraft, setTeamDraft] = useState(s.team.kind === "people" ? s.team.logins.join(", ") : s.team.kind === "github" ? s.team.team : "");
-  const [teamKind, setTeamKind] = useState<StatsTeam["kind"]>(s.team.kind);
+  // What is picked or typed but not saved yet; null shows the saved team, so a refused write goes back to it.
+  const [draft, setTeamDraft] = useState<string | null>(null);
+  const [kind, setTeamKind] = useState<StatsTeam["kind"] | null>(null);
+  const teamKind = kind ?? s.team.kind, teamDraft = draft ?? (s.team.kind === "people" ? s.team.logins.join(", ") : s.team.kind === "github" ? s.team.team : "");
   const [hidden, setHidden] = useState(s.ignore.join(", "));
   const members = s.status?.teamMembers;
   const teamHint = s.team.kind === "github" && members?.team === s.team.team && members.error ? tr("settings.stats.canTReadTheTeamWithThis", { team: s.team.team })
@@ -156,7 +159,7 @@ function RepoOptions({ row, theme, compact, busy, set }: { row: Row; theme: Them
       options={[30, 90, 180].map(d => ({ value: String(d), label: tr("settings.stats.historyDays", { d: d }) }))} onValueChange={v => set({ windowDays: Number(v) as 30 | 90 | 180 }, tr("settings.stats.daysOfHistory", { v: v }))} /></Lined>
     <Lined {...look} sub><SettingsSelect<StatsTeam["kind"]> label={tr("settings.stats.team")} hint={teamHint} value={teamKind} disabled={busy}
       options={[{ value: "everyone", label: tr("settings.stats.everyone2") }, { value: "people", label: tr("settings.stats.pickedPeople") }, { value: "github", label: tr("settings.stats.aGitHubTeam") }]}
-      onValueChange={v => { setTeamKind(v); setTeamDraft(v === s.team.kind ? (s.team.kind === "people" ? s.team.logins.join(", ") : s.team.kind === "github" ? s.team.team : "") : ""); if (v === "everyone") set({ team: { kind: "everyone" } }, tr("settings.stats.teamEveryone")); }} /></Lined>
+      onValueChange={v => { const saved = v === "everyone" || v === s.team.kind; setTeamKind(saved ? null : v); setTeamDraft(saved ? null : ""); if (v === "everyone") set({ team: { kind: "everyone" } }, tr("settings.stats.teamEveryone")); }} /></Lined>
     {teamKind !== "everyone" && <SubBody {...look}><SubmitScope enabled={!busy && teamChanged} onSubmit={saveTeam} style={line}>
       <Field accessibilityLabel={teamKind === "people" ? tr("settings.stats.teamLogins") : tr("settings.stats.gitHubTeamOrgSlug")} value={teamDraft} onChangeText={setTeamDraft} placeholder={teamKind === "people" ? tr("settings.stats.aliceBobCarol") : tr("settings.stats.exampleBackend")} placeholderTextColor={c.foregroundMuted} autoCapitalize="none" autoCorrect={false} style={field} />
       <Button {...look} title={tr("settings.stats.save")} disabled={busy || !teamChanged} onPress={saveTeam} />

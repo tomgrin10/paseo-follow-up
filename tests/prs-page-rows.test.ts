@@ -16,6 +16,7 @@ const { IssueTriageSettings } = await import("../client/issue-triage-settings");
 const { PrsSettings } = await import("../client/prs-entry");
 const { publishDisplay } = await import("../client/display-store");
 const { openFold } = await import("../client/fold");
+const { SETTINGS_INDEX } = await import("../shared/settings-index.mjs");
 const { rpc } = await import("./support/native/plugin-client.mjs" as string) as { rpc: { reply: (name: string, input: any) => unknown } };
 const REPO = "acme/web", PAUSED = "acme/docs";
 
@@ -28,8 +29,10 @@ async function drawn(Page: unknown) {
   const find = (prop: string, label: string) => r.root.findAll(n => typeof n.type !== "string" && typeof n.props[prop] === "function" && (n.props.accessibilityLabel ?? n.props.title) === label)[0];
   const press = (label: string) => act(async () => { find("onPress", label)!.props.onPress(); });
   const pick = (label: string) => r.root.findAll(n => typeof n.props.onValueChange === "function" && n.props.label === label)[0];
+  /** The Enter scope around a field. */
+  const scope = (label: string) => { let n = find("onChangeText", label) as any; while (n && typeof n.props.onSubmit !== "function") n = n.parent; return n!.props as { enabled: boolean }; };
   const refetch = () => act(async () => { await client.invalidateQueries(); });
-  return { settle, shows, seen, find, press, pick, refetch, unmount: () => act(() => r.unmount()) };
+  return { settle, shows, seen, find, press, pick, scope, refetch, unmount: () => act(() => r.unmount()) };
 }
 
 const view = (state: "on" | "paused" | "off"): StatsSettingsView => {
@@ -161,10 +164,101 @@ test("how they ship: a repository known only from its pick keeps its row when it
   } finally { await d.unmount(); }
 });
 
+test("adding a repository: Enter picks nothing while why the typed one can't be used shows; a press on the match does", async () => {
+  openFold("stats.add");
+  const d = await stats("on");
+  try {
+    rpc.reply = async () => ({ ...view("on"), repos: [...view("on").repos, { repo: "acme/web-shop", state: "off", settings: null }] });
+    await d.refetch();
+    const type = (q: string) => act(async () => { d.find("onChangeText", "Search repositories")!.props.onChangeText(q); });
+    const enter = () => d.scope("Search repositories").enabled;
+    await type("web-shop");
+    await d.seen("one match", () => !!d.find("onPress", "Pick acme/web-shop"));
+    assert.equal(enter(), true, "one match and nothing wrong: Enter picks it");
+    assert.ok(!d.shows("Use owner/repo, like example/app."), "a word that finds something is only a search");
+    await type(REPO);
+    assert.ok(d.shows(`${REPO} is already on.`));
+    assert.equal(enter(), false);
+    assert.ok(d.find("onPress", "Pick acme/web-shop"), "still there to press");
+  } finally { d.answer(); await d.unmount(); }
+});
+
+test("statistics: Everyone shows at once, and a refused one goes back to the saved people", async () => {
+  openFold(`stats.repo.${REPO}`);
+  const people = view("on"); people.repos[0]!.settings!.team = { kind: "people", logins: ["dana-dev", "omar-example"] };
+  let refuse!: () => void; const held = new Promise<void>((_, no) => { refuse = () => no(new Error("the worker is restarting")); });
+  rpc.reply = async name => { if (name === "follow.set-pr-stats") await held; return people; };
+  const d = await drawn(PrStatsSettings);
+  try {
+    await d.seen("the team", () => d.pick("Team")?.props.value === "people");
+    await act(async () => { d.pick("Team")!.props.onValueChange("everyone"); });
+    await d.seen("Everyone while the write is out", () => d.pick("Team")!.props.value === "everyone");
+    refuse();
+    await d.seen("the saved people again", () => d.pick("Team")!.props.value === "people" && d.find("onChangeText", "Team logins")?.props.value === "dana-dev, omar-example");
+  } finally { refuse(); await d.unmount(); }
+});
+
+test("how they ship: a kept row shows a new pick before the worker answers, and a refused one goes back to the rule", async () => {
+  const w = { id: "team-review", name: "Team review", ship: "github", mergeMethod: "squash", review: "team", reviewComments: "reply", reviewFix: { kind: "builtin" }, repos: 1 };
+  const solo = { ...w, id: "solo", name: "Solo", review: "none", repos: 0 };
+  let picked = true, refuse: (() => void) | undefined;
+  const row = { repo: REPO, workflow: "solo", workflowFrom: "repo", setting: "github", inherits: false, detected: "github", effective: "github", reason: "", path: null, mergeMethod: "squash", reviewFix: w.reviewFix, reviewComments: "reply", review: "none", deploy: null, github: null, canMerge: null, queue: null, queueSetting: null };
+  rpc.reply = async (name, input) => {
+    if (name === "follow.set-pr-workflow") { if (input.workflow === null) picked = false; else await new Promise((_, no) => { refuse = () => no(new Error("the worker is restarting")); }); }
+    return name.endsWith("pr-workflow") ? { gt: { installed: false, signedIn: false }, workflows: [w, solo], rule: { own: "team-review", other: "team-review" }, logins: [], default: "github", reviewFix: w.reviewFix, reviewComments: "reply", repos: picked ? [row] : [] } : {};
+  };
+  const d = await drawn(ShippingSettings);
+  try {
+    await d.seen("the row", () => !!d.pick(REPO));
+    await act(async () => { d.pick(REPO)!.props.onValueChange("__rule"); });
+    await d.seen("the write", () => !picked);
+    await d.settle(); await d.settle();
+    await act(async () => { d.pick(REPO)!.props.onValueChange("solo"); });
+    await d.seen("the write is out", () => !!refuse);
+    assert.equal(d.pick(REPO)?.props.value, "solo", "shown while the write is out");
+    refuse!();
+    await d.seen("back on the rule", () => d.pick(REPO)?.props.value === "__rule");
+  } finally { refuse?.(); await d.unmount(); }
+});
+
+test("Issue triage: while it is off its settings are one closed row, which Settings search opens; on, they stand there", async () => {
+  let on = false;
+  rpc.reply = async name => name === "follow.features" ? { features: [{ id: "issues", on }] } : {};
+  publishDisplay({ enable_issues: false } as never);
+  const labels = SETTINGS_INDEX.find(e => e.id === "reviewers.pull-requests.only-these-labels")!;
+  let d = await drawn(IssueTriageSettings);
+  try {
+    await d.seen("the row", () => d.shows("Repositories, issues, labels and buttons"));
+    assert.ok(!d.shows(labels.label), "closed");
+    await act(async () => { labels.folds.forEach(openFold); });
+    await d.seen("opened by the search pick", () => d.shows(labels.label));
+  } finally { await d.unmount(); }
+  on = true; publishDisplay({ enable_issues: true } as never);
+  d = await drawn(IssueTriageSettings);
+  try {
+    await d.seen("its settings", () => d.shows(labels.label));
+    assert.ok(!d.shows("Repositories, issues, labels and buttons"), "no fold around them");
+  } finally { await d.unmount(); }
+});
+
+test("Issue triage: a refused change goes back to what is saved", async () => {
+  rpc.reply = async name => name === "follow.features" ? { features: [{ id: "issues", on: true }] } : name.includes("display") ? { status: "unavailable" } : {};
+  publishDisplay({ enable_issues: true, issue_triage: { lookalikes: true, queue: "open" } } as never);
+  const d = await drawn(IssueTriageSettings);
+  const value = () => d.find("onChange", "Suggest a likely duplicate")?.props.value;
+  try {
+    await d.seen("the switch", () => value() === true);
+    act(() => { d.find("onChange", "Suggest a likely duplicate")!.props.onChange(false); });
+    assert.equal(value(), false, "shown at the click");
+    await d.seen("back on", () => value() === true);
+    assert.equal(d.pick("Which issues")!.props.value, "open", "and nothing else moved");
+  } finally { await d.unmount(); }
+});
+
 test("off keeps the settings under it in reach: Issue triage's own, and whether Paseo's sidebar shows", async () => {
   rpc.reply = async name => name === "follow.features" ? { features: [{ id: "issues", on: false }, { id: "prs", on: false }] } : {};
   publishDisplay({ enable_prs: false, enable_issues: false } as never);
-  for (const [Page, words] of [[IssueTriageSettings, ["Repositories", "Only these labels"]], [PrsSettings, ["Hide Paseo's sidebar on the page"]]] as const) {
+  for (const [Page, words] of [[IssueTriageSettings, ["Repositories, issues, labels and buttons"]], [PrsSettings, ["Hide Paseo's sidebar on the page"]]] as const) {
     const d = await drawn(Page);
     try { await d.settle(); for (const w of words) assert.ok(d.shows(w), `"${w}" while it is off`); } finally { await d.unmount(); }
   }
