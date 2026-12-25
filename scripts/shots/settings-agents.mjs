@@ -44,11 +44,11 @@ async function agentsShots({ shoot, call, out }) {
   await call("follow.set-follow-settings", { maxAutoSends: 4 });
   const said = ["2 parts off", "1 changed", ...workspaces?.length ? [/set differently\.$/] : []];
   await state("changed", said);
-  await state("open", ["Search projects and workspaces", "Wake an agent whose task stopped", "Keep secrets I gave agents", "Ranks every"], async page => {
+  await state("open", ["Search projects and workspaces", "Wake an agent whose task stopped", "Keep secrets I gave agents", /^Summaries written in the background for workspaces/], async page => {
     await openSettingsRow(page, "Follow every workspace");
     await openSettingsRow(page, "Keep tasks moving");
     await openSettingsFold(page, /^Fixes pause after/);
-    await vis(page.getByRole("button", { name: /^AI priority model: / })).click();
+    await vis(page.getByRole("button", { name: /^Summaries model: / })).click();
   });
   await fs.writeFile(join(out, "settings-agents.json"), JSON.stringify(results, null, 2));
   if (results.some(r => !r.ok)) kit.fail?.(`settings-agents: ${JSON.stringify(results.filter(r => !r.ok))}`);
