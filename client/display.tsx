@@ -118,7 +118,7 @@ export function DisplaySections({ theme, compact = false }: Pick<PluginSurfacePr
   const ages = ACTIVE_WINDOWS.map(w => ({ value: w, label: ACTIVE_LABEL[w] }));
   return <>
     {settings.saveError && <Text accessibilityRole="alert" style={{ color: theme.colors.statusDanger }}>{settings.saveError}</Text>}
-    <SettingsSection title={tr("settings.display.inTheSidebar")} info={[tr("app.sidebarRows.info"), tr("app.sidebarRows.paseoOrder"), dispatchOn && values.enable_new_sidebar_row !== false && tr("app.sidebarRows.paseoNewRow", { dispatch: NEW_NAME })].filter(Boolean).join(" ")}>
+    <SettingsSection title={tr("settings.display.inTheSidebar")} info={!dispatchOn || values.enable_new_sidebar_row === false ? tr("app.sidebarRows.info") : `${tr("app.sidebarRows.info")} ${tr("app.sidebarRows.paseoNewRow", { dispatch: NEW_NAME })}`}>
       <SidebarSetup theme={theme} compact={compact} />
     </SettingsSection>
     <SettingsSection title={tr("settings.display.inYourChats")} info={tr("settings.display.whatFollowUpAddsToYourAgents")}><RowsCard theme={theme}>

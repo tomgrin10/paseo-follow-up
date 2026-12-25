@@ -16,7 +16,8 @@ import { isMac } from "../shared/search-key";
 import { dispatchActionsRpc, dispatchSettingsRpc, setDispatchActionsRpc, setDispatchSettingsRpc } from "../shared/contracts";
 import type { z } from "zod";
 import type { DispatchAction, actionChangeSchema, settingsChangeSchema } from "../shared/dispatch";
-import { actionRows, learnedTeams, teamKey, type ActionRowModel, type SettingsView } from "../shared/new-settings";
+import { ACTION_KEYS, actionKeyLabel } from "../shared/new-view";
+import { actionRows, dropPlace, learnedTeams, projectLabels, teamKey, type ActionRowModel, type SettingsView } from "../shared/new-settings";
 import { NEW_NAME, NEW_OF, NEW_WORK } from "../shared/new-name";
 import { Field } from "./field";
 
@@ -60,16 +61,21 @@ function ActionsSection({ theme, compact }: { theme: Theme; compact: boolean }) 
     onSuccess: (value, change) => cache.setQueryData<ActionsView>(newActionsKey, { actions: value.actions as DispatchAction[], edited: change.op !== "reset-all" }),
     onError: error => toast.error(errorText(error)),
   });
-  const info = tr("settings.actions.whatOffersForAnIssueALink", { dispatch: NEW_NAME });
+  // The keys only where the rows show them.
+  const info = compact ? tr("settings.actions.whatOffersForAnIssueALink", { dispatch: NEW_NAME })
+    : `${tr("settings.actions.whatOffersForAnIssueALink", { dispatch: NEW_NAME })} ${tr("settings.actions.itsKeys", { first: actionKeyLabel(ACTION_KEYS[0]!, isMac()), second: actionKeyLabel(ACTION_KEYS[1]!, isMac()), third: actionKeyLabel(ACTION_KEYS[2]!, isMac()) })}`;
   const rows = query.data ? actionRows(query.data.actions) : [];
   const shown = rows.filter(r => !r.hidden), hidden = rows.filter(r => r.hidden);
   /** A place among the shown ones, as the whole list's: hidden ones keep theirs between them. */
   const placeOf = (i: number) => shown[i] ? rows.indexOf(shown[i]!) : null;
+  /** Each row's height as it is drawn now, open or closed. */
+  const heights = useRef<Record<string, number>>({});
+  const drop = (at: number, by: number) => { const all = shown.map(r => heights.current[r.id] ?? 0), to = dropPlace(all, at, by); if (to !== at && all.every(Boolean)) change.mutate({ op: "move", id: shown[at]!.id, to: placeOf(to)! }); };
   const [confirm, setConfirm] = useState<string | null>(null);
   const added = query.data?.actions.filter(a => !a.builtin).length ?? 0;
   const look = { theme, compact };
   const view = (row: ActionRowModel, i: number) => <ActionRowView key={row.id} {...look} row={row} at={i} count={shown.length} up={i > 0 ? placeOf(i - 1) : null} down={i >= 0 ? placeOf(i + 1) : null} busy={change.isPending}
-    confirming={confirm === row.id} onConfirm={v => setConfirm(v ? row.id : null)} move={place => change.mutate({ op: "move", id: row.id, to: placeOf(place)! })} onChange={op => { setConfirm(null); change.mutate(op); }} />;
+    confirming={confirm === row.id} onConfirm={v => setConfirm(v ? row.id : null)} drop={by => drop(i, by)} measured={h => { heights.current[row.id] = h; }} onChange={op => { setConfirm(null); change.mutate(op); }} />;
   return <SettingsSection title={tr("settings.actions.actions")} info={info}>
     {query.isPending && <SettingsSkeleton rows={2} control="none" c={c} label={tr("settings.actions.loadingActions", { dispatchPossessive: NEW_OF })} />}
     {query.error && <SettingsCard><SettingsAction label={tr("settings.actions.couldnTLoadActions", { dispatchPossessive: NEW_OF })} hint={errorText(query.error)} actionLabel={tr("settings.actions.retry")} onPress={() => void query.refetch()} /></SettingsCard>}
@@ -90,25 +96,25 @@ function ActionsSection({ theme, compact }: { theme: Theme; compact: boolean }) 
 }
 
 /** One action. Its handle drags it on a computer (the arrow keys move it too); it opens to Move up, Move down, Reset and Delete, for a phone and a keyboard. */
-function ActionRowView({ row, up, down, at, count, theme, compact, busy, confirming, onConfirm, onChange, move }: {
+function ActionRowView({ row, up, down, at, count, theme, compact, busy, confirming, onConfirm, onChange, drop, measured }: {
   row: ActionRowModel; /** Where one step up and down puts it; null at an end, and for a hidden one. */ up: number | null; down: number | null; at: number; count: number; theme: Theme; compact: boolean; busy: boolean; confirming: boolean;
-  onConfirm: (v: boolean) => void; onChange: (change: ActionChange) => void; /** To this place among the shown ones. */ move: (place: number) => void;
+  onConfirm: (v: boolean) => void; onChange: (change: ActionChange) => void; /** Let go this far from its place. */ drop: (by: number) => void; measured: (height: number) => void;
 }) {
   const tr = useText(); const look = { theme, compact };
   const c = theme.colors;
   const alt = isMac() ? tr("settings.actions.option") : tr("settings.actions.alt");
   const spoken = (tag: string) => tag === "⌘↵" ? tr("settings.actions.enterIn", { modifier: isMac() ? tr("settings.actions.command") : tr("settings.actions.control"), dispatch: NEW_NAME }) : tag === "⌥↵" ? tr("settings.actions.enterIn", { modifier: alt, dispatch: NEW_NAME }) : tag === "⌥⇧↵" ? tr("settings.actions.shiftEnterIn", { modifier: alt, dispatch: NEW_NAME }) : tag;
   const step = (to: number | null) => { if (to !== null && !busy) onChange({ op: "move", id: row.id, to }); };
-  const [by, setBy] = useState(0); const height = useRef(0);
-  return <View onLayout={e => { height.current = e.nativeEvent.layout.height; }} style={by ? { transform: [{ translateY: by }], zIndex: 1, backgroundColor: c.surface2 } : undefined}>
+  const [by, setBy] = useState(0);
+  return <View onLayout={e => measured(e.nativeEvent.layout.height)} style={by ? { transform: [{ translateY: by }], zIndex: 1, backgroundColor: c.surface2 } : undefined}>
     <OpenRow {...look} id={`action.${row.id}`} title={row.name} mark={<Icon name={row.icon} size={15} color={c.foreground} />}
       line={[row.description, compact ? row.scope : null, row.origin].filter(Boolean).join(" · ")} closed={at < 0 && !row.canReset && !row.canDelete}
       controls={<>
         {!compact && [row.key, row.scope].map(tag => tag && <View key={tag} accessible accessibilityLabel={spoken(tag)} style={{ borderRadius: 4, backgroundColor: c.surface2, paddingHorizontal: 6, paddingVertical: 2 }}>
-          <Text style={{ color: c.foregroundMuted, fontSize: 11 }}>{tag}</Text>
+          <Text style={{ color: c.foregroundMuted, fontSize: 11 }}>{tag === row.key ? actionKeyLabel(row.key, isMac()) : tag}</Text>
         </View>)}
         {!compact && at >= 0 && count > 1 && <DragHandle theme={theme} label={tr("settings.actions.drag", { action: row.name })} step={d => step(d < 0 ? up : down)}
-          drag={y => setBy(y)} drop={y => { setBy(0); const to = Math.max(0, Math.min(count - 1, at + Math.round(y / (height.current || 1)))); if (to !== at && !busy) move(to); }} />}
+          drag={y => setBy(y)} drop={y => { setBy(0); if (!busy) drop(y); }} />}
         <Switch {...look} label="" accessibilityLabel={tr("settings.actions.showIn", { action: row.name, dispatch: NEW_NAME })} value={!row.hidden} disabled={busy} onChange={on => onChange({ op: "hide", id: row.id, hidden: !on })} />
       </>}>
       <SubBody {...look}><View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
@@ -219,8 +225,7 @@ function BasesSection({ theme, compact }: { theme: Theme; compact: boolean }) {
   const look = { theme, compact };
   const baseOf = (id: string) => view.bases.find(b => b.projectId === id)?.base ?? "";
   const worktrees = view.projects.filter(p => p.worktree);
-  // Two projects of one name are told apart by their repository.
-  const called = (p: (typeof worktrees)[number]) => worktrees.some(x => x !== p && x.name === p.name) ? `${p.name} (${p.repo ?? p.id})` : p.name;
+  const labels = projectLabels(worktrees), called = (p: (typeof worktrees)[number]) => labels.get(p.id)!;
   const own = worktrees.filter(p => baseOf(p.id) || added.includes(p.id));
   return <SettingsSection title={tr("settings.bases.bases")} info={tr("settings.bases.theBranchANewWorktreeStartsFrom")}>
     <RowsCard theme={theme}>

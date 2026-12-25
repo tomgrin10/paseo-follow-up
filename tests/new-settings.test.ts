@@ -5,7 +5,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { BUILTIN_ACTIONS, effectiveActions, type DispatchAction } from "../shared/dispatch";
-import { actionRows, isEdited, learnedTeams, newWorkSummary, teamKey, type SettingsView } from "../shared/new-settings";
+import { actionRows, dropPlace, isEdited, learnedTeams, projectLabels, newWorkSummary, teamKey, type SettingsView } from "../shared/new-settings";
+import { settingsIndex } from "../client/settings-hints";
+import { english } from "../shared/i18n";
 import { testQueryClient } from "./support/query-client";
 import { act, create, createElement, theme } from "./support/render";
 
@@ -47,6 +49,29 @@ test("the category's line counts what's set", () => {
   assert.equal(newWorkSummary(effectiveActions(null), view()), "4 actions shown · 1 team rule · 1 base");
   assert.equal(newWorkSummary(null, view({ rules: [], bases: [] })), "No team rules");
   assert.equal(newWorkSummary(null, null), null);
+});
+
+test("a dragged row lands where it is let go, whatever is open", () => {
+  assert.deepEqual([-50, -10, 0, 10, 20, 50, 500].map(by => dropPlace([30, 30, 30, 30], 1, by)), [0, 1, 1, 1, 2, 3, 3]);
+  // The dragged one is open: twice as tall as those it passes.
+  assert.deepEqual([10, 30, 60, 90].map(by => dropPlace([60, 30, 30, 30], 0, by)), [0, 1, 2, 3]);
+  assert.deepEqual([-30, -60].map(by => dropPlace([30, 30, 60], 2, by)), [1, 0]);
+  // One on the way is open: it takes that much more to pass.
+  assert.deepEqual([20, 40, 60, 90].map(by => dropPlace([30, 60, 30, 30], 0, by)), [0, 1, 1, 2]);
+  assert.deepEqual([-20, -40].map(by => dropPlace([30, 60, 30], 2, by)), [2, 1]);
+});
+
+test("two projects never share a label", () => {
+  const p = (id: string, name: string, repo: string | null) => ({ id, name, repo });
+  const labels = projectLabels([p("a", "web", "acme/web"), p("b", "web", "acme/web"), p("c", "web", "example/web"), p("d", "web", null), p("e", "docs", "acme/docs")]);
+  assert.deepEqual([...labels.values()], ["web (acme/web, a)", "web (acme/web, b)", "web (example/web)", "web (d)", "docs"]);
+});
+
+test("the sections' info words stay in Settings search", () => {
+  assert.match(english("settings.actions.whatOffersForAnIssueALink", { dispatch: "Dispatch" }), /from the third on they are under More/);
+  const hint = (id: string) => settingsIndex(english).find(e => e.id === id)?.hint ?? "";
+  assert.match(hint("new.what-it-offers-in-this-order"), /in this order/);
+  assert.match(hint("display.sidebar"), /To reorder these rows/);
 });
 
 type Node = { type: unknown; props: Record<string, unknown> };
@@ -130,20 +155,32 @@ test("on a computer an action drags by its handle, and the arrow keys on it move
   let r!: ReturnType<typeof create>;
   await act(async () => { r = create(createElement(QueryClientProvider, { client: testQueryClient() }, createElement(NewWorkCategory, { theme, compact: false }))); }); await tick();
   const ids = list.map(a => a.id), shown = list.filter(a => !a.hidden);
+  // The keys as this computer writes them (the tests run as Linux), on the rows and in the section's info.
+  const words = (text: string) => r.root.findAll(n => typeof n.type === "string" && n.props.children === text).length;
+  assert.ok(words("Ctrl ↵") && !words("⌘↵"), "never a Mac's key on another computer");
+  assert.match(String(r.root.findAll(n => n.props.title === "What it offers, in this order")[0]!.props.info), /shown for an issue is Ctrl ↵, the second Alt ↵, the third Alt ⇧↵\.$/);
   const handle = (name: string) => byLabel(r, `Drag to move ${name}`)[0]!.props as Record<string, (e: unknown) => void>;
   const sent = () => rpcCalls.filter(c => c.name === "follow.set-dispatch-actions").map(c => (c.input as { change: unknown }).change);
   const key = (k: string) => ({ key: k, preventDefault() {} }), at = (clientY: number) => ({ button: 0, pointerId: 1, clientY, preventDefault() {}, currentTarget: {} });
   rpcCalls.length = 0;
   await act(async () => { handle(shown[1]!.name).onKeyDown!(key("ArrowUp")); }); await tick();
   assert.deepEqual(sent().at(-1), { op: "move", id: shown[1]!.id, to: ids.indexOf(shown[0]!.id) }, "past the hidden one, to the shown one's place");
-  const row = r.root.findAll(n => typeof n.type === "string" && typeof n.props.onLayout === "function" && n.findAll(x => x.props.accessibilityLabel === `Drag to move ${shown[0]!.name}`).length > 0).at(-1)!;
-  await act(async () => { (row.props.onLayout as (e: unknown) => void)({ nativeEvent: { layout: { height: 30 } } }); });
+  const tall = async (name: string, height: number) => {
+    const row = r.root.findAll(n => typeof n.type === "string" && typeof n.props.onLayout === "function" && n.findAll(x => x.props.accessibilityLabel === `Drag to move ${name}`).length > 0).at(-1)!;
+    await act(async () => { (row.props.onLayout as (e: unknown) => void)({ nativeEvent: { layout: { height } } }); });
+  };
+  for (const a of shown) await tall(a.name, 30);
   for (const [ev, y] of [["onPointerDown", 10], ["onPointerMove", 50], ["onPointerUp", 70]] as const) await act(async () => { handle(shown[0]!.name)[ev]!(at(y)); });
   await tick();
   assert.deepEqual(sent().at(-1), { op: "move", id: shown[0]!.id, to: ids.indexOf(shown[2]!.id) }, "two rows down");
   const n = sent().length;
   for (const [ev, y] of [["onPointerDown", 10], ["onPointerUp", 13]] as const) await act(async () => { handle(shown[0]!.name)[ev]!(at(y)); });
   assert.equal(sent().length, n, "a press that goes nowhere sends nothing");
+  const dragged = async (i: number, by: number) => { for (const [ev, y] of [["onPointerDown", 10], ["onPointerMove", 12], ["onPointerUp", 10 + by]] as const) await act(async () => { handle(shown[i]!.name)[ev]!(at(y)); }); await tick(); return sent().at(-1); };
+  await tall(shown[0]!.name, 60); // the dragged one is open
+  assert.deepEqual(await dragged(0, 60), { op: "move", id: shown[0]!.id, to: ids.indexOf(shown[2]!.id) }, "past two closed rows");
+  await tall(shown[0]!.name, 30); await tall(shown[1]!.name, 60); // one on its way is open
+  assert.deepEqual(await dragged(0, 60), { op: "move", id: shown[0]!.id, to: ids.indexOf(shown[1]!.id) }, "past the open row only");
   r.unmount();
 });
 

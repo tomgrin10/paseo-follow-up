@@ -254,7 +254,7 @@ Settings → Dispatch has four sections. It reads `follow.dispatch-actions` and 
 opens and never polls; every change goes through `follow.set-dispatch-actions` and `follow.set-dispatch-settings`, the
 RPCs the agent tools `set_dispatch_actions` and `set_dispatch_settings` run.
 
-- **Actions**: every action in Dispatch's order, with its key (↵ for the first shown for an issue, ⌥↵ for the second), "PRs
+- **Actions**: every action in Dispatch's order, with its key (⌘↵, ⌥↵ and ⌥⇧↵ for the first three shown for an issue, Ctrl and Alt off a Mac), "PRs
   only", "Edited" or "Added by an agent". Each row moves up or down and shows or hides; an edited built-in has Reset to
   built-in, an added one has Delete (asked twice). Reset all to built-in restores the shipped list.
 - **Where work goes**: the no-team rule ("The project you used last" or "Ask which project"), each team's rule (change
