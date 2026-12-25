@@ -1,15 +1,15 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { Image, Platform, ScrollView, View, useWindowDimensions, type GestureResponderEvent } from "react-native";
+import { Image, Platform, View, useWindowDimensions, type GestureResponderEvent } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { Pressable, Text } from "./text";
 import { useKeyboard } from "./keyboard";
 import { useTopInset } from "./kit";
 import { inkOn, withAlpha } from "./theme";
 import { FILL, FullWindow } from "./full-window";
-import { KEY_BOX, boxAt, boxFromDrag, composerSpot, fitImage, nudgeBox, type FracBox, type ViewedImage } from "../shared/image-fit";
+import { KEY_BOX, VIEWER_ROOM, boxAt, boxFromDrag, composerSpot, fitImage, nudgeBox, type FracBox, type ViewedImage } from "../shared/image-fit";
 import { boxKey } from "../shared/prs-keys";
 import { boxWhere } from "../shared/pr-review";
-import { STABLE_GUTTER } from "./scroll-gutter";
+import { Zoomable, zoomsHere } from "./zoomable";
 import { hoverTitle } from "./hover-title";
 import { useText } from "./i18n";
 export type { ViewedImage };
@@ -45,20 +45,19 @@ export function ImageViewer({ image, onClose, draw }: { image: ViewedImage; onCl
   useEffect(() => { (close.current as unknown as { focus?: () => void } | null)?.focus?.(); }, []);
   // A phone opens to look (zoom and pan, as before); its Comment turns drawing on and pauses the zoom.
   const [drawing, setDrawing] = useState(!!draw && !phone);
-  const zoomable = Platform.OS === "ios" && !drawing;
   if (draw && drawing) return <FullWindow onClose={onClose}><DrawLayer image={image} draw={draw} size={{ width, height }} phone={phone} inset={inset} onClose={onClose} onStop={phone ? () => setDrawing(false) : null} closeRef={close} /></FullWindow>;
   const picture = <Image source={{ uri: image.url }} accessibilityLabel={image.label} accessibilityIgnoresInvertColors resizeMode="contain" style={{ width, height, borderRadius: phone ? 0 : 6 }} />;
   return <FullWindow onClose={onClose}><View role="dialog" aria-modal aria-label={image.label} accessibilityViewIsModal style={{ ...FILL, paddingTop: inset, alignItems: "center", justifyContent: "center" }}>
     {/* The backdrop closes on a click anywhere, the image included; it is not a second button for screen readers. */}
     <Pressable accessible={false} focusable={false} importantForAccessibility="no" onPress={onClose} style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.9)" }} />
-    {zoomable
-      ? <ScrollView style={[STABLE_GUTTER, { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }]} contentContainerStyle={{ flexGrow: 1, paddingTop: inset, alignItems: "center", justifyContent: "center" }} maximumZoomScale={4} minimumZoomScale={1} centerContent showsHorizontalScrollIndicator={false} showsVerticalScrollIndicator={false}>
-        <Pressable accessible={false} onPress={onClose}>{picture}</Pressable>
-      </ScrollView>
+    {zoomsHere()
+      ? <Zoomable top={inset + VIEWER_ROOM[phone ? "phone" : "desktop"].top} bottom={VIEWER_ROOM[phone ? "phone" : "desktop"].bottom} onTap={onClose}>{picture}</Zoomable>
       : <View pointerEvents="none" style={{ marginTop: phone ? 36 : 0 }}>{picture}</View>}
+    {/* A zoomed image runs under the status bar and the X: both stay readable on a bright one. */}
+    {zoomsHere() && inset > 0 && <View pointerEvents="none" style={{ position: "absolute", top: 0, left: 0, right: 0, height: inset, backgroundColor: "rgba(0,0,0,0.65)" }} />}
     <Pressable {...hoverTitle(tr("cards.iconLabel.closeImage"), close)} accessibilityRole="button" accessibilityLabel={tr("cards.iconLabel.closeImage")} onPress={onClose} hitSlop={8}
       style={state => ({ position: "absolute", top: inset + (phone ? 8 : 12), right: phone ? 8 : 12, width: phone ? 44 : 36, height: phone ? 44 : 36, borderRadius: 8, alignItems: "center", justifyContent: "center",
-        backgroundColor: state.pressed ? "rgba(255,255,255,0.18)" : (state as { hovered?: boolean }).hovered ? "rgba(255,255,255,0.1)" : "transparent" })}>
+        backgroundColor: state.pressed ? "rgba(255,255,255,0.18)" : (state as { hovered?: boolean }).hovered ? "rgba(255,255,255,0.1)" : zoomsHere() ? "rgba(0,0,0,0.65)" : "transparent" })}>
       <Icon name="X" size={phone ? 22 : 18} color="#ffffff" />
     </Pressable>
     {draw && <View style={{ position: "absolute", left: 0, right: 0, bottom: 24, alignItems: "center" }}>
