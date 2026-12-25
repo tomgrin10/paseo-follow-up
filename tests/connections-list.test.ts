@@ -140,6 +140,14 @@ test("connections: under GitHub, each account only Follow-up uses has Remove, an
       assert.ok(d.shows(/on dev-box until this has run there: gh auth switch --hostname github.com --user alice$/));
       asked.length = 0; await d.press(/^Try again$/); assert.deepEqual(asked[0], { action: "restore" });
     });
+    // The computer's own login may be the very thing that stopped working: said then too.
+    view = { ...base, login: "refused", accounts: [], added: [], canAdd: null, putBack: "gh auth switch --hostname github.com --user alice" };
+    const off = await drawn(createElement(GithubSignIn, { theme, compact: true, place: "add" }));
+    try {
+      await off.seen("the sign-in", () => off.shows("Sign in"));
+      assert.ok(off.shows(/on dev-box until this has run there: gh auth switch --hostname github.com --user alice$/), "what to put right, while GitHub is off");
+      assert.ok(!off.shows("Add another account"));
+    } finally { await off.unmount(); }
   } finally { writeOpen("brief.github", false); }
 });
 
