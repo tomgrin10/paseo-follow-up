@@ -14,7 +14,7 @@ export const toolsHash = (tools: readonly ReadTool[]) =>
   createHash("sha256").update(JSON.stringify(tools.map(t => [t.name, t.props, t.required, t.params ?? null]).sort((a, b) => String(a[0]).localeCompare(String(b[0]))))).digest("hex").slice(0, 16);
 
 export type AskPlan = SourcePlan;
-export type AskResult = { at: string; items: AskItem[]; calls: AskCall[]; error: string | null; plan: AskPlan | null; /** It waits for room in the hour's budget (`error` says so too): nothing failed. */ held?: { until: string; why: string } };
+export type AskResult = { at: string; items: AskItem[]; calls: AskCall[]; error: string | null; plan: AskPlan | null; /** It waits for room in the hour's budget (`error` says so too): nothing failed. */ held?: { until: string; why: string; retry: boolean } };
 export type AskDeps = {
   tools: SourceDirectory;
   jobs: AiJobs;
@@ -39,7 +39,7 @@ export async function askSource(d: AskDeps, server: string, opts: AskOpts): Prom
   const at = new Date(opts.now).toISOString();
   // A read or a job that waits for room holds the whole ask: part of a morning is never taken for all of it.
   let held: HeldError | null = null;
-  const fail = (error: string, plan: AskPlan | null = null, calls: AskCall[] = []): AskResult => ({ at, items: [], calls, error: held?.message ?? error, plan, ...(held ? { held: { until: held.until, why: held.message } } : {}) });
+  const fail = (error: string, plan: AskPlan | null = null, calls: AskCall[] = []): AskResult => ({ at, items: [], calls, error: held?.message ?? error, plan, ...(held ? { held: { until: held.until, why: held.message, retry: held.retry } } : {}) });
   try {
     // A tool whose name says it changes things is never offered, even when the server doesn't mark it.
     const tools = (await d.tools.serverTools(server)).filter(t => !isWriteShaped(t.name));

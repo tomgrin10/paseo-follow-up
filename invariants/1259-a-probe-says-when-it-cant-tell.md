@@ -12,6 +12,12 @@
    and with the same server fingerprint in their logs (`PROBE-FINGERPRINT`, `scripts/server-fingerprint.mjs --print`),
    never by a commit message or a guess, and then all of them, whatever they read, cancelled runs' finished pairs too.
 
+   **Reading age** (`a-probe-reads-both-trees-at-one-age`): both trees' forced floor is asked for only once the worker is
+   `PROBE_FLOOR_AGE_S` (12 min) old (`--floor-min-age`, passed by `scale-probe.yml` alone; no PR check waits), so
+   start-up work is over on both sides, and the age is printed. Before 2026-12-25 it was read whenever the idle window
+   ended, 6 to 17 min after the start, each side at its own time. The two ways never count together: another probe's pair pools only when
+   both its floors were read at that age, and once a commit has one such pair, its own younger ones drop out.
+
    **Rounds**: every finished probe is judged, a round too (`every-finished-probe-is-judged`, invariant 992), and the judge's `next-round` job starts the next one only on can't tell, unless main has moved to other shipped
    code, a later commit is being read, or a round already runs. They wait in the two probe slots, behind a release's own.
    A lost pair can leave the rounds under `PROBE_MAX_PAIRS`: the commit then gets one top-up round (`PROBE_MAX_RUNS`).

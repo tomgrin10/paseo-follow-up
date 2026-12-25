@@ -1,2 +1,0 @@
-- An update that went in while Paseo's connection dropped is no longer shown as failed. Follow-up checks which version runs, watches it as usual and goes back to the old one if it doesn't work.
-- A bug report now says why the last update failed.

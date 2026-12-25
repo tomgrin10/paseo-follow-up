@@ -1,1 +1,0 @@
-- Code blocks in Follow-up copy the way Paseo's own do: a small icon in the corner when you point at the block, always there on a phone.
