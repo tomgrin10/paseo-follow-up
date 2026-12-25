@@ -29,7 +29,7 @@ test("a hold shows once it has lasted a day, with since when, why and until when
   const w = await world(t);
   await w.pass(23 * HOUR); assert.deepEqual([w.long(), w.told], [[], []], "not before a day");
   w.hold = usage(93); await w.pass(HOUR);
-  assert.deepEqual(w.long(), [{ since: START, why: usage(93).why, until: iso(START + 90 * HOUR), jobs: ["summaries"] }]);
+  assert.deepEqual(w.long(), [{ since: START, why: usage(93).why, until: iso(START + 90 * HOUR), retry: false, jobs: ["summaries"] }]);
   assert.equal(w.told.length, 1);
   assert.match(w.told[0]!.text, /^\[Follow-up\] Background AI work \(Summaries\) has waited since Tue 11:00\. The Claude account background work uses is at 93% of its weekly limit\. It continues at about Sat 05:00\./);
   assert.doesNotMatch(w.told[0]!.text, /@/);
@@ -86,6 +86,16 @@ test("with no reset known, a worker stopped past the next ask keeps since when, 
   let ms = 0; w.limitOf = () => ({ reason: "usage", why: usage(91).why, until: iso(w.now + 30 * MINUTE + ms++), retry: true });
   await w.pass(23 * HOUR); w.restart(); w.now += HOUR; await w.pass(10 * MINUTE);
   assert.deepEqual(w.long().map(h => [h.since, h.jobs]), [[from, ["summaries", "ranker"]]]); assert.equal(w.told.length, 1);
+  assert.match(w.told[0]!.text, /No reset time is known; Follow-up checks again at about /); assert.doesNotMatch(w.told[0]!.text, /It continues|until when/);
+});
+
+test("a new hold behind the limit of an old one joins it: the old one's start and message stand", async t => {
+  const w = await world(t); w.hold = null; await w.pass(10 * MINUTE); const from = w.now + 10 * MINUTE;
+  w.used = [{ provider: "claude", model: "haiku", jobs: ["summaries"] }, { provider: "claude", model: "sonnet", jobs: ["ranker"] }];
+  w.limitOf = model => model === "sonnet" ? usage(95, iso(START + 60 * HOUR)) : null; await w.pass(25 * HOUR); assert.equal(w.told.length, 1);
+  // The whole week fills now, and resets later than the model's own limit.
+  w.limitOf = () => usage(92); await w.pass(HOUR);
+  assert.deepEqual(w.long().map(h => [h.since, h.jobs]), [[from, ["summaries", "ranker"]]]); assert.equal(w.told.length, 1);
 });
 
 test("with no reset known, the hourly budget answering for longer than the next ask doesn't hide it", async t => {
@@ -114,10 +124,12 @@ test("Home hears when a day-long hold starts to show and when it clears, and not
 
 test("the work named is the work that is on: Sources with nothing for AI to read isn't Compass", async () => {
   const role = async (r: "about" | "ranker") => ({ provider: "claude", model: r === "about" ? "haiku" : "sonnet" });
-  const on = { summaries: true, compass: true, asks: true, ranker: true };
+  const on = { summaries: true, compass: true, asks: true, ranker: true, oneHost: true };
   assert.deepEqual(await agentsUsed(on, role), [{ provider: "claude", model: "haiku", jobs: ["summaries", "compass", "morning"] }, { provider: "claude", model: "sonnet", jobs: ["ranker"] }]);
   assert.deepEqual((await agentsUsed({ ...on, compass: false, asks: false }, role))[0]!.jobs, ["summaries"]);
-  assert.deepEqual(await agentsUsed({ summaries: false, compass: false, asks: false, ranker: false }, role), []);
+  assert.deepEqual(await agentsUsed({ ...on, summaries: false, compass: false, asks: false, ranker: false }, role), []);
+  // Another host has the Assistant: only Summaries runs here (one-assistant-on-one-host).
+  assert.deepEqual(await agentsUsed({ ...on, oneHost: false }, role), [{ provider: "claude", model: "haiku", jobs: ["summaries"] }]);
 });
 
 test("no Assistant yet: it hears once there is one", async t => {
@@ -130,7 +142,7 @@ test("the Activity page heads with it, in Right now, with the way to pick anothe
   const ai = usageStats([], { period: "window", now, window: null, machineWindowCostUsd: null, autoTurnsPerHour: 6, ctx: { overseerModel: "", rankerCadence: 60, summariesCap: 60, saved: {} as never, compassCadence: null, on: {}, enable_auto_sends_default: false, workspaces: {} } } as never);
   const page = (aiHolds: AiHold[]) => followUpActivity({ period: "window", now, from: now - HOUR, jobs: [], on: {}, ai, github: null, log: [], workspaces: 3, aiHolds,
     machine: { rssMb: 64, cpuPct: 0.4, paseoMemoryPct: 40, hostCpuPct: 12, level: "ok", spans: [] } });
-  const p = page([{ since: START, why: usage(91).why, until: iso(START + 90 * HOUR), jobs: ["summaries"] }]);
+  const p = page([{ since: START, why: usage(91).why, until: iso(START + 90 * HOUR), retry: false, jobs: ["summaries"] }]);
   assert.deepEqual(p.jobs.filter(j => j.held).map(j => [j.id, j.held]), [["summaries", "waits: AI limit"]]);
   // The page is in the device's zone: whatever it is here, the day and time are that zone's.
   const local = (ms: number) => resetLabel(iso(ms), now)!;
@@ -138,6 +150,10 @@ test("the Activity page heads with it, in Right now, with the way to pick anothe
   assert.equal(p.headline.line, `The Claude account background work uses is at 91% of its weekly limit. It continues at about ${local(START + 90 * HOUR)}.`);
   assert.deepEqual(p.attention.map(a => [a.tone, a.since, a.action?.kind]), [["hold", START, "settings"]]);
   assert.equal(p.tiles.now.line, "1 held");
+  // No reset known: the time is the next check, never the end; and it moves with each check, the row doesn't.
+  const unknown = (until: number) => page([{ since: START, why: usage(91).why, until: iso(until), retry: true, jobs: ["summaries"] }]);
+  assert.equal(unknown(now + 30 * MINUTE).headline.line, `The Claude account background work uses is at 91% of its weekly limit. No reset time is known; Follow-up checks again at about ${local(now + 30 * MINUTE)}.`);
+  assert.equal(unknown(now + 30 * MINUTE).attention[0]!.key, unknown(now + 40 * MINUTE).attention[0]!.key);
   assert.equal(page([]).attention.length, 0);
   assert.equal(activityTone([], {}, true), "hold");
 });

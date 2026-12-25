@@ -4250,7 +4250,7 @@ export default function contribute(host: PluginServerContext) {
       const [summaries, sources, ranker] = await Promise.all([summariesOn(), gate("compass:read"), rankerOn()]);
       // Sources on isn't work for AI yet: a source has to be on that Compass takes notes from, or that is asked.
       const [reads, asks] = sources ? await Promise.all([compass?.extracts(), briefSources?.asks()]) : [];
-      return agentsUsed({ summaries, compass: !!reads, asks: !!asks, ranker }, role => agentSettings.role(role));
+      return agentsUsed({ summaries, compass: !!reads, asks: !!asks, ranker, oneHost: oneHost() }, role => agentSettings.role(role));
     },
   });
   // Pre-write overviews for what's in Needs you, so opening one there is instant. Every 10 minutes, capped per day.

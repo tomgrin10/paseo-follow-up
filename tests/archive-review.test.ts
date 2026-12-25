@@ -667,9 +667,11 @@ test("a held weekly run shows the reset as it is now, and an unknown one doesn't
   until = "2026-01-10T09:10:00.000Z"; await ticks(1);
   assert.equal((await w.review.view())!.reason, `${why} It continues at about Sat 09:10.`, "ten minutes is a change too");
   // No reset known: "until" is half an hour from now, each time it is asked.
-  const kept = async () => JSON.parse(await readFile(join(w.dir, "archive-review.json"), "utf8")).run.account.until as string;
-  w.ai.hold = async () => ({ reason: "usage", why, until: new Date(w.now + 30 * 60_000).toISOString(), retry: true });
-  w.now = at("2026-01-10T09:10:00Z"); await ticks(1); const said = await kept(); await ticks(20); assert.equal(await kept(), said);
+  const { w: u, ticks: later } = await weekly(t, ["a", "b"], 1_000); let asked = 0;
+  const kept = async () => { const { run } = JSON.parse(await readFile(join(u.dir, "archive-review.json"), "utf8")); return [run.state, run.account.until]; };
+  u.ai.under = async () => true; u.ai.hold = async () => { asked++; return { reason: "usage", why, until: new Date(u.now + 30 * MINUTE).toISOString(), retry: true }; };
+  await later(1); const said = await kept(); assert.deepEqual(said, ["running", "2026-01-05T09:30:00.000Z"]);
+  await later(20); assert.equal(asked, 21, "asked on each tick"); assert.deepEqual(await kept(), said);
 });
 
 test("work that starts again while a run waits takes its workspace off the run, unread", async t => {

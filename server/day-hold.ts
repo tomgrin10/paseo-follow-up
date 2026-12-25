@@ -20,11 +20,14 @@ type Job = { provider: string; model: string | null };
 /** An agent, and which of the Activity page's jobs run on it. */
 export type UsedAgent = Job & { jobs: JobId[] };
 
-/** What the background work that is on runs on: Summaries, the sources' notes and asks on one role, AI priority on its own. */
-export async function agentsUsed(on: { summaries: boolean; compass: boolean; asks: boolean; ranker: boolean }, role: (role: "about" | "ranker") => Promise<Job>): Promise<UsedAgent[]> {
-  const about: JobId[] = [...(on.summaries ? ["summaries" as const] : []), ...(on.compass ? ["compass" as const] : []), ...(on.asks ? ["morning" as const] : [])];
+/**
+ * What the background work that is on runs on: Summaries, the sources' notes and asks on one role, AI priority on its own.
+ * `oneHost`: whether the one-host jobs run here (one-assistant-on-one-host); on another host only Summaries does.
+ */
+export async function agentsUsed(on: { summaries: boolean; compass: boolean; asks: boolean; ranker: boolean; oneHost: boolean }, role: (role: "about" | "ranker") => Promise<Job>): Promise<UsedAgent[]> {
+  const about: JobId[] = [...(on.summaries ? ["summaries" as const] : []), ...(on.oneHost && on.compass ? ["compass" as const] : []), ...(on.oneHost && on.asks ? ["morning" as const] : [])];
   const out: UsedAgent[] = [];
-  for (const [id, jobs] of [["about", about], ["ranker", on.ranker ? ["ranker"] : []]] as ["about" | "ranker", JobId[]][]) if (jobs.length) { const { provider, model } = await role(id); out.push({ provider, model, jobs }); }
+  for (const [id, jobs] of [["about", about], ["ranker", on.oneHost && on.ranker ? ["ranker"] : []]] as ["about" | "ranker", JobId[]][]) if (jobs.length) { const { provider, model } = await role(id); out.push({ provider, model, jobs }); }
   return out;
 }
 
@@ -58,7 +61,9 @@ export class DayHolds {
       // The hour's own budget answers first, so it says nothing about the account: what was known stands; with no reset known, it asks again when the budget is back.
       const is = hold?.reason === "usage" ? { provider: job.provider, models: [job.model], since: was?.since ?? now, why: hold.why, until: hold.until, retry: !!hold.retry, told: was?.told ?? false } : hold && was ? { ...was, models: [job.model], ...(was.retry ? { until: hold.until } : {}) } : null;
       const same = is && next.find(k => k.provider === is.provider && (k.until === is.until || k.retry && is.retry && k.why === is.why));
-      if (same) { same.jobs = [...new Set([...same.jobs, ...jobs])]; same.models = [...new Set([...same.models, ...is!.models])]; } else if (is) next.push({ ...is, jobs });
+      // Two that end up behind one limit are one from then on: the older start, and what was told stays told.
+      if (is && same) Object.assign(same, { jobs: [...new Set([...same.jobs, ...jobs])], models: [...new Set([...same.models, ...is.models])], since: Math.min(same.since, is.since), told: same.told || is.told });
+      else if (is) next.push({ ...is, jobs });
     }
     this.holds = next;
     const shows = this.long().length > 0;
@@ -67,11 +72,11 @@ export class DayHolds {
     await this.d.store.mutate(f => { f.holds = next.map(({ jobs: _, ...k }) => k); });
   }
   /** The holds that have lasted a day, as the last check found them. */
-  long(): AiHold[] { return this.holds.filter(k => this.lasted(k) && Date.parse(k.until) > this.now()).map(({ since, why, until, jobs }) => ({ since, why, until, jobs })); }
+  long(): AiHold[] { return this.holds.filter(k => this.lasted(k) && Date.parse(k.until) > this.now()).map(({ since, why, until, retry, jobs }) => ({ since, why, until, retry, jobs })); }
   private lasted(k: Kept) { return this.now() - k.since >= LONG_HOLD_MS; }
   private async tell(k: Kept & { jobs: JobId[] }): Promise<void> {
     const now = this.now(), timeZone = await this.d.timeZone();
     await this.d.tell(`[Follow-up] Background AI work (${k.jobs.map(id => JOB_LABEL[id]).join(", ")}) has waited since ${resetLabel(new Date(k.since).toISOString(), now, timeZone)}. ${heldSentence(k, now, timeZone)} `
-      + "What they ask for themselves still runs. Tell the developer once, in one or two short sentences: what waits, until when, and that they can pick another agent for it in Settings → Agents. Change nothing yourself.", `ai-hold:${k.provider}:${k.models[0] ?? ""}:${k.since}`);
+      + `What they ask for themselves still runs. Tell the developer once, in one or two short sentences: what waits, ${k.retry ? "that no reset time is known" : "until when"}, and that they can pick another agent for it in Settings → Agents. Change nothing yourself.`, `ai-hold:${k.provider}:${k.models[0] ?? ""}:${k.since}`);
   }
 }

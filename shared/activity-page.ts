@@ -119,9 +119,10 @@ export function sinceWords(at: number, now: number): string {
 const plural = (n: number, one: string, many = `${one}s`) => `${countWords(n)} ${n === 1 ? one : many}`;
 
 /** Background AI work an account's limit has held for a day or more (server/day-hold.ts). */
-export type AiHold = { since: number; why: string; until: string; /** The jobs that wait. */ jobs: readonly JobId[] };
-/** Why and until when, as a sentence of its own: without the "Waiting:" a row starts with. */
-export const heldSentence = (h: Pick<AiHold, "why" | "until">, now: number, timeZone?: string) => `${cap(h.why.replace(/^Waiting: /, ""))} It continues at about ${resetLabel(h.until, now, timeZone)}.`;
+export type AiHold = { since: number; why: string; until: string; /** No reset is known: `until` is when it is asked again. */ retry: boolean; /** The jobs that wait. */ jobs: readonly JobId[] };
+/** Why and until when, as sentences of their own: without the "Waiting:" a row starts with. */
+export const heldSentence = (h: Pick<AiHold, "why" | "until" | "retry">, now: number, timeZone?: string) =>
+  `${cap(h.why.replace(/^Waiting: /, ""))} ${h.retry ? "No reset time is known; Follow-up checks again" : "It continues"} at about ${resetLabel(h.until, now, timeZone)}.`;
 
 export type ActivityInput = {
   period: UsagePeriod; now: number;
@@ -157,7 +158,7 @@ export function followUpActivity(i: ActivityInput): ActivityPage {
   if (i.machine.level !== "ok") attention.push({ key: "machine", tone: "hold", since: memorySpan?.from ?? now,
     what: `Paseo is short on memory${i.machine.paseoMemoryPct !== null ? ` (${i.machine.paseoMemoryPct}%)` : ""}`,
     doing: i.machine.level === "critical" ? "Background work and extras are paused until memory comes back under 85%" : "Background work waits until Paseo's memory is under 75%", action: null });
-  for (const h of i.aiHolds ?? []) attention.push({ key: `ai:${h.since}:${h.until}`, tone: "hold", since: h.since, what: "Background AI work is waiting",
+  for (const h of i.aiHolds ?? []) attention.push({ key: `ai:${h.since}:${h.jobs.join("+")}`, tone: "hold", since: h.since, what: "Background AI work is waiting",
     doing: heldSentence(h, now).replace(/\.$/, ""), action: { kind: "settings", label: "Open Settings → Agents" } });
   for (const id of JOB_IDS) {
     const j = run(id);

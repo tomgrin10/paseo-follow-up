@@ -171,6 +171,22 @@ test("AI priority held: a reset that moved closer is shown and kept to", async t
   w.full = false; await w.pass(() => ranker.tick(), 30 * MINUTE); assert.equal(reads, 2, "at 11:30, not an hour after 11:00");
 });
 
+test("AI priority held: a ranking that ends while the hold is being kept isn't undone by it", async t => {
+  const dir = await tempDir(t, "again-rank-race-"), w = world(() => ({ priorities: [] })), none = async () => [];
+  const ranker = new Ranker({ directory: dir, jobs: w.jobs, priorities: new PriorityStore(dir), workstreams: none, enabled: async () => true, now: () => w.now, log: () => {}, role: async () => ({ ...await w.role(), dailyCap: 9, maxPromptChars: 60_000, cadenceMinutes: 480 }),
+    clock: async () => ({ timeZone: "UTC", workdays: [...EVERY_DAY] }), sources: { linear: none, slack: none, github: async () => [{ repo: "example/app", number: 7, title: "Export", url: "https://github.com/example/app/pull/7", author: "bob" }], planning: async () => null } } as never);
+  await ranker.tick(); w.now += HOUR;
+  // The hold's read of the state is slow: it has the old one in hand while the developer's own ranking runs.
+  const state = ranker.state.bind(ranker), hold = w.jobs.hold.bind(w.jobs); let slow = false, go = () => {}, reading = () => {};
+  const gate = new Promise<void>(r => { go = r; }), read = new Promise<void>(r => { reading = r; });
+  w.jobs.hold = async (...a) => { const h = await hold(...a); w.jobs.hold = hold; slow = true; return h; };
+  ranker.state = async () => { const s = await state(); if (slow) { slow = false; reading(); await gate; } return s; };
+  const tick = ranker.tick(); await read; w.provider = "codex";
+  const run = ranker.run({ trigger: "manual" }); for (let i = 0; i < 300; i++) await new Promise(r => setImmediate(r));
+  go(); await Promise.all([tick, run]);
+  const s = await state(); assert.deepEqual([s.last!.ok, s.last!.heldUntil, s.lastRunAt], [true, null, iso(w.now)]);
+});
+
 test("AI priority held: within the hour it asks again, reading its sources only when there is room", async t => {
   const dir = await tempDir(t, "again-rank-"), w = world(() => ({ priorities: [] })); let reads = 0;
   const none = async () => [], read = async () => { reads++; return [{ repo: "example/app", number: 7, title: "Export", url: "https://github.com/example/app/pull/7", author: "bob" }]; };
