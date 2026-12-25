@@ -1,1 +1,0 @@
-- Closing setup on one machine no longer puts away an unfinished setup on another machine you use with the same app.

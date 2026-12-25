@@ -1,1 +1,0 @@
-- On the Pull requests page, ⌘F (Ctrl+F) opens the search, like `/`. Press it again to select what you typed.

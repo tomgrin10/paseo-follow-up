@@ -88,7 +88,7 @@ background ones are held. `tests/store-agent-lane.test.ts`.
 
 **An ack never waits on the disk** (`an-ack-never-waits-on-the-disk`). No client RPC's reply waits on an fsync, and no
 read queues behind a write in flight. The settings files the developer saves (`reviewers.json`, `agents.json`,
-`pr-workflow.json`), `client-time-zone.json` and `inbox.json` keep their value in memory, validated and authoritative (a validation error still
+`pr-workflow.json`), `client-time-zone.json`, `hosts-seen.json` and `inbox.json` keep their value in memory, validated and authoritative (a validation error still
 rejects before the reply), and save through `WriteBehind` (`server/write-behind.ts`): outside the store's mutation
 queue, as `Store.flush` writes `state.json`, one write at a time of the newest value, temp file, fsync, rename. A
 failed write keeps the value, logs, and retries with backoff (1 s doubling to 30 s); from the third failed attempt
@@ -248,7 +248,8 @@ and at most `TURN_READ_CAP` entries, and the engine's and the inbox's handlers s
     re-read a dirty mark owes, which the engine tick does within 15 s. A pass about to confirm more agents than the
     agent list has pages takes that list alone, once (`listAgentsNow`).
   - An agent list counts from the moment it started: `confirmLoaded` trusts it within that tick, for 15 s at most, and
-    never for an agent that closed since. An older answer never replaces a close or a newer list.
+    never for an agent that closed since. An older answer never replaces a close or a newer list, and a list asked for
+    before a session open made an agent a contributor never takes it off (`contributorsBy`, invariant 1380).
   - Before anything that could load an agent, re-read that one agent.
 - `server/plugin-list.ts` (`PluginList`) is the one read of Paseo's plugin list (`plugin.list`): the Progress owner
   check, Send to Paseo's setup card and Follow-up's own install row share it, joined while in flight and cached for

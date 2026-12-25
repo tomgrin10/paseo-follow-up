@@ -349,9 +349,18 @@ repositories. GitHub repositories make no Graphite calls.
 resolved once, like the developer's gh wrapper: an explicit `GH_TOKEN`/`GITHUB_TOKEN`, else the account
 `~/.config/gh/account-map` names for the owner (`gh auth token --user`, run on the real gh with a dead
 `DBUS_SESSION_BUS_ADDRESS` so no keyring daemon leaks), and it's resolved again after a 401. Writes (merge, retarget,
-reviewers) still run `gh`, with the token that repository's reads use (`tokenFor`). With no map line and several
-accounts signed in, an owner is read as them in a fixed order, the login equal to the owner first, and the first
-that can see it is kept for the owner; never gh's active account (invariant 394). `FOLLOW_UP_GITHUB_API` points the client at a fake for harness runs.
+reviewers) still run `gh`. `FOLLOW_UP_GITHUB_API` points the client at a fake for harness runs.
+
+**Several accounts signed in, and no map line for the owner** (invariant 394): never gh's active account. They have a
+fixed order, the login equal to the owner first, then by name.
+- A read uses the account kept for its repository (at most `KEPT_MAX`). A repository not read yet starts with the
+  account last found for its owner, then goes through the others in order; the first that can see it is kept. Queries over several
+  repositories of an owner are one per account (`groups`), and a repository that came back empty is asked by itself next.
+- A write goes out as the first account in order that can see the repository (`settle`). When the reads found a later
+  one, the ones before it are asked first (`repos/<owner>/<name>`, at most every `PIN_REPROBE_MS`); the answer is kept for the
+  reads too. If GitHub doesn't say, a repository settled before keeps its account and the next write asks again; for any
+  other nothing is sent and the error says so. A write is never tried again as another account.
+  Seeing is all that is asked: on a public repository the first account writes, also when only a later one may merge.
 
 Every worker read shares that one client (`githubApi()`): PR polling, the deploy probe's ancestry compare
 (`server/deployments.ts`), Summary's PR read (`server/about.ts`), reviewer suggestions (`server/reviewer-config.ts`)
@@ -366,7 +375,7 @@ at a fake (`scripts/poll-cost.mjs --deploy-merged`).
 **Change-first reads** (`server/github.ts`, `shared/poll.ts`; invariant `github-reads-scale-with-change`). A full
 read costs about one GraphQL point per PR (15 PRs = 16 points), from the developer's 5000-point hourly budget that
 every agent, gt and other plugins share. So a due PR that was read in full before is first *probed*: one query per
-account for all its due PRs, across repositories, asking only scalars (`updatedAt`, head, state, base, draft,
+owner and account for all its due PRs, across repositories, asking only scalars (`updatedAt`, head, state, base, draft,
 mergeability, review decision, merge queue, auto-merge), unresolved thread ids and check counts by state
 (`checkRunCountsByState`, `statusContextCountsByState`). That is about three requests per PR, so 100 PRs cost 3
 points (measured with `rateLimit(dryRun:true)`). The full read runs only for PRs whose probe moved something it
@@ -434,7 +443,8 @@ stand in instead of errors.
   flight per token. Every failed read is logged (`[follow-up] GitHub read failed: <repo> HTTP <status>: …`).
 - **Never blanks a known PR.** Any failed read (a limit, a timeout, a 5xx) keeps each PR's last known status: the last
   observation, else the stored snapshot (after a restart nothing is in memory). Only a PR never read says why it has
-  none (invariant `a-github-limit-never-blanks-a-known-pr`, `tests/github-rate-limit.test.ts`). 2026-11-12: the
+  none (invariant `a-github-limit-never-blanks-a-known-pr`, `tests/github-rate-limit.test.ts`). A PR GitHub answers it
+  can't find keeps that error beside its last status until a read works, between tries too. 2026-11-12: the
   account's GraphQL budget ran out, GitHub answered `RATE_LIMIT`, and every PR on it showed Unknown.
 - **Merged (and closed) is final.** A merged or closed PR with a known status isn't read again, not even on a cold start (closed joined merged on 2026-11-19: closed PRs were re-read every minute forever), and not
   on a Refresh either (2026-12-16, `a-full-read-never-bursts`): its deploy status comes from the deploy check, not from this read. A
@@ -1274,6 +1284,12 @@ them are one Home row, "The deploy check isn't working", whose Open Settings ope
 for agents) hides it until the check works again or its configuration changes, also over a gap with no reads. A PR already
 seen deployed stays deployed when a later read fails, so its tasks stay due. Only Cloud Run is read: a role that runs elsewhere
 reads as missing.
+
+**In a resting workspace too** (invariant 438.3, `a-resting-workspace-still-learns-its-deploy`,
+`server/resting-deploys.ts`). A resting workspace's PRs aren't read by the regular pass, so its unconfirmed deploys get
+their own look after it, every 5 minutes: each merged PR an open task waits for, and 10 of the others in turn, so a
+machine that sets up its first deploy check doesn't compare every old PR at once. It asks the deploy check and nothing
+else. A task that comes due is queued and waits for Send, or goes out once the workspace is in use again.
 
 **Is the merge in production** (invariant 438, `the-deploy-check-reads-no-diff`): one REST compare per (merge, serving
 commit), cached for good, from production to the merge, `compare/<prod>...<merge>?per_page=1`. Its diff is what the

@@ -1,1 +1,0 @@
-- Background AI work waits only when the account it runs on is near its limit, not when any of your Claude accounts is. While it waits, it says which limit and when it goes on.

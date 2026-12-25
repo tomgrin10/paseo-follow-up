@@ -1,1 +1,0 @@
-- Images you send or forward to the Assistant on Slack or Telegram now reach it as images. If one can't be fetched, you're told why.

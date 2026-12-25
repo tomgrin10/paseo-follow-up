@@ -25,13 +25,13 @@ import { FollowUpTile } from "./setup-dialog";
 import { inTurn } from "./in-turn";
 
 const SLACK = "slack-status";
-/** A line's status in the cache: with several hosts, each its own. */
 /** Why the last read failed, or null. Kept while Retry runs: a query with nothing read yet looks unread again then, and its row would go. */
 export function useReadFailure(q: { error: unknown; data: unknown; errorUpdateCount: number }): string | null {
   const last = useRef("");
   if (q.error) last.current = errorText(q.error);
   return q.error || !q.data && q.errorUpdateCount ? last.current : null;
 }
+/** A line's status in the cache: with several hosts, each its own. */
 export const lineKey = (line: string, host: LineHost | null) => ["follow-up", line, ...(host ? [host.hostId] : [])];
 /** While something is about to change by itself (connecting, waiting for the code), and while the line retries. */
 const SOON_MS = 1_500, POLL_MS = 5_000;

@@ -1,1 +1,0 @@
-- With Auto-send on, repairs for a PR go to the agent that opened it for its task, wherever it runs. The main agent gets only what that agent's one try left open.

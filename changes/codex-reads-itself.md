@@ -1,1 +1,0 @@
-- The servers you connected to Codex can be sources too, also on a machine without Claude Code. Codex reads them itself, so a read uses no model.

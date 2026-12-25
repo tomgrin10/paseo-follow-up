@@ -84,7 +84,7 @@ function readError(e: unknown): string {
 const nextCursor = (reply: string) => /next_cursor"?\s*[:=]\s*"([^"]+)"/.exec(reply)?.[1] ?? /cursor[^`\n]{0,40}`([^`]{4,200})`/.exec(reply)?.[1] ?? null;
 
 /** How a place's read ended when it didn't work: waiting for room (held-is-not-failed), or failed and why. */
-const unread = (e: unknown, why: string) => e instanceof HeldError ? { status: "paused" as const, error: e.message, heldUntil: e.until } : { status: "failed" as const, error: why };
+const unread = (e: unknown, why: string) => e instanceof HeldError ? { status: "paused" as const, error: e.message, heldUntil: e.until, heldRetry: e.retry } : { status: "failed" as const, error: why };
 
 export type FindKind = "people" | "channels" | "docs" | "file" | "trackers" | "calendars";
 
@@ -127,7 +127,7 @@ export type CompassView = {
   presets: ReturnType<typeof presetsView>;
   /** Null: Compass reads. Else the one line why it doesn't (the Summaries provider has no guard). */
   blocked: string | null;
-  places: Record<string, { status: string; readAt: string | null; at: string | null; error: string | null; heldUntil?: string | null }>;
+  places: Record<string, { status: string; readAt: string | null; at: string | null; error: string | null; heldUntil?: string | null; heldRetry?: boolean }>;
   notes: CompassNote[];
   /** The titles of the workspaces the live notes went to, so a note names where it went. */
   workspaces: Record<string, string>;
@@ -137,9 +137,14 @@ export type CompassView = {
   running: boolean;
 };
 
+/** The sources that are on and give notes. */
+const noted = (settings: CompassSettings) => settings.sources.filter(s => s.enabled && s.roles.some(r => ROLE_INFO[r].extracts));
+/** A place that becomes notes by rule, with no model. */
+const isByRule = (place: Pick<Place, "kind">) => place.kind === "calendar" || place.kind === "tracker";
+
 /** The enabled sources' held places that ask for room now (askAgainAt). */
-const heldPlaces = (settings: CompassSettings, file: Pick<CompassFile, "cursors">, now: number): string[] =>
-  settings.sources.filter(s => s.enabled).flatMap(s => s.places.map(placeKey)).filter(k => { const c = file.cursors[k]; return !!c?.heldUntil && askAgainAt(c.heldUntil, c.askedAt ?? c.readAt) <= now; });
+const heldPlaces = (settings: CompassSettings, file: Pick<CompassFile, "cursors">, now: number): Place[] =>
+  settings.sources.filter(s => s.enabled).flatMap(s => s.places).filter(p => { const c = file.cursors[placeKey(p)]; return !!c?.heldUntil && askAgainAt(c.heldUntil, c.askedAt ?? c.readAt) <= now; });
 
 /**
  * Compass (docs/compass.md): reads the places its sources name, by cursor in time order (compass-reads-only-what-was-named),
@@ -183,7 +188,7 @@ export class Compass {
     const workspaces = placed.size ? Object.fromEntries((await this.d.index().catch(() => ({ workspaces: [] as { id: string; title: string }[] }))).workspaces.filter(w => placed.has(w.id)).map(w => [w.id, w.title])) : {};
     return {
       settings, readers, presets: presetsView(readers), blocked,
-      places: Object.fromEntries(Object.entries(file.cursors).map(([k, c]) => [k, { status: c.status, readAt: c.readAt, at: c.at, error: c.error, heldUntil: c.heldUntil ?? null }])),
+      places: Object.fromEntries(Object.entries(file.cursors).map(([k, c]) => [k, { status: c.status, readAt: c.readAt, at: c.at, error: c.error, heldUntil: c.heldUntil ?? null, heldRetry: !!c.heldRetry }])),
       notes: live, workspaces, unplaced: live.filter(n => !n.match.workspace).length, lastRead: file.lastRead,
       today: { extractions: file.day?.date === today ? file.day.extractions : 0, cap: COMPASS.extractionsPerDay }, running: !!this.reading,
     };
@@ -211,6 +216,9 @@ export class Compass {
     return this.view();
   }
 
+  /** Whether a source that is on has words a model turns into notes. */
+  async extracts(): Promise<boolean> { return noted(await this.settings()).some(s => s.places.some(p => !isByRule(p))); }
+
   /**
    * The worker's 15 s loop (the-brief-has-one-timer): the morning read once a workday after the sweep time, with the
    * sweep; then the daytime read every `cadence` (1, 2 or 4 h; Off: none) while an app client is open, on workdays
@@ -220,7 +228,7 @@ export class Compass {
   async tick(): Promise<CompassFile["lastRead"] | null> {
     if (this.reading || this.d.tight?.()) return null;
     const settings = await this.settings();
-    if (!settings.sources.some(s => s.enabled && s.roles.some(r => ROLE_INFO[r].extracts))) return null;
+    if (!noted(settings).length) return null;
     const clock = await this.d.clock();
     const now = this.now();
     const z = zoned(now, clock.timeZone);
@@ -234,14 +242,20 @@ export class Compass {
       }
     }
     // What waited for room goes on once there is some, and only that: the other places were read (held-is-not-failed).
-    const held = heldPlaces(settings, file, now), role = held.length ? await this.d.role() : null;
-    const hold = role && await this.d.jobs.hold({ provider: role.provider, model: role.model });
-    // Still none: the places say what holds them now, and nothing is read.
-    if (hold) await this.d.store.mutate(f => { for (const k of held) if (f.cursors[k]) Object.assign(f.cursors[k], { heldUntil: hold.until, error: hold.why, askedAt: new Date(now).toISOString() }); });
-    else if (held.length) {
+    const held = heldPlaces(settings, file, now), free: string[] = [];
+    // A calendar or tracker becomes notes by rule: only the agent reader's own Claude can hold one, never the notes' role.
+    for (const byRule of [false, true]) {
+      const keys = held.filter(p => isByRule(p) === byRule).map(placeKey);
+      if (!keys.length) continue;
+      const hold = byRule ? this.d.tools.host() === "agent" ? await this.d.tools.listingHold() : null : await this.d.role().then(r => this.d.jobs.hold({ provider: r.provider, model: r.model }));
+      // Still none: the places say what holds them now, and nothing is read.
+      if (hold) await this.d.store.mutate(f => { for (const k of keys) if (f.cursors[k]) Object.assign(f.cursors[k], { heldUntil: hold.until, heldRetry: !!hold.retry, error: hold.why, askedAt: new Date(now).toISOString() }); });
+      else free.push(...keys);
+    }
+    if (free.length) {
       // The hold is spent before the read, so one that ends early never comes round again on every tick.
-      await this.d.store.mutate(f => { for (const k of held) if (f.cursors[k]) f.cursors[k].heldUntil = null; });
-      return this.read("held", { only: held });
+      await this.d.store.mutate(f => { for (const k of free) if (f.cursors[k]) f.cursors[k].heldUntil = null; });
+      return this.read("held", { only: free });
     }
     const period = cadenceMs(settings.cadence);
     if (!period || !this.d.appOpen?.() || z.hour < COMPASS.dayStartHour || z.hour >= COMPASS.dayEndHour) return null;
@@ -313,7 +327,7 @@ export class Compass {
     const file = await this.d.store.read();
     const cursor = file.cursors[key];
     const setCursor = (patch: Partial<CompassFile["cursors"][string]> & { status: CompassFile["cursors"][string]["status"] }) =>
-      this.d.store.mutate(f => { const was = f.cursors[key]; f.cursors[key] = { at: was?.at ?? cursor?.at ?? null, readAt, error: null, hash: was?.hash ?? null, seen: was?.seen ?? [], stat: was?.stat ?? null, heldUntil: null, askedAt: null, ...patch }; });
+      this.d.store.mutate(f => { const was = f.cursors[key]; f.cursors[key] = { at: was?.at ?? cursor?.at ?? null, readAt, error: null, hash: was?.hash ?? null, seen: was?.seen ?? [], stat: was?.stat ?? null, heldUntil: null, heldRetry: false, askedAt: null, ...patch }; });
     if (place.kind === "tracker" || place.kind === "calendar") {
       // Structured places become notes by rule, with no model: they use none of the day's extractions.
       try { return place.kind === "tracker" ? await this.readTracker(source, place, settings, index, cursor, trigger, setCursor) : await this.readCalendar(source, place, index, setCursor); }

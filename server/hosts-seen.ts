@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { hostsSeenSchema, seenKey, type HostsSeen } from "../shared/hosts-seen";
-import { atomic } from "./overseer";
+import { WriteBehind } from "./write-behind";
 
 /**
  * the-hosts-card-updates-every-host-to-one-version (invariant 493). What the app last saw of every host's Follow-up
@@ -17,9 +17,10 @@ export const hostsSeenNow = (): HostsSeen | null => latest;
 
 export class HostsSeenStore {
   private loaded: Promise<void> | null = null;
-  private writing: Promise<void> = Promise.resolve();
   private readonly path: string;
-  constructor(directory: string) { this.path = join(directory, "hosts-seen.json"); }
+  /** an-ack-never-waits-on-the-disk: the app's hand-over is answered from memory and saved behind it. */
+  readonly persist: WriteBehind<HostsSeen>;
+  constructor(directory: string) { this.path = join(directory, "hosts-seen.json"); this.persist = new WriteBehind({ path: this.path, encode: v => JSON.stringify(v) }); }
 
   load(): Promise<void> {
     return this.loaded ??= readFile(this.path, "utf8").then(text => {
@@ -34,11 +35,9 @@ export class HostsSeenStore {
   async set(next: HostsSeen): Promise<void> {
     await this.load();
     if (latest && seenKey(latest) === seenKey(next)) { latest = { ...latest, at: next.at }; return; }
-    latest = next;
-    const value = next;
-    this.writing = this.writing.then(() => atomic(this.path, value)).catch(error => console.warn(`[follow-up] hosts-seen.json: ${String((error as Error)?.message ?? error)}`));
-    await this.writing;
+    latest = next; this.persist.set(next);
   }
+  flush(): Promise<void> { return this.persist.flush(); }
 
   /** Tests only. */
   static reset(): void { latest = null; }
