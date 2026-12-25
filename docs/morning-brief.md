@@ -509,6 +509,7 @@ arguments into the newer tool's, and its answer into the older JSON, so every re
 the older tools passes through untouched. The answer's `structuredContent` is read when the host passes it on, else its
 text: an outline, one space a level, with values neither quoted nor escaped. A page is found by `skip`, so an issue that
 leaves the queue mid-walk can move another past it: the sweep's lookup puts that one back, as any missed read.
+Its search is a filter: New's words each have to be in the title or the description, in any order (`wordsFilter`).
 
 | Recipe | Required tools | Adds | Default |
 | --- | --- | --- | --- |

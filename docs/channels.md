@@ -217,6 +217,8 @@ until a message arrives and reaches whichever agent the developer routed to.
 - **Once per key.** The agent passes its own `key`; the worker keys it by sender (`agent:<id>:<key>`) and keeps the
   last 500 sends in `inbound.json`. The same key again returns the first send (`duplicate`) and sends nothing. A
   failed send throws and records nothing, so the agent can call again with the same key.
+- **Only with the lock.** While the previous worker still holds `worker.lock`, the lines are its own: sends, `telegram_act`,
+  `slack_act` and the token boxes are refused, and only the status answers (invariant 1366).
 - **Who gets it.** `to` is a paired person's name (or user id, when two share one). Without it, the only paired person;
   with several, nothing is sent and the refusal names them ([below](#who-asked)).
 - **Replies go to the Assistant.** The sent message is remembered with its sender and its words, and the developer's

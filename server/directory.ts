@@ -114,6 +114,31 @@ export class DaemonDirectory {
   /** Reads of agents in flight, each with the agents that closed since it started: its answer may predate the close. */
   private closedDuring = new Set<Set<string>>();
   private subagents = new Map<string, { tick: number; running: boolean }>();
+  /**
+   * An older list never takes an agent off (an-older-list-never-drops-a-contributor): the agents a session open made
+   * contributors (index.server.ts), each with the last list asked for by then. A detach sends no event, so any list up
+   * to that one may still show the agent as another's child. `appliedList`: the newest list a scan was applied from.
+   * In memory only: after a restart the first list decides.
+   */
+  private joins = new Map<string, { workspaceId: string; order: number }>();
+  private appliedList = 0;
+  contributorJoined(agentId: string, workspaceId: string): void { this.joins.set(agentId, { workspaceId, order: this.lists }); }
+  /** Whether a join still waits for a list asked for after it, for tests. */
+  joinsPending(): boolean { return this.joins.size > 0; }
+  /**
+   * How a scan on these agent rows settles a workspace's contributors when it is applied, which can be long after its
+   * list was asked for: `listed`, plus each one `current` still has that joined since. Only the list's own request dates
+   * it; events and single-agent reads that patch its rows don't.
+   */
+  contributorsBy(agents: DirectoryRows["agents"]): (workspaceId: string, listed: string[], current: readonly string[]) => string[] {
+    const order = agents === this.rows?.agents ? this.agentList.order : 0;
+    return (workspaceId, listed, current) => {
+      if (order < this.appliedList) return [...current];
+      this.appliedList = order;
+      for (const [id, join] of this.joins) if (join.order < order) this.joins.delete(id);
+      return [...listed, ...current.filter(id => !listed.includes(id) && this.joins.get(id)?.workspaceId === workspaceId)];
+    };
+  }
   tickStarted(): void { this.tick++; this.subagents.clear(); }
   /** Whether the agent rows were listed during this engine tick. */
   listedThisTick(): boolean { return this.tick > 0 && this.agentList.tick === this.tick; }
@@ -328,6 +353,7 @@ export class DaemonDirectory {
     this.count("fetch_agent_request");
     const agent = (await client.fetchAgent(id))?.agent ?? null;
     if (agent) this.gone.delete(id); else this.gone.add(id);
+    if (!agent || agent.archivedAt) this.joins.delete(id);
     if (agent) { settle([{ agent }]); this.onAgentsSeen([agent]); }
     // A helper is never remembered as an archived agent either: nothing names it (background-only-workspaces-never-list).
     if (agent?.archivedAt && !isBackgroundAgent(agent)) this.remember(agent);
@@ -396,7 +422,7 @@ export class DaemonDirectory {
   permissionResolved(agentId: string, requestId: string): void {
     this.patch(agentId, a => { a.pendingPermissions = a.pendingPermissions.filter(p => (p as { id?: string })?.id !== requestId); });
   }
-  agentArchived(agentId: string, at: string): void { this.patch(agentId, a => { a.archivedAt = at; this.remember(a); }); }
+  agentArchived(agentId: string, at: string): void { this.joins.delete(agentId); this.patch(agentId, a => { a.archivedAt = at; this.remember(a); }); }
   agentClosed(agentId: string): void {
     for (const closed of this.closedDuring) closed.add(agentId);
     this.patch(agentId, markClosed);

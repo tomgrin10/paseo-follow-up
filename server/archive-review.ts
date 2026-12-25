@@ -316,9 +316,9 @@ export class ArchiveReview {
       if (weekly) {
         // Asked before the digest is made: a held run reads no chat.
         const hold = await this.hold(this.sizes.get(next.workspaceId));
-        // Not on every tick: with no reset known, "until" moves on with the clock. One that became known or unknown is said.
-        const was = run.account, is = hold?.account, turned = was && is && is.retry !== was.retry;
-        if (hold?.reason !== (run.held ?? undefined) || is?.why !== was?.why || turned || was && Date.parse(was.until) <= this.now()) await this.holds(run.id, hold);
+        // Not on every tick: with no reset known, "until" moves on with the clock. A known one that moved a minute is said, and so is one that became known or unknown.
+        const was = run.account, is = hold?.account, moved = was && is && (is.retry !== was.retry || !is.retry && Math.abs(Date.parse(is.until) - Date.parse(was.until)) >= 60_000);
+        if (hold?.reason !== (run.held ?? undefined) || hold?.account?.why !== was?.why || moved || was && Date.parse(was.until) <= this.now()) await this.holds(run.id, hold);
         if (hold) return;
       }
       if (!await this.readOne(run, next)) return;
