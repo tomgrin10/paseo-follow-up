@@ -1,4 +1,3 @@
-import { english } from "../shared/i18n";
 import type { PluginClientContext, PluginSidebarItemContribution, PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { useSettings } from "@getpaseo/plugin/client";
 import { displayFeed } from "../shared/contracts";
@@ -27,11 +26,6 @@ import { useAppLocale, useText } from "./i18n";
 import { recallLastKnown, registerLastKnown } from "./last-known";
 import { ACTIVE_LABEL, ACTIVE_WINDOWS, activeWindows, type ActiveWindow } from "../shared/home-arrange";
 import { type Display, subscribeDisplay, publishDisplay, type DisplayDoc, publishDisplayDoc, displayDoc, forgetDisplayDoc } from "./display-store";
-
-/** Where the keys change on Paseo 0.20+. */
-export const PASEO_SHORTCUTS_HINT = english("settings.display.changeTheKeyInPaseoSSettings");
-/** A key set to None on Paseo 0.20+: picked here first, since Paseo's Settings → Shortcuts lists only keys that exist. */
-export const PICK_THEN_PASEO_HINT = english("settings.display.pickAKeyHereThenChangeIt");
 
 /** A key Paseo owns: its badge, no picker. Settings search reads the picker beside it, once. */
 const KeyRow = SettingsRow;

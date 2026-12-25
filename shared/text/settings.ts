@@ -520,8 +520,8 @@ export default texts(() => ({
     },
     display: {
       "changeTheseKeys": ["Change these keys", "Settings → General → Language and keys. The last row, where Paseo owns the keys: says where to change them."],
-      "changeTheKeyInPaseoSSettings": ["Change the key in Paseo's Settings → Shortcuts.",
-        "Settings → General. Hint sentence for a keyboard-shortcut row whose binding is managed by Paseo; directs the developer to Paseo's Shortcuts settings."],
+      "changeTheKeyInPaseoSSettings": ["In Paseo's Settings → Shortcuts.",
+        "Settings → General. The line under Change these keys: the place in Paseo's own settings."],
       "pickAKeyHereThenChangeIt": ["Pick a key here, then change it any time in Paseo's Settings → Shortcuts.",
         "Settings → General. Hint sentence for an unbound keyboard-shortcut row; explains that a key must first be chosen here before Paseo lists it."],
       "alsoInHomeSDisplayMenuWorkspaces": ["Also in Home's Display menu. Workspaces that need you, are working or sending, snoozed or pinned always show.",
