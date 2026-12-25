@@ -2,9 +2,9 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { SettingsSelect } from "@getpaseo/plugin/client/ui";
 import { useRoutedRpc as useRpc } from "./fleet";
 import { Field } from "./field";
-import { Button, SubmitScope, Switch, errorText, type Theme } from "./kit";
-import { FeatureSwitch, useFeatureOn } from "./features";
-import { Lined, MoreRow, SubRow } from "./settings-rows";
+import { Button, SubmitScope, errorText, type Theme } from "./kit";
+import { FeatureSwitch } from "./features";
+import { Lined, MoreRow, SubRow, SwitchRow } from "./settings-rows";
 import { useText } from "./i18n";
 import { pushToast } from "./toast-store";
 import { displayValues, publishDisplay, subscribeDisplay } from "./display-store";
@@ -13,9 +13,9 @@ import { DECISION_ORDER, QUEUES, TRIAGE_LABELS_MAX, TRIAGE_REPOS_MAX, triageSett
 
 /**
  * Settings → Pull requests → Issue triage (docs/prs.md#issues): the feature's one switch (off by default, invariant
- * 1012), then, while it is on, the tab's settings under it: repositories, what the queue holds, label filter, which decision buttons
+ * 1012), then the tab's settings, on or off: repositories, what the queue holds, label filter, which decision buttons
  * show and look-alikes. Saved per developer in Display `issue_triage` (set_display takes it), so every device and
- * agent reads the same. Kept while the feature is off.
+ * agent reads the same.
  */
 export function IssueTriageSettings({ theme, compact }: { theme: Theme; compact: boolean }) {
   const tr = useText(); const c = theme.colors;
@@ -47,31 +47,26 @@ export function IssueTriageSettings({ theme, compact }: { theme: Theme; compact:
     const next = DECISION_ORDER.filter(x => x === d ? on : s.decisions.includes(x));
     if (next.length) save({ decisions: next });
   };
-  const on = useFeatureOn("issues");
   const NAMES: Record<Decision, string> = { mine: tr("issues.settings.button.mine"), duplicate: tr("issues.settings.button.duplicate"), not_planned: tr("issues.settings.button.not_planned"), completed: tr("issues.settings.button.completed"), agent: tr("issues.settings.button.agent") };
   // At least one button stays: the last one's switch holds.
-  const button = (d: Decision) => <Switch {...look} label="" accessibilityLabel={NAMES[d]} value={s.decisions.includes(d)} disabled={s.decisions.length === 1 && s.decisions.includes(d)} onChange={v => toggle(d, v)} />;
+  const button = (d: Decision) => ({ value: s.decisions.includes(d), disabled: s.decisions.length === 1 && s.decisions.includes(d), onChange: (v: boolean) => toggle(d, v) });
 
   return <>
     <FeatureSwitch id="issues" look={{ ...look, lead: true }} />
-    {on && <>
-      <SubRow {...look} label={tr("issues.settings.repos")} hint={tr("issues.settings.reposHint")} below={textField(tr("issues.settings.repos"), repos, setRepos, tr("issues.settings.reposPlaceholder"),
-        repoList.join(",") !== s.repos.join(","), () => save({ repos: repoList }))} />
-      <Lined {...look} sub><SettingsSelect<(typeof QUEUES)[number]> label={tr("issues.settings.queue")} value={s.queue}
-        options={[{ value: "unassigned", label: tr("issues.settings.queueUnassigned") }, { value: "open", label: tr("issues.settings.queueOpen") }]} onValueChange={v => save({ queue: v })} /></Lined>
-      <SubRow {...look} label={tr("issues.settings.labels")} hint={tr("issues.settings.labelsHint")} below={textField(tr("issues.settings.labels"), labels, setLabels, tr("issues.settings.labelsPlaceholder"),
-        list(labels, TRIAGE_LABELS_MAX).join(",") !== s.labels.join(","), () => save({ labels: list(labels, TRIAGE_LABELS_MAX) }))} />
-      <SubRow {...look} label={tr("issues.settings.lookalikes")} hint={tr("issues.settings.lookalikesHint")}>
-        <Switch {...look} label="" accessibilityLabel={tr("issues.settings.lookalikes")} value={s.lookalikes} onChange={v => save({ lookalikes: v })} />
-      </SubRow>
-      <MoreRow {...look} sub id="issues.buttons" title={`${tr("issues.settings.buttons")} · ${s.decisions.map(d => NAMES[d]).join(", ")}`} changed={DECISION_ORDER.length - s.decisions.length}>
-        {/* One row each, with static labels, so Settings search reads every button's name (invariant 268). */}
-        <SubRow {...look} label={tr("issues.settings.button.mine")} hint={tr("issues.tip.mine")}>{button("mine")}</SubRow>
-        <SubRow {...look} label={tr("issues.settings.button.duplicate")} hint={tr("issues.tip.duplicate")}>{button("duplicate")}</SubRow>
-        <SubRow {...look} label={tr("issues.settings.button.not_planned")} hint={tr("issues.tip.not_planned")}>{button("not_planned")}</SubRow>
-        <SubRow {...look} label={tr("issues.settings.button.completed")} hint={tr("issues.tip.completed")}>{button("completed")}</SubRow>
-        <SubRow {...look} label={tr("issues.settings.button.agent")} hint={tr("issues.tip.agent")}>{button("agent")}</SubRow>
-      </MoreRow>
-    </>}
+    <SubRow {...look} label={tr("issues.settings.repos")} hint={tr("issues.settings.reposHint")} below={textField(tr("issues.settings.repos"), repos, setRepos, tr("issues.settings.reposPlaceholder"),
+      repoList.join(",") !== s.repos.join(","), () => save({ repos: repoList }))} />
+    <Lined {...look} sub><SettingsSelect<(typeof QUEUES)[number]> label={tr("issues.settings.queue")} value={s.queue}
+      options={[{ value: "unassigned", label: tr("issues.settings.queueUnassigned") }, { value: "open", label: tr("issues.settings.queueOpen") }]} onValueChange={v => save({ queue: v })} /></Lined>
+    <SubRow {...look} label={tr("issues.settings.labels")} hint={tr("issues.settings.labelsHint")} below={textField(tr("issues.settings.labels"), labels, setLabels, tr("issues.settings.labelsPlaceholder"),
+      list(labels, TRIAGE_LABELS_MAX).join(",") !== s.labels.join(","), () => save({ labels: list(labels, TRIAGE_LABELS_MAX) }))} />
+    <SwitchRow {...look} label={tr("issues.settings.lookalikes")} hint={tr("issues.settings.lookalikesHint")} value={s.lookalikes} onChange={v => save({ lookalikes: v })} />
+    <MoreRow {...look} sub id="issues.buttons" title={`${tr("issues.settings.buttons")} · ${s.decisions.map(d => NAMES[d]).join(", ")}`} changed={DECISION_ORDER.length - s.decisions.length}>
+      {/* One row each, with static labels, so Settings search reads every button's name (invariant 268). */}
+      <SwitchRow {...look} label={tr("issues.settings.button.mine")} hint={tr("issues.tip.mine")} {...button("mine")} />
+      <SwitchRow {...look} label={tr("issues.settings.button.duplicate")} hint={tr("issues.tip.duplicate")} {...button("duplicate")} />
+      <SwitchRow {...look} label={tr("issues.settings.button.not_planned")} hint={tr("issues.tip.not_planned")} {...button("not_planned")} />
+      <SwitchRow {...look} label={tr("issues.settings.button.completed")} hint={tr("issues.tip.completed")} {...button("completed")} />
+      <SwitchRow {...look} label={tr("issues.settings.button.agent")} hint={tr("issues.tip.agent")} {...button("agent")} />
+    </MoreRow>
   </>;
 }

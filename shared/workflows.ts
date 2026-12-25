@@ -392,7 +392,7 @@ export function repoWorkflowLine(row: RepoWorkflowView): string {
 }
 /** The rule's sentence: whose repositories count as your own. */
 export function ruleHint(logins: readonly string[]): string {
-  return logins.length ? `Repositories under ${logins.join(", ")}. A repository's own pick wins.` : "Follow-up hasn't read your GitHub login yet, so every repository uses the workflow under Everyone else's for now.";
+  return logins.length ? `Repositories under ${logins.join(", ")}. A repository's own pick wins.` : "Follow-up hasn't read your GitHub login yet, so repositories without a pick of their own use the workflow under Everyone else's for now.";
 }
 /**
  * What setup's per-repository select writes: the shipping tool for that repository. "Auto" while the default is Auto

@@ -76,8 +76,8 @@
   chat. A second press goes back to the tab that was in front, else the view's neighbour in its pane (`view`), or hides the side panel (`side`), as Paseo's own
   side panel button does (`pressHeader`, `shared/header-press.ts`, on Paseo 0.19's workspace layout; older Paseo opens
   on every press). Follow-up's list as Paseo's sidebar view isn't a choice: Paseo lets a plugin register a sidebar view
-  but not switch to it. Settings → Display → Opening, The button in a workspace's header opens (greyed out while
-  the button is off); `set_display` sets it with `{ values: { header_button_opens: "side" } }`.
+  but not switch to it. Settings → Display → Opening, The button in a workspace's header opens, whose last
+  choice is no button; `set_display` sets it with `{ values: { header_button_opens: "side" } }`.
 - **How the Pull requests pane lists files** is the Display field `prs_files_view` (invariant 434): `list` (the default
   when absent) or `tree`. The pane's List / Tree switch writes it; `set_display` sets it with
   `{ values: { prs_files_view: "tree" } }` ([prs](prs.md#the-pull-requests-page)).
@@ -183,7 +183,7 @@
   questions, then one fold whose title is the values inside. Follow-up's own agents: one row a job with its model and
   its switch; pressing the model opens the pickers, what the job needs and costs, and its limits.
 - **Pull requests lists only what differs** (`client/shipping.tsx`, `client/reviewers.tsx`, `client/pr-stats-settings.tsx`).
-  The page's switch and Issue triage (its options open while it is on), How they ship, Reviewers and Statistics. Each of
+  The page's switch and Issue triage with its options, How they ship, Reviewers and Statistics. Each of
   the last three names the repositories set differently and ends with one search that adds another (`RepoAdd`,
   `client/repo-add.tsx`), so a long list of repositories never shows at once.
 - **Dispatch** (`client/new-settings.tsx`): its switch, then what it offers in its order (a row drags by its handle on a
@@ -196,7 +196,7 @@
   problem, what Follow-up reads and
   changes, and one fold for where reports go).
 - **Rows** (`client/settings-rows.tsx`): `RowsCard` (`none`: what it says while no row draws anything), `Row`, `OpenRow` (opens in place, kept per device by its `id`),
-  `SubRow` (one option of it) and `MoreRow` (the fold that names what is inside and counts what was changed). Settings
+  `SubRow` (one option of it), `SwitchRow` (one that is on or off) and `MoreRow` (the fold that names what is inside and counts what was changed). Settings
   search reads them as folds and settings (`scripts/settings-index.mjs`): a row whose title is data goes in `UNREAD_OK`,
   an option under it names its fold (`fold`), and `unlisted` keeps one thing's own row out of the index.
 - **Every setting has one place** (`every-setting-has-one-place`): `tests/support/settings-places.ts` names, for each
@@ -253,7 +253,9 @@ follow the Display feed, so a switch flipped anywhere takes effect live without 
   turned off stays off when the switch comes back on. Turning a part on while its switch is off is refused with the
   switch to turn on first, so nothing reads as done that isn't.
 - **Off keeps everything.** Settings, sources, notes, actions, rules and queued dispatches are kept; on again picks
-  up where it was. The settings under a switch that's off aren't drawn; agents can still change them.
+  up where it was. The settings under a switch that's off stay editable, so a feature can be set up first.
+  Dispatch is the one exception: off, its page is the switch alone (everything is kept, and agents can still change it).
+  Connections lists what reading sources found, and off reads nothing, so those rows wait for their switch too.
 - **Findable.** Settings search indexes each `FeatureSwitch` by its registry label and what it does (`scripts/settings-index.mjs`), so "Sources" or "turn off Dispatch" lands on the switch.
 - **Settings stay reachable to agents.** Off takes only the tools that do the feature's work; reading and changing its
   settings (`compass`, `set_compass`, `dispatch_actions`, `set_dispatch_settings`…) still work.

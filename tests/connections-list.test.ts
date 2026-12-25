@@ -57,6 +57,21 @@ test("connections: a row keeps its id on every page of a long list", async () =>
   } finally { await d.unmount(); }
 });
 
+test("connections: Slack stays out of Add until its switch has been read, on or off", async () => {
+  for (const on of [true, false]) {
+    let answer!: () => void; const read = new Promise<void>(res => { answer = res; });
+    rpc.reply = async name => { if (name === "follow.features") { await read; return features({ slack: on }); } return name === "follow.slack-status" ? slack : {}; };
+    const d = await drawn(createElement(serviceRow(SlackSettings), { theme, compact: false }));
+    try {
+      await d.settle();
+      assert.ok(!d.has("slack-row"), "its switch is unread, not off");
+      answer();
+      await d.seen("the row", () => d.has("slack-row"));
+      assert.equal(d.has("slack-set-up"), !on);
+    } finally { await d.unmount(); }
+  }
+});
+
 for (const [app, Card, row, setUp, status, up] of [["Slack", SlackSettings, "slack-row", "slack-set-up", "follow.slack-status", slack], ["Telegram", TelegramSettings, "telegram-row", "telegram-set-up", "follow.telegram-status", telegram]] as const) {
   const card = () => drawn(createElement(serviceRow(Card as typeof SlackSettings), { theme, compact: false }));
   test(`connections: ${app} is in neither list until its first read, then comes up connected`, async () => {
