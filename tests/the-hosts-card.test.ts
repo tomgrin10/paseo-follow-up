@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { tempDir } from "./support/store-temp-dir";
+import { tempDir, testStore } from "./support/store-temp-dir";
 import { join } from "node:path";
 import { english } from "../shared/i18n";
 import { canUpdate, goalOf, hostRow, hostsForAgent, hostsSeen, installHostRefusal, lastSeenOf, seenKey, sharedGoal, targetVersion, updateAllHosts, type HostFacts } from "../shared/hosts-card";
@@ -116,18 +116,19 @@ test("install_update { host } installs here only; another host is refused with h
   const dir = await tempDir(t, "hosts-seen-");
   try {
     HostsSeenStore.reset();
-    const store = new HostsSeenStore(dir);
+    const store = testStore(HostsSeenStore, dir);
     await store.set(seen);
     assert.equal(hostsSeenNow()?.target, "2.9.0");
     assert.match(tool.guard!({ version: "2.9.0", host: "laptop" }, "agent")!, /laptop updates itself/);
     assert.equal(tool.guard!({ version: "2.9.0" }, "agent"), null);
     assert.deepEqual(tool.toRpc!({ version: "2.9.0", host: "dev-box" }), { version: "2.9.0" });
+    await store.flush(); // saved behind the reply
     const saved = JSON.parse(await readFile(join(dir, "hosts-seen.json"), "utf8"));
     assert.equal(saved.hosts.length, 3);
     // The same summary again writes nothing new (its time aside), and a fresh store reads it back.
     await store.set({ ...seen, at: NOW + 1 });
     HostsSeenStore.reset();
-    assert.equal((await new HostsSeenStore(dir).read())?.hosts[1]?.label, "laptop");
+    assert.equal((await testStore(HostsSeenStore, dir).read())?.hosts[1]?.label, "laptop");
   } finally { HostsSeenStore.reset(); }
 });
 

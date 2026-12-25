@@ -115,6 +115,8 @@ export type TelegramChannelOptions = {
   directory: string;
   /** Where Attach Secrets writes secrets (`$PASEO_HOME/secrets`): connect reads only files under it. */
   secretsDirectory: string;
+  /** Whether this worker holds the lock (left out: yes). What is read before that isn't kept: the previous worker may still save. */
+  mine?: () => boolean;
   base?: string;
   fetch?: typeof globalThis.fetch;
   onMessage?: (message: InboundMessage) => Promise<void>;
@@ -209,12 +211,13 @@ export class TelegramChannel {
   async questions(): Promise<boolean> { return (await this.settings()).questions; }
   private async settings(): Promise<TelegramSettings> {
     if (this.settingsKept) return this.settingsKept;
+    const keep = this.o.mine?.() ?? true; // as the read starts: one that lands after the lock may still be old
     let saved: { redaction?: unknown; reactions?: unknown; questions?: unknown } = {};
     try { saved = JSON.parse(await readFile(join(this.o.directory, SETTINGS_FILE), "utf8")) ?? {}; } catch { /* none yet */ }
     const parsed = redactionSchema.safeParse(saved.redaction);
     // A change that landed while this read was out wins: a cold read never puts the old value back.
-    this.settingsKept ??= { redaction: parsed.success ? parsed.data as Redaction : REDACTION_OFF, reactions: saved.reactions !== false, questions: saved.questions === true };
-    return this.settingsKept;
+    const read = { redaction: parsed.success ? parsed.data as Redaction : REDACTION_OFF, reactions: saved.reactions !== false, questions: saved.questions === true };
+    return keep ? this.settingsKept ??= read : read;
   }
   private settingsKept: TelegramSettings | null = null;
   private settingsLock: Promise<unknown> = Promise.resolve();
@@ -472,16 +475,22 @@ export class TelegramChannel {
   /**
    * The bot's answer while pairing: through the redaction rules like every text the line sends, retried on a network
    * failure in the background (the update is done), and only through the bot that got the message: another bot
-   * connected during a retry's wait means the answer is dropped.
+   * connected during a retry's wait means the answer is dropped. One at a time per chat, in the order they were given: a
+   * first one that is retried would else come after the next ("1 try left" under "it no longer works").
    */
   private answer(chatId: number, text: string): void {
-    void (async () => {
-      const bot = await this.token();
+    const got = this.token(); got.catch(() => undefined); // now, not when its turn comes: another bot may be connected by then
+    const sent = (this.answers.get(chatId) ?? Promise.resolve()).then(async () => {
+      const bot = await got;
       const kept = bot ? await this.outgoing(text, "plain") : null; // sent without parse_mode
       if (!bot || kept === null) return;
       await withRetries(() => this.withApi((api, token) => token === bot ? api.sendMessage(chatId, kept) : Promise.resolve(null)));
-    })().catch(error => this.o.log?.(`telegram: pairing reply failed: ${String((error as Error)?.message ?? error)}`));
+    }).catch(error => this.o.log?.(`telegram: pairing reply failed: ${String((error as Error)?.message ?? error)}`))
+      .finally(() => { if (this.answers.get(chatId) === sent) this.answers.delete(chatId); });
+    this.answers.set(chatId, sent);
   }
+  /** Each chat's last answer on its way; gone once it's sent. */
+  private readonly answers = new Map<number, Promise<void>>();
 
   private async consume(updateId: number): Promise<void> {
     await this.locked(async () => { const p = await this.read(); await this.save({ ...p, consumed: [...(p.consumed ?? []), updateId].slice(-CONSUMED_KEPT) }); });
@@ -519,11 +528,12 @@ export class TelegramChannel {
   }
   private async read(): Promise<Pairing> {
     if (this.pairing) return this.pairing;
+    const keep = this.o.mine?.() ?? true; let read: Pairing = { ...EMPTY };
     try {
       const p = JSON.parse(await readFile(join(this.o.directory, PAIRING_FILE), "utf8")) as Pairing;
-      this.pairing = p?.version === 1 ? { ...EMPTY, ...p, dropped: p.dropped ?? EMPTY.dropped, paired: Array.isArray(p.paired) ? p.paired : [], consumed: Array.isArray(p.consumed) ? p.consumed : [] } : { ...EMPTY };
-    } catch { this.pairing = { ...EMPTY }; }
-    return this.pairing;
+      if (p?.version === 1) read = { ...EMPTY, ...p, dropped: p.dropped ?? EMPTY.dropped, paired: Array.isArray(p.paired) ? p.paired : [], consumed: Array.isArray(p.consumed) ? p.consumed : [] };
+    } catch { /* none yet */ }
+    return keep ? this.pairing ??= read : read; // a save that landed meanwhile wins, as in settings()
   }
   /** Disk first, then memory: a failed write never leaves someone paired (or an update consumed) in memory only. */
   private async save(p: Pairing): Promise<void> {

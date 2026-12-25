@@ -1,0 +1,1 @@
+- While you pair Telegram, the bot's replies arrive in the order you wrote, also on a bad connection.

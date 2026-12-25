@@ -1,1 +1,0 @@
-- Connect Linear, Slack and your calendar from one card, in Settings → Sources or the Assistant. With Claude, Connect opens claude.ai and the card turns green by itself once Follow-up can read the tool.

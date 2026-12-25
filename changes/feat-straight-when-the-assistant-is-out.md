@@ -1,1 +1,0 @@
-- On Slack and Telegram, when your Assistant is still out after ten minutes, an agent's answer or decision comes to you directly, marked as such. Your Assistant is told, so you don't get it twice.

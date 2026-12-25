@@ -1,1 +1,0 @@
-- The weekly archive review now notices a new file inside a folder git ignores, and keeps that workspace. A folder too big to check is named on its row, so you decide.
