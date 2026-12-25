@@ -117,8 +117,9 @@ Answer a question right from its row, with a few seconds to Undo. When an agent 
 it into its row or its card in the agent's chat: it's saved to a file on the agent's machine, and the agent only gets
 the path. A command an agent asks you to run has Copy and Open in terminal, which types it into a terminal tab for you
 to check and run. A text you need to send yourself sits whole on the item, with Copy text. Every item takes a reply,
-in words or just an image. When an agent's conversation is full, Compact and continue makes room and sends again what
-it couldn't read.
+in words or just an image. Images need an agent whose provider takes them; the field tells you before you send. When an
+agent's conversation is full, Compact and continue makes room and sends again what it couldn't read. Images in those
+messages aren't sent again, and very long text is cut.
 
 Finished work leaves on its own terms: once every PR merged or closed, no agent is at work, nothing is armed or
 unanswered and git holds nothing unsaved, a workspace reads Finished and joins Ready to archive, where Archive N
