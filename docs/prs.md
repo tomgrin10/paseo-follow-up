@@ -240,6 +240,29 @@ GitHub row link to it.
   Try again. Cancel and the worker's stop end `gh`.
 - **Agents.** No tool reaches it and the code is in no view, log or status an agent reads.
 
+#### Another account
+
+Inside the GitHub row, once a login works: Add another account signs in one more, for Follow-up alone (invariant 1404,
+`server/github-accounts.ts`). Agents and the terminal keep the computer's own.
+
+- **Where it lives.** One gh folder for each account, `gh/<login>/` in Follow-up's data folder, with gh's normal storage: the
+  keyring, or a file in that folder where there is none. Its token is always asked of gh. Reads try the computer's
+  accounts first, except for an owner of the same name (`ownerOrder`).
+- **The computer's gh stays as it is.** gh's keyring has one entry that every gh folder shares, the active account's
+  token, which gh extensions read (`gh auth token --secure-storage`). A sign-in or sign-out in our folder changes it. So
+  right after each one `gh auth switch --user <the account active there now>` runs in the computer's own folder, which
+  writes it back. `gh/put-back.json` is there from before the change until that worked; a worker that finds it on start
+  runs the switch, and keeps an account whose sign-in had finished. If the switch fails, the row says so with the command.
+- **When not.** gh before 2.75.0 (its plain `gh auth token` could show the new account), a `GH_TOKEN` or
+  `GITHUB_TOKEN`, or an active account gh has no token for: nothing is started.
+- **An account the computer has** isn't added. gh keeps one token for each account in the keyring, so signing in to it
+  again leaves the computer with the new one. If the computer signs in later to one of ours, Remove deletes only
+  our folder. If the computer signs that account out, ours goes with it, and its row says to add it again.
+
+`tests/github-add-account.test.ts` shows it with the real `gh` on a keyring of its own (`tests/support/gh-lab.ts`), comparing
+hashes: sign-in, removal, a worker killed half way, a switch by the person meanwhile, a login kept in gh's file, and the
+same account signed in on the computer later. It skips where gh, D-Bus or GNOME's keyring is missing.
+
 `tests/github-signin.test.ts` runs the real `gh`, in a temporary folder, against an invented GitHub.
 Review scene: `node scripts/screenshots.mjs --only github-signin` (and `github-signin-variable`).
 

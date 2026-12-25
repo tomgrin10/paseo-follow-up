@@ -625,7 +625,7 @@ export const onboardingChecksRpc = defineRpc({ name: "follow.onboarding-checks",
  * stands, check it again, start gh's one-time-code sign-in, or stop it. The person's own press: no agent tool reaches
  * it, and the code is in this answer alone.
  */
-export const githubSignInRpc = defineRpc({ name: "follow.github-signin", input: lazySchema(() => z.strictObject({ action: z.enum(["read", "check", "start", "cancel"]) })), output: githubSignInSchema });
+export const githubSignInRpc = defineRpc({ name: "follow.github-signin", input: lazySchema(() => z.strictObject({ action: z.enum(["read", "check", "start", "cancel", "add", "remove", "restore"]), /** `remove`: which account of Follow-up's own. */ login: z.string().max(100).optional() })), output: githubSignInSchema });
 /**
  * Send to Paseo on the pull request (shared/send-to-paseo.ts): whether its plugin is installed, running and paired with
  * Chrome. Read while setup's card or the Settings section is on screen, cached 10 s; `fresh` is Check again.

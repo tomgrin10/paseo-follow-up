@@ -15,6 +15,8 @@ const { ConnectionsCategory } = await import("../client/connections");
 const { InputRows } = await import("../client/morning-brief-settings");
 const { OpenRow } = await import("../client/settings-rows");
 const { SlackSettings } = await import("../client/slack-settings");
+const { GithubSignIn } = await import("../client/github-signin");
+const { writeOpen } = await import("../shared/settings-nav");
 const { TelegramSettings } = await import("../client/telegram-settings");
 const { rpc } = await import("./support/native/plugin-client.mjs" as string) as { rpc: { reply: (name: string, input: unknown) => unknown } };
 
@@ -88,6 +90,34 @@ for (const [app, Card, row, setUp, status, up] of [["Slack", SlackSettings, "sla
     } finally { await d.unmount(); }
   });
 }
+
+test("connections: under GitHub, each account only Follow-up uses has Remove, and one row adds another with the code in place", async () => {
+  const asked: unknown[] = [], base = { login: "on", looking: false, computer: "dev-box", accounts: ["alice"], added: [{ login: "carol", lost: false }, { login: "dave", lost: true }], canAdd: "ok", putBack: null, step: null };
+  let view: Record<string, unknown> = base;
+  rpc.reply = async (_name, input) => { asked.push(input); return view; };
+  writeOpen("brief.github", true);
+  const shown = async (next: Record<string, unknown>, check: (d: Awaited<ReturnType<typeof drawn>>) => unknown) => {
+    view = { ...base, ...next }; const d = await drawn(createElement(GithubSignIn, { theme, compact: true, place: "connected" }));
+    try { await d.seen("the GitHub row", () => d.shows("Signed in as alice")); await check(d); } finally { await d.unmount(); }
+  };
+  const step = (state: string, more = {}) => ({ step: { state, add: true, code: null, minutes: null, login: null, why: null, ...more } });
+  try {
+    await shown({}, async d => {
+      assert.ok(d.shows("Only Follow-up uses this account.") && d.shows(/^GitHub doesn't take this sign-in/) && d.shows("Only Follow-up uses it. Agents and your terminal keep this computer's own account."));
+      asked.length = 0; await d.press(/^Remove carol$/); await d.press(/^Add$/);
+      assert.deepEqual(asked.filter(x => (x as { action: string }).action !== "read"), [{ action: "remove", login: "carol" }, { action: "add" }]);
+    });
+    await shown(step("code", { code: "ACME-1234", minutes: 14 }), d => assert.ok(d.shows("ACME-1234") && d.shows(/^Only Follow-up on dev-box uses this account/) && !d.shows(/so agents there can use it too/)));
+    await shown(step("already", { login: "alice" }), d => assert.ok(d.shows(/^alice is already signed in on this computer/)));
+    await shown(step("done", { login: "carol" }), d => assert.ok(!d.shows(/^Signed in to GitHub/) && d.has("github-on"), "the row keeps the computer's own accounts"));
+    await shown({ canAdd: "old" }, d => assert.ok(d.shows(/^Needs a newer GitHub CLI/) && d.shows("How to update")));
+    await shown({ canAdd: null }, d => assert.ok(!d.shows("Add another account"), "a token set for Paseo: no button"));
+    await shown({ putBack: "gh auth switch --hostname github.com --user alice" }, async d => {
+      assert.ok(d.shows(/on dev-box until this has run there: gh auth switch --hostname github.com --user alice$/));
+      asked.length = 0; await d.press(/^Try again$/); assert.deepEqual(asked[0], { action: "restore" });
+    });
+  } finally { writeOpen("brief.github", false); }
+});
 
 test("connections: Nothing yet waits for every first read, not only GitHub's", async () => {
   let answer!: () => void; const read = new Promise<void>(res => { answer = res; });

@@ -3,6 +3,8 @@
 // GitHub, no connection, gh stopped, a refused login, no gh. gh and GitHub are stand-ins here (the account, code and
 // tokens are invented) and no login of this computer is read. 1440 light and dark, and the phone.
 // --only github-signin-variable: the same section when GitHub refuses a GH_TOKEN Paseo was started with.
+// --only github-add-account: under a login that works, another account for Follow-up alone (docs/prs.md#another-account): the row, the code,
+// added, a gh that is too old, and a computer's gh that couldn't be put back.
 // Checks: no sideways scroll, no token on the page, no sign-in before a press. Writes github-signin.json, with the
 // pixels of what each shot is about, so scripts can draw a box around it.
 import * as fs from "node:fs/promises";
@@ -13,13 +15,18 @@ import { join } from "node:path";
 let kit;
 let gh = null;
 const GOOD = "invented-good-token", OLD = "invented-refused-token", CODE = "ACME-1234";
-const active = () => kit?.only?.some(n => n.startsWith("github-signin"));
+const active = () => kit?.only?.some(n => n.startsWith("github-signin") || n === "github-add-account");
 
 /** gh as the scene sets it: `login` is on, refused or signed-out; `next` is what the next sign-in does. It starts on: the seed's PRs are read first. */
 const fakeGh = dir => `#!/usr/bin/env node
 const fs = require("node:fs"), at = f => { try { return fs.readFileSync(${JSON.stringify(dir)} + "/" + f, "utf8").trim(); } catch { return ""; } };
 const [a, b] = process.argv.slice(2), login = at("login");
+const ours = /\\/gh\\/[^/]+$/.test(process.env.GH_CONFIG_DIR ?? ""), mine = (process.env.GH_CONFIG_DIR ?? "") + "/user";
+if (a === "--version") { console.log("gh version " + (at("version") || "2.100.0") + " (2026-09-03)"); process.exit(0); }
+if (a === "config") { const user = ours ? fs.existsSync(mine) && "carol" : "alice"; if (!user) process.exit(1); console.log(user); process.exit(0); }
 if (a !== "auth") process.exit(1);
+if (b === "switch") process.exit(at("switch") === "fails" ? 1 : 0);
+if (b === "logout") process.exit(0);
 if (b === "token") { if (login === "signed-out") process.exit(1); console.log(login === "on" ? ${JSON.stringify(GOOD)} : ${JSON.stringify(OLD)}); process.exit(0); }
 if (b === "status") { if (login !== "signed-out") console.log("github.com\\n  ✓ Logged in to github.com account alice (keyring)"); process.exit(0); }
 if (b !== "login") process.exit(1);
@@ -32,12 +39,13 @@ setInterval(() => {
   const answer = at("answer");
   if (answer === "denied") stop("failed to authenticate via web browser: access_denied");
   if (answer === "expired") stop("failed to authenticate via web browser: context deadline exceeded");
+  if (answer === "yes" && ours) { fs.writeFileSync(mine, "carol"); console.error("✓ Authentication complete.\\n✓ Logged in as carol"); process.exit(0); }
   if (answer === "yes") { fs.writeFileSync(${JSON.stringify(dir)} + "/login", "on"); console.error("✓ Authentication complete.\\n✓ Logged in as alice"); process.exit(0); }
 }, 50);
 `;
 
 export default {
-  names: ["github-signin", "github-signin-variable"],
+  names: ["github-signin", "github-signin-variable", "github-add-account"],
   review: true,
   traits: ["seed-audit-billing-email"],
   init: k => { kit = k; },
@@ -105,6 +113,18 @@ async function signInShots({ shoot, call, out, seeded, billing }) {
   try {
     gh.refuse();
     if (kit.only.includes("github-signin-variable")) { await ask("check"); await state("variable", "github-variable"); if (await gh.runs()) fail("github-signin: signed in over a GH_TOKEN"); return; }
+    if (kit.only.includes("github-add-account")) {
+      const open = page => kit.openSettingsFold(page, /GitHub's settings$/), row = id("github-add");
+      const shot = (name, marks) => state(`add-${name}`, "github-on", { marks, act: async page => { await open(page); await marks[0](page).waitFor({ timeout: 30_000 }); await marks[0](page).scrollIntoViewIfNeeded(); } });
+      if ((await ask("check")).canAdd !== "ok") fail("github-add-account: another account can't be added");
+      await shot("offer", [row]);
+      await send("add"); await step("code"); await shot("code", [row]);
+      await gh.set("answer", "yes"); await step("done"); await shot("added", [id("github-added-carol"), row]);
+      await gh.set("version", "2.74.2"); await ask("check"); await shot("old", [row]); await gh.set("version", "");
+      await gh.set("switch", "fails"); await call("follow.github-signin", { action: "remove", login: "carol" }); await shot("put-back", [id("github-put-back")]);
+      await gh.set("switch", ""); if ((await send("restore")).putBack) fail("github-add-account: Try again left the command standing");
+      return;
+    }
     await gh.set("login", "signed-out"); await ask("check");
     await state("signed-out", "github-signed-out");
     const w = seeded.workspaces.find(w => w.key === "billing");
