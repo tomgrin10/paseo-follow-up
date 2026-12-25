@@ -303,11 +303,11 @@ export class Ranker {
   private askedAt = "";
   markDue(): void { this.dueNow = true; }
 
-  /** What holds the ranking now, where that changed. It isn't a run: when it last ran stays. */
+  /** What holds the ranking now, kept each time it asks (hourly at most). It isn't a run: when it last ran stays. */
   private async stillHeld({ why, until }: { why: string; until: string }): Promise<void> {
-    const { timeZone } = await this.clock(), s = await this.state(), error = heldLine({ why, until }, this.now(), timeZone);
-    if (this.running || !s.last?.heldUntil || s.last.heldUntil === until && s.last.error === error) return;
-    await atomic(this.path, { ...s, last: { ...s.last, heldUntil: until, error } });
+    const { timeZone } = await this.clock(), s = await this.state();
+    if (this.running || !s.last?.heldUntil) return;
+    await atomic(this.path, { ...s, last: { ...s.last, heldUntil: until, error: heldLine({ why, until }, this.now(), timeZone) } });
     this.onRunChange();
   }
 
