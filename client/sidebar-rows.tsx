@@ -187,7 +187,7 @@ function SidebarRows({ theme, compact, rows }: { theme: Theme; compact: boolean;
       disabled={rows.saving} onValueChange={v => save(v === "one" ? { sidebar_rows: "one", enable_follow_up_sidebar_row: true } : { sidebar_rows: "four" })} /></Lined>
     <SubRow {...look} lead label={on.oneRow ? tr("app.sidebarRows.itsButtons") : tr("app.sidebarRows.itsRows")} hint={off && tr("app.sidebarRows.offNow", { rows: off })} below={<ChipGroup {...look} none label={label} options={picks} value={picks.filter(p => saved[p.value]).map(p => p.value)}
       // A saved choice stays (invariant 932: one row waits for Follow-up's own row). With none saved, the row each it is drawn as is saved, or ticking Follow-up would fold the rows into one.
-      onChange={next => !rows.saving && save({ sidebar_rows: rows.layout ?? (on.oneRow ? undefined : "four"), ...Object.fromEntries(picks.map(p => [FIELDS[p.value], next.includes(p.value)])) })} />} />
+      onChange={next => !rows.saving && save({ ...(on.oneRow || rows.layout ? {} : { sidebar_rows: "four" }), ...Object.fromEntries(picks.map(p => [FIELDS[p.value], next.includes(p.value)])) })} />} />
   </>;
 }
 
