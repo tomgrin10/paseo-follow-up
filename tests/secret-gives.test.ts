@@ -158,7 +158,7 @@ test("reveal is the developer's alone: no agent tool returns a value (PARITY exe
   assert.match((entry as { exempt: string }).exempt, /invariant 930/);
 });
 
-test("the eye and Copy explain themselves on hover, and Copy confirms on the button (2026-12-17, Tom: every icon explained on hover)", async () => {
+test("the eye and Copy explain themselves on hover, and Copy confirms on the button (2026-12-17: every icon explained on hover)", async () => {
   const { englishText } = await import("../shared/i18n");
   const s = englishText().cards.secret as Record<string, string>;
   assert.equal(s.showTip, "Show value");

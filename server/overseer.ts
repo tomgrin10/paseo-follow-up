@@ -19,7 +19,8 @@ import { flagHeadline } from "../shared/headline";
 import { rowFlagHeadline, tailSteps, HOME_GROUPS, type PaseoWorkspaceLite, type TailStep } from "../shared/home";
 import { isOpen as questionOpen } from "../shared/questions";
 import { classify, latestPrompt, ledgerSender, type Sources } from "./inbox-classifier";
-import { answerThere, noticeOrigin, relayPrompt, type RelayOrigin } from "../shared/relay";
+import type { ChannelId } from "../shared/channel-id";
+import { answerThere, noticeOrigin, noticeThreads, relayPrompt, type RelayOrigin } from "../shared/relay";
 import { channelOf, threadOf, threadsOf } from "../shared/channel";
 import {
   EMPTY_OVERSEER, OVERSEER_LABEL, OVERSEER_TITLE, LEGACY_OVERSEER_TITLE, approvalCovers, asksForWork, developerNote, startApproval, workRefs, startRefusal, branchFor, digestFile, forwardText, forwardedSender, linearKeys,
@@ -119,6 +120,8 @@ export type OverseerDeps = {
    * contributor). Absent (tests of the plain forward), every send is a plain forward.
    */
   relay?(input: { agentId: string; ask: string; origin: RelayOrigin | null }): Promise<{ id: string } | { refused: string }>;
+  /** Whose chat a prompt from a line came from (a-line-answers-the-person-who-asked); null when several could have written it, undefined when there is nothing to keep. */
+  asker?(channel: ChannelId, prompt: string): Promise<string | null | undefined>;
   /** The permission part of an agent's launch config (shared/launch-mode.ts), from Paseo's catalog and config. */
   launch?: HelperLaunch;
   /** The "overseer" role from Settings -> Agents. Default: Claude, newest Opus, bypass. */
@@ -315,10 +318,11 @@ export class Overseer {
     return s;
   }
 
-  /** Why it can't take a message until the developer changes something, in words for them; null when it can. */
-  async away(): Promise<string | null> {
+  /** Why it can't take a message until the developer changes something, in words for them; null when it can. `line`: said on that line, with where to connect it. */
+  async away(line?: ChannelId): Promise<string | null> {
     if (!await this.d.enabled()) return "The Assistant is off. Turn it on in Follow-up settings.";
     const host = this.d.fleet?.elsewhere();
+    if (host && line) return `Your Assistant runs on ${host} now. Connect ${line === "slack" ? "Slack" : "this bot"} there, in Follow-up's settings under Agents.`;
     return host ? `The Assistant runs on ${host}. Ask it there.` : null;
   }
 
@@ -642,7 +646,7 @@ export class Overseer {
     const items = entries.map(e => e.item);
     if (thread) {
       const texts = items.map(i => i as { type?: string; text?: unknown }).filter(i => i.type === "user_message").map(i => String(i.text ?? ""));
-      if (!texts.some(t => channelOf(t) === "slack" && threadsOf(t).includes(thread) || noticeOrigin(t)?.thread === thread)) throw new Error(`No recent message came from Slack thread ${thread}. Use the id a message's "Slack thread" line names, or leave thread out.`);
+      if (!texts.some(t => channelOf(t) === "slack" && threadsOf(t).includes(thread) || noticeThreads(t).includes(thread))) throw new Error(`No recent message came from Slack thread ${thread}. Use the id a message's "Slack thread" line names, or leave thread out.`);
       return { channel: "slack", thread };
     }
     const start = this.d.turnStart?.(agentId) ?? null;
@@ -651,9 +655,10 @@ export class Overseer {
     const text = promptFor(turn, words) ?? latestPrompt(items)?.message?.text;
     if (!text) return null;
     const channel = channelOf(text);
-    if (!channel) return noticeOrigin(text);
     const from = channel === "slack" ? threadOf(text) : null;
-    return { channel, ...(from ? { thread: from } : {}) };
+    const origin: RelayOrigin | null = channel ? { channel, ...(from ? { thread: from } : {}) } : noticeOrigin(text);
+    const chat = origin?.channel === "telegram" ? await this.d.asker?.(origin.channel, text).catch(() => undefined) : undefined;
+    return origin && chat !== undefined ? { ...origin, chat } : origin;
   }
 
   /**

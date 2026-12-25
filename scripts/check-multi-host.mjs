@@ -49,6 +49,11 @@
 //   once, #402 with B's workspace; its pane's read goes to host B's GitHub (counted per host); Open workspace on a PR
 //   page opened after the list goes to host B (14b3, `onHostB`; `--prs --open-workspace` runs only that); then the page at 1440
 //   and the phone, light and dark (14r-<size>-<scheme>), and the pane open on #402.
+// --lines: a Telegram and Slack line is connected on the Assistant's host (invariant 478, docs/channels.md#two-hosts). Each
+//   host has its own fake Telegram and Slack (tests/support); B connects both before the page opens and the Assistant is
+//   A's. Then Settings → Agents on B's route: A's cards to set up and B's own lines; A connected with the same bot, which
+//   Telegram reports as read twice; and A stopped (15<a|b|c>-<telegram|slack>-<size>-<scheme>, each entry with the
+//   `boxes` its shot is about, in pixels).
 // Shots: <out>/<mode>-<step>.png at 1440x1000, light. Prints one JSON summary (also <out>/<mode>-summary.json): per
 // surface, which seeded workspace titles it lists, by host, and any error text or console errors seen.
 // It reports what the app shows; it asserts only that the harness itself came up.
@@ -142,6 +147,10 @@ const prsHandle = (known, host) => ({ path, body }) => {
   return undefined;
 };
 const githubs = {};
+// --lines: each host's fake Telegram and Slack; every id, name and token in them is invented.
+const LINES = argv.includes("--lines");
+const LABEL = LINES ? { a: "dev-box", b: "laptop" } : { a: "host-a", b: "host-b" };
+const lines = {};
 
 const hosts = {};
 const summary = { mode, followUp: withFollowUp, paseo: null, hosts: {}, steps: [] };
@@ -191,6 +200,19 @@ async function connect(h) {
   await h.client.connect();
 }
 const call = (h, method, input) => h.client.invokePluginRpc("follow-up", method, input);
+/** --lines: both lines on one host, each with its person. */
+async function connectLines(h, slack = true) {
+  const fake = lines[h.name], alice = 7001;
+  const { status } = await call(h, "follow.telegram-token", { text: fake.telegram.token });
+  fake.telegram.push({ message: { message_id: 1, date: 1_700_000_000, chat: { id: alice, type: "private" }, from: { id: alice, is_bot: false, first_name: "Alice" }, text: `/start ${status.pairing.code}` } });
+  await waitUntil(`Telegram on ${h.name}`, async () => (await call(h, "follow.telegram-status", {})).paired.length === 1, { baseMs: 60_000 });
+  if (!slack) return;
+  await call(h, "follow.set-feature", { id: "slack", on: true });
+  for (const box of ["app", "bot"]) await call(h, "follow.slack-token", { text: fake.slack[`${box}Token`], box });
+  const { FAKE_DEVELOPER } = await import("../tests/support/fake-slack.ts");
+  await call(h, "follow.slack-act", { action: "user", user: FAKE_DEVELOPER });
+  await waitUntil(`Slack on ${h.name}`, async () => (await call(h, "follow.slack-status", {})).transport.state === "connected", { baseMs: 60_000 });
+}
 const readState = async h => JSON.parse(await fs.readFile(join(h.home, "plugin-data", "follow-up", "state.json"), "utf8").catch(() => "null"));
 
 try {
@@ -206,6 +228,10 @@ try {
     for (const name of ["a", "b"]) { const d = join(root, `github-${name}`); await fs.mkdir(d, { recursive: true }); githubs[name] = await fakeGithub({ dir: d, gh, handle: prsHandle(new Map(), name), handleGraphql: true, logins: ["fixture-kai"], active: "fixture-example" }); }
   }
 
+  if (LINES) {
+    const { fakeTelegram } = await import("../tests/support/fake-telegram.ts"), { fakeSlack } = await import("../tests/support/fake-slack.ts");
+    for (const name of ["a", "b"]) lines[name] = { telegram: await fakeTelegram(), slack: await fakeSlack() };
+  }
   for (const name of ["a", "b"]) {
     const dir = join(root, name), home = join(dir, "home"); await fs.mkdir(home, { recursive: true });
     const port = ports[name], url = `ws://127.0.0.1:${port}/ws`;
@@ -213,7 +239,7 @@ try {
     // The page is served by A; B accepts it as a browser origin.
     await fs.writeFile(join(home, "config.json"), JSON.stringify(harnessConfig({ port, webUi: name === "a", providers: { [PROVIDER]: acme }, cors: pageOrigins(ports.a) })));
     // --assistant: the Assistant runs on the fictional ACP agent (FOLLOW_UP_OVERSEER_PROVIDER, harness only).
-    const env = harnessEnv(dir, { home, ...(PRS ? { strip: githubs[name].strip } : {}), set: { ...(PRS ? { ...githubs[name].env, PATH: `${bin}:${process.env.PATH}` } : {}), PASEO_DAEMON_URL: url, PASEO_RELAY_ENABLED: "false", ...(name === "a" ? { PASEO_WEB_UI_ENABLED: "true" } : {}), ...(argv.includes("--assistant") ? { FOLLOW_UP_OVERSEER_PROVIDER: `${PROVIDER}/acme-1` } : {}), ...(argv.includes("--hosts-card") && name === "b" ? { FOLLOW_UP_UPDATES_DEMO: "1" } : {}) } });
+    const env = harnessEnv(dir, { home, ...(PRS ? { strip: githubs[name].strip } : {}), set: { ...(PRS ? { ...githubs[name].env, PATH: `${bin}:${process.env.PATH}` } : {}), PASEO_DAEMON_URL: url, PASEO_RELAY_ENABLED: "false", ...(name === "a" ? { PASEO_WEB_UI_ENABLED: "true" } : {}), ...(LINES ? { FOLLOW_UP_TELEGRAM_API: lines[name].telegram.base, FOLLOW_UP_SLACK_API: lines[name].slack.base } : {}), ...(argv.includes("--assistant") || LINES ? { FOLLOW_UP_OVERSEER_PROVIDER: `${PROVIDER}/acme-1` } : {}), ...(argv.includes("--hosts-card") && name === "b" ? { FOLLOW_UP_UPDATES_DEMO: "1" } : {}) } });
     const cli = async (...args) => JSON.parse((await exec("paseo", ["--home", home, "--json", ...args], { env, timeout: 600_000, maxBuffer: 8 << 20 })).stdout);
     const h = hosts[name] = { name, dir, home, port, url, env, cli, logFile: join(dir, "daemon.log"), followUp: withFollowUp.includes(name) };
     // --settings: the two hosts were set up differently before they met (invariant 481): each has its own default
@@ -226,7 +252,7 @@ try {
     if (h.followUp) await cli("plugin", "install", plugin);
     await connect(h);
     h.serverId = (await fs.readFile(join(home, "server-id"), "utf8")).trim();
-    summary.hosts[name] = { label: `host-${name}`, followUp: h.followUp, workspaces: TITLES[name] };
+    summary.hosts[name] = { label: LABEL[name], followUp: h.followUp, workspaces: TITLES[name] };
   }
   summary.paseo = (await exec("paseo", ["--version"], { env: hosts.a.env })).stdout.trim();
 
@@ -254,12 +280,13 @@ try {
     summary.hosts[name].serverId = h.serverId;
   }
   // --assistant: two Assistants before the app has met both hosts (A's first: the one started first stays).
-  if (argv.includes("--assistant")) for (const name of ["a", "b"]) { await call(hosts[name], "follow.overseer-start", {}); await sleep(1500); }
+  if (LINES) await connectLines(hosts.b);
+  if (argv.includes("--assistant") || LINES) for (const name of LINES ? ["a"] : ["a", "b"]) { await call(hosts[name], "follow.overseer-start", {}); await sleep(1500); }
   log("seeded", JSON.stringify(Object.fromEntries(Object.entries(hosts).map(([n, h]) => [n, h.workspaces.map(w => w.title)]))));
 
   // The page: served by A, with both hosts in its registry before the app's first script.
   const ORIGIN = `http://localhost:${ports.a}`;
-  const registry = registryValue([{ serverId: hosts.a.serverId, label: "host-a", port: ports.a }, { serverId: hosts.b.serverId, label: "host-b", port: ports.b }]);
+  const registry = registryValue([{ serverId: hosts.a.serverId, label: LABEL.a, port: ports.a }, { serverId: hosts.b.serverId, label: LABEL.b, port: ports.b }]);
   const { chromium } = createRequire(join(process.env.PLAYWRIGHT_CORE, "package.json"))("playwright-core");
   browser = await launchBrowser(chromium, { executablePath: process.env.CHROMIUM, headless: true });
   const context = await browser.newContext({ viewport: VIEWPORT, colorScheme: "light", reducedMotion: "reduce", timezoneId: "UTC", locale: "en-US" });
@@ -500,6 +527,44 @@ try {
     await step("10d-card-b-offline", "Host B stopped: its version when last seen", async () => { await goSettings(hosts.a.serverId, "projects"); await settle(4000); return hostsCard(); });
     for (const scheme of ["light", "dark"]) { await page.emulateMedia({ colorScheme: scheme }); await step(`10r-offline-${scheme}`, `B offline, ${scheme}`, async () => { await goSettings(hosts.a.serverId, "projects"); await settle(2000); return hostsCard(); }); }
     await page.emulateMedia({ colorScheme: "light" });
+  };
+  // 15. a line is connected on the Assistant's host (invariant 478, docs/channels.md#two-hosts).
+  const lineShots = async (state, what, { sizes, open = true }) => {
+    for (const [size, viewport, schemes] of sizes) for (const scheme of schemes) for (const app of ["Telegram", "Slack"]) {
+      await page.setViewportSize(viewport); await page.emulateMedia({ colorScheme: scheme });
+      await step(`${state}-${app.toLowerCase()}-${size}-${scheme}`, `${what} (${app}, ${size}, ${scheme})`, async () => {
+        if (open) await goSettings(hosts.b.serverId, "agents");
+        const headings = page.getByText(new RegExp(`^${app}( on laptop)?$`)).filter({ visible: true });
+        await headings.first().waitFor({ timeout: 60_000 });
+        await settle(1500);
+        await headings.first().evaluate(el => el.scrollIntoView({ block: "start" }));
+        await settle(500);
+        // What the shot is about, from this app's heading down (the other app's section is above it).
+        const boxes = [], from = (await headings.first().boundingBox()).y;
+        for (const marks of [headings, ...["line-on", "line-elsewhere", ...(state === "15b" && app === "Telegram" ? ["telegram-status"] : [])].map(id => page.getByTestId(id))]) for (const el of await marks.filter({ visible: true }).all()) {
+          const b = await el.boundingBox();
+          if (b && b.y >= from && b.y + b.height < viewport.height) boxes.push([b.x - 5, b.y - 5, b.width + 10, b.height + 10].map(v => Math.max(0, Math.round(v))).join(","));
+        }
+        return { titles: await headings.allInnerTexts(), boxes, overflow: await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1) };
+      });
+    }
+    await page.setViewportSize(VIEWPORT); await page.emulateMedia({ colorScheme: "light" });
+  };
+  const DESKTOP = [String(VIEWPORT.width), VIEWPORT], DESKTOP_BOTH = [...DESKTOP, ["light", "dark"]], [width, height] = "390x844".split("x").map(Number), PHONE_DARK = ["phone", { width, height }, ["dark"]];
+  const lineSteps = async () => {
+    await goSettings(hosts.b.serverId, "agents"); await settle(8000);
+    await lineShots("15a", "Settings on laptop's route: dev-box's cards to set up, and the lines laptop already had", { sizes: [DESKTOP_BOTH, PHONE_DARK] });
+    lines.a.telegram.fail("getUpdates", 409, "Conflict: terminated by other getUpdates request", 100_000);
+    const { FAKE_DEVELOPER } = await import("../tests/support/fake-slack.ts");
+    await call(hosts.a, "follow.telegram-token", { text: lines.a.telegram.token });
+    await call(hosts.a, "follow.set-feature", { id: "slack", on: true });
+    for (const box of ["app", "bot"]) await call(hosts.a, "follow.slack-token", { text: lines.a.slack[`${box}Token`], box });
+    await call(hosts.a, "follow.slack-act", { action: "user", user: FAKE_DEVELOPER });
+    await waitUntil("the conflict", async () => (await call(hosts.a, "follow.telegram-status", {})).transport.state === "conflict", { baseMs: 60_000 });
+    await lineShots("15b", "Both connected: laptop's can be disconnected in one press", { sizes: [DESKTOP_BOTH, PHONE_DARK] });
+    await goSettings(hosts.b.serverId, "agents"); await settle(4000);
+    await stopDaemon(hosts.a); await settle(6000);
+    await lineShots("15c", "dev-box stopped", { sizes: [[...DESKTOP, ["light"]]], open: false });
   };
   // 9. your-settings-are-the-same-on-every-host (invariant 481): the first-meeting card where the hosts already
   // differ (Settings and Home), what differs, the developer's pick carried to both hosts, then the one top line.
@@ -766,6 +831,8 @@ try {
   } else if (argv.includes("--dispatch")) {
     if (mode !== "both") throw new Error("--dispatch needs --follow-up both");
     await dispatchSteps();
+  } else if (LINES) {
+    await lineSteps();
   } else if (argv.includes("--assistant")) {
     if (mode !== "both") throw new Error("--assistant needs --follow-up both");
     await assistantSteps();
@@ -868,5 +935,6 @@ try {
   await browser?.close().catch(() => {});
   for (const h of Object.values(hosts)) await stopDaemon(h);
   for (const g of Object.values(githubs)) await g.close().catch(() => {});
+  for (const l of Object.values(lines)) for (const fake of Object.values(l)) await fake.close().catch(() => {});
   if (!argv.includes("--keep")) await fs.rm(root, { recursive: true, force: true }); else log(`kept ${root}`);
 }

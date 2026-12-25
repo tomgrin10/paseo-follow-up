@@ -92,7 +92,7 @@ test("slack-off-means-zero: the line is built only behind its switch, and every 
 
 test("slack-off-means-zero: Settings reads the line's status only while the switch is on", async () => {
   const src = await readFile(join(root, "client", "slack-settings.tsx"), "utf8");
-  assert.match(src, /const on = useFeature\("slack"\)\.on;/);
+  assert.match(src, /const on = useFeature\("slack", host\).on/);
   assert.match(src, /queryKey: KEY, enabled: on,/, "the status query waits for the switch");
   assert.equal([...src.matchAll(/read\(\{\}\)/g)].length, 1, "one status read, the query's");
   // A pasted token goes to the worker once, with a plain call: a React Query mutation would keep it in its cache. The
@@ -114,8 +114,8 @@ test("slack-off-means-zero: off, nothing of the line runs; a decision keeps its 
   // Assistant, which is told the thread (tests/answers-back.test.ts).
   assert.match(src, /const r = await \(await slackInbound\(\)\)\.reply\(text, key, await lineAuthor\(agentId\), route\.replyTo \?\? null, buttons\.flat\(\), plain\);/);
   // After a restart the relay is built for a decision too (it reads its saved routes), not only on a request change.
-  const decided = src.slice(src.lastIndexOf("relayDecided = async (agentId, workspaceId, questions) => {"));
-  assert.match(decided.slice(0, 900), /await \(await slackRelay\(\)\)\.routeFor\(agentId, requests\)/);
+  const decided = src.slice(src.indexOf("const slackAsked = async (agentId: string) => {"));
+  assert.match(decided.slice(0, 900), /\(await slackRelay\(\)\)\.routeFor\(agentId, requests\)/);
   assert.doesNotMatch(decided.slice(0, 900), /!slackRelayMade/);
   // Back on, work left from before runs through the same gated path.
   assert.match(src, /void slackRelayChanged\(\)\.catch/);

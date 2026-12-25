@@ -125,7 +125,7 @@ test("detection runs gt never and caches: one probe per repository until Check a
   } finally { await f.close(); }
 });
 
-test("Tom's setup (fakes): gt on PATH, Graphite sign-in, a gt-initialised repo opened from a worktree resolves to Graphite", async () => {
+test("a Graphite setup (fakes): gt on PATH, Graphite sign-in, a gt-initialised repo opened from a worktree resolves to Graphite", async () => {
   const root = fileTempDir("follow-tom-");
   try {
     const bin = join(root, "bin"); await mkdir(bin);
@@ -133,7 +133,7 @@ test("Tom's setup (fakes): gt on PATH, Graphite sign-in, a gt-initialised repo o
     await mkdir(join(root, "config", "graphite"), { recursive: true });
     await writeFile(join(root, "config", "graphite", "user_config"), JSON.stringify({ authToken: "synthetic" }));
     // The main checkout has gt's repo config; Paseo's project may point at a worktree whose .git is a file.
-    const repo = join(root, "acme-poc"); await mkdir(join(repo, ".git", "worktrees", "wt"), { recursive: true });
+    const repo = join(root, "parcel-tracker"); await mkdir(join(repo, ".git", "worktrees", "wt"), { recursive: true });
     await writeFile(join(repo, ".git", ".graphite_repo_config"), JSON.stringify({ trunk: "main" }));
     await writeFile(join(repo, ".git", "worktrees", "wt", "commondir"), "../..\n");
     const worktree = join(root, "wt"); await mkdir(worktree);
@@ -143,14 +143,14 @@ test("Tom's setup (fakes): gt on PATH, Graphite sign-in, a gt-initialised repo o
 
     const environment = { PATH: `/nonexistent:${bin}`, XDG_CONFIG_HOME: join(root, "config"), HOME: root };
     const store = testStore(PrWorkflowStore, join(root, "data"), fsProbe(environment));
-    store.paths = async () => new Map([["acme/acme-poc", [worktree]], ["tomgrin10/plain", [plain]]]);
-    assert.equal(await store.workflow("acme/acme-poc"), "graphite");
-    assert.equal((await store.view(["acme/acme-poc"], true)).gt.signedIn, true);
+    store.paths = async () => new Map([["acme/parcel-tracker", [worktree]], ["tomgrin10/plain", [plain]]]);
+    assert.equal(await store.workflow("acme/parcel-tracker"), "graphite");
+    assert.equal((await store.view(["acme/parcel-tracker"], true)).gt.signedIn, true);
     assert.equal(await store.workflow("tomgrin10/plain"), "github");
     // Same machine without gt on PATH: everything is GitHub.
     const bare = testStore(PrWorkflowStore, join(root, "data2"), fsProbe({ ...environment, PATH: "/nonexistent" }));
     bare.paths = store.paths;
-    assert.equal(await bare.workflow("acme/acme-poc"), "github");
+    assert.equal(await bare.workflow("acme/parcel-tracker"), "github");
     // No checkout registered as a Paseo project: a tracked workspace's working directory for that repository is
     // looked at next. The project's plain checkout comes first, the workspace's gt-initialised worktree still wins.
     const fallback = testStore(PrWorkflowStore, join(root, "data3"), fsProbe(environment));

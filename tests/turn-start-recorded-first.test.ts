@@ -6,6 +6,7 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import type { HowTo as HowToType } from "../server/how-to";
 import type { StoppedPrompts as StoppedPromptsType } from "../server/stopped-prompts";
+import type { TaskUpdates as TaskUpdatesType } from "../server/task-updates";
 import { fakeServer, hangingHost, HUNG_TOOLS, type Registered } from "./support/hanging-host";
 import { until } from "./support/until";
 
@@ -65,10 +66,14 @@ async function worker(t: test.TestContext) {
   let noted = () => {}; let endNoted = Promise.resolve();
   const settle = StoppedPrompts.prototype.turnEnded;
   t.mock.method(StoppedPrompts.prototype, "turnEnded", function (this: StoppedPromptsType, ...args: Parameters<typeof settle>) { if (args[0] === held) noted(); return settle.apply(this, args); });
+  // Which agents' task updates heard of a turn's start (a stopped turn's update is told again unless a new turn took it).
+  const { TaskUpdates } = await import("../server/task-updates"); const updatesHeard: string[] = []; const heard = TaskUpdates.prototype.turnStarted;
+  t.mock.method(TaskUpdates.prototype, "turnStarted", function (this: TaskUpdatesType, ...args: Parameters<typeof heard>) { updatesHeard.push(args[0]); return heard.apply(this, args); });
   const directory = host.directory; await mkdir(join(directory, "hook-state"), { recursive: true });
   return {
     waiting: () => until(async () => /Waiting/.test((await Promise.race([call("follow.list", {}), new Promise<null>(r => setTimeout(() => r(null), 100))]) as { error?: string } | null)?.error ?? ""), "the worker waits for the lock", 60_000),
     readEarly: () => readEarly,
+    updatesHeard: (id: string) => updatesHeard.filter(x => x === id).length,
     unlock: async () => { const gone = once(holder, "exit"); holder.kill("SIGKILL"); await gone; await until(() => owned, "the worker has the lock", 20_000); },
     said: (id: string) => sent.filter(s => s.to === id).map(s => s.text),
     checks: (id: string) => sent.filter(s => s.to === id && s.text.startsWith("Follow-up turn-end check:")).length,
@@ -101,7 +106,7 @@ test("a turn whose end overtakes a slow start handler is checked like any other"
   for (const id of ["before", "after", "synced", "later"]) await w.follow(id);
 
   await t.test("its start handled just after its end: the check goes out", async () => {
-    const turn = await w.shortTurn("before"); await turn.noted; await turn.start(); await turn.end;
+    const turn = await w.shortTurn("before", async () => assert.equal(w.updatesHeard("before"), 1, "the task updates know of the start while a later handler still waits")); await turn.noted; await turn.start(); await turn.end;
     await until(() => w.checks("before") > 0, "the check of that turn is sent", 10_000);
   });
   await t.test("its start handled after the check was queued: it isn't taken for a newer turn's, so the check isn't dropped", async () => {

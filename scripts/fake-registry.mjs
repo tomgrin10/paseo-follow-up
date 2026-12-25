@@ -22,6 +22,7 @@ export function fakeRegistry({ name: NAME, registryId: REGISTRY_ID, tarballs, ta
     // Paseo's plugin registry (PASEO_PLUGIN_REGISTRY): the install document for the reviewed pin.
     if (url === `/plugins/${REGISTRY_ID}.json`) {
       const t = tarballs.get(pin.version);
+      if (!t) { res.writeHead(503); return void res.end(); } // a list that can't answer
       return json({ id: REGISTRY_ID, artifact: { kind: "npm", package: NAME, version: pin.version, resolved: `${base()}tarballs/${pin.version}.tgz`, integrity: t.integrity } });
     }
     let m = /^\/paseo-follow-up\/(.+)$/.exec(url); if (m && tarballs.has(m[1])) return json(versionDoc(m[1]));

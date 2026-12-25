@@ -28,7 +28,8 @@ export const textHash = (text: string) => createHash("sha256").update(text).dige
 /** Where the workspace text a session was given is recorded, relative to the data directory. */
 export const promptRecordPath = (agentId: string) => `hook-state/prompt-${agentId}.json`;
 /** `offered`: the text of an open not yet known to have launched (server/prompt-offers.ts); `hash` is what was given. */
-export type PromptRecord = { hash: string; at: number; offered?: string };
+/** `told`: a session without a system prompt got its whole text in a tool result (PromptOffers.carry). */
+export type PromptRecord = { hash: string; at: number; offered?: string; told?: true };
 
 /** The role and Wait texts (shared/agent-text.mjs), the ones the hook adds too. */
 export type BridgeTexts = { needsYouInstruction?: string; actionInstruction?: string; overseerInstruction?: string; waitInstruction?: string; backgroundWorkInstruction?: string };
@@ -89,14 +90,15 @@ export const INSTRUCTIONS_TOOL = "follow_session_instructions";
 /**
  * Follow-up's instructions as a tool: its description is in the agent's context on every turn (tool lists reach ACP
  * agents through Paseo's MCP), and it tells the agent to read them first. The text is what the system prompt would
- * have carried, fixed at session open like a system prompt.
+ * have carried, fixed at session open like a system prompt. An agent that never calls it gets the text with its first
+ * other Follow-up result (`read` says it did call it).
  */
-export function instructionsTool(text: string): AgentToolDefinition {
+export function instructionsTool(text: string, read?: () => Promise<unknown>): AgentToolDefinition {
   return {
     name: INSTRUCTIONS_TOOL,
     description: "Follow-up's instructions for this session. Call this once at the start of the session and again after compaction, before any other follow_ tool, and follow what it returns.",
     input: z.object({}).strict(),
-    execute: () => ({ text }),
+    execute: async () => { await read?.().catch(() => undefined); return { text }; },
   };
 }
 export type PromptDeps = {
@@ -112,6 +114,13 @@ export type PromptDeps = {
   workspace?(agentId: string, native: boolean): Promise<string | null>;
   /** Records the hash of the workspace text this open puts in the prompt ("" for none): offered, given once it launches. */
   record?(agentId: string, hash: string, reason?: string): Promise<void>;
+  /**
+   * A session whose instructions are a tool: nothing makes the agent call it, so its first Follow-up result carries
+   * them (PromptOffers.carry; `hash` is the workspace text's, "" for none). `read`: the agent called the tool, which
+   * gave it the text with this hash.
+   */
+  carry?(agentId: string, text: string, hash: string): Promise<void>;
+  read?(agentId: string, hash: string): Promise<unknown>;
   /** Paseo runs this provider over ACP (shared/provider-support.ts isAcp, from Paseo's config): it drops a plugin's system prompt. */
   acp?(provider: string): Promise<boolean>;
   /**
@@ -203,7 +212,9 @@ async function sessionText<R extends OpenRequest>(request: R, deps: PromptDeps, 
       if (request.agentId && deps.pending) deps.pending(request.agentId, all);
       return request;
     }
-    return { ...request, tools: [...request.tools, instructionsTool(all)] };
+    const id = request.agentId, hash = workspace ? textHash(workspace) : "";
+    if (id) await deps.carry?.(id, all, hash).catch(() => undefined);
+    return { ...request, tools: [...request.tools, instructionsTool(all, id && deps.read ? () => deps.read!(id, hash) : undefined)] };
   }
   if (!promptTakes) return request;
   const bridge = await deps.bridge().catch(() => null);
@@ -228,6 +239,8 @@ export async function changedInstructions(agentId: string, deps: { workspace(age
   const text = await deps.workspace(agentId, true).catch(() => null);
   return text && await deps.tell(agentId, textHash(text)) ? text : null;
 }
+/** What leads the first tool result of a session that got its instructions no other way (PromptOffers.take). */
+export const FIRST_INSTRUCTIONS_HEADER = "Follow-up's instructions for this session. Keep to them from now on:";
 /** How a changed text leads a tool result. */
 export const CHANGED_INSTRUCTIONS_HEADER = "Follow-up's instructions for this session changed (your role or this workspace's PR workflow did). They replace the earlier workspace instructions:";
 

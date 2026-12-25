@@ -5,7 +5,8 @@
  * `labeled`, a re-run or a second push event adds another, and each run's jobs report as their own check runs under the
  * same name. The rollup lists all of them, so a stale run's failure (or the cancelled run a newer one superseded) read
  * as the head's result and ended a wait while the real run was still queued. Every reader of a head's checks goes
- * through `latestChecks` first: one entry per check (its kind and name), the one created last.
+ * through `latestChecks` first: one entry per check (its kind, name and workflow), the one created last. Two workflows
+ * can each have a job of the same name: those are two checks, and a pass of one never hides the other's failure.
  *
  * Order: GitHub's numeric id (`databaseId` in GraphQL, `id` in REST, GitLab's job `id`) grows with creation, so a newer
  * run that is still queued (no start time yet) wins over an older one that already finished. Without an id the start
@@ -14,6 +15,7 @@
 export type CheckLike = {
   __typename?: string; name?: string | null; context?: string | null;
   databaseId?: number | string | null; id?: number | string | null;
+  checkSuite?: { app?: { databaseId?: number | null } | null; workflowRun?: { workflow?: { databaseId?: number | null } | null } | null } | null;
   startedAt?: string | null; started_at?: string | null; createdAt?: string | null; created_at?: string | null;
 };
 
@@ -26,8 +28,12 @@ const time = (v: unknown): number | null => {
   return Number.isFinite(n) ? n : null;
 };
 
-/** What makes two entries the same check: a status context and a check run never replace each other. */
-export const checkKey = (c: CheckLike): string => `${c.__typename === "StatusContext" || (!c.name && c.context) ? "status" : "run"}:${c.name ?? c.context ?? ""}`;
+/** What a query asks of a check run so `checkKey` can tell whose it is. Every query that lists a head's checks has it. */
+export const CHECK_SOURCE = "checkSuite{app{databaseId} workflowRun{databaseId workflow{databaseId}}}";
+/** A check's kind and name: a status context and a check run never replace each other. */
+export const checkName = (c: CheckLike): string => `${c.__typename === "StatusContext" || (!c.name && c.context) ? "status" : "run"}:${c.name ?? c.context ?? ""}`;
+/** What makes two entries the same check: its kind and name, and the workflow (or, outside Actions, the app) it comes from. */
+export const checkKey = (c: CheckLike): string => `${checkName(c)}\n${c.checkSuite?.workflowRun?.workflow?.databaseId ?? `app ${c.checkSuite?.app?.databaseId ?? ""}`}`;
 
 /** Whether `b` was created after `a` (see the order above). */
 function newer(a: CheckLike, b: CheckLike): boolean {
@@ -42,13 +48,13 @@ function newer(a: CheckLike, b: CheckLike): boolean {
   return true; // no order known: the later entry in the list
 }
 
-/** One entry per check, the newest run of each, in the order each check first appeared. Unnamed entries are kept as they are. */
-export function latestChecks<T extends CheckLike>(checks: readonly T[]): T[] {
+/** One entry per check, the newest run of each, in the order each check first appeared. Unnamed entries are kept as they are. `keyOf`: `checkName` for one check known by name alone (a queue's). */
+export function latestChecks<T extends CheckLike>(checks: readonly T[], keyOf: (c: CheckLike) => string = checkKey): T[] {
   const best = new Map<string, { at: number; c: T }>();
   const out: (T | null)[] = [];
   for (const c of checks) {
     if (!c || (!c.name && !c.context)) { out.push(c); continue; }
-    const key = checkKey(c);
+    const key = keyOf(c);
     const seen = best.get(key);
     if (!seen) { best.set(key, { at: out.length, c }); out.push(c); continue; }
     if (newer(seen.c, c)) { out[seen.at] = c; seen.c = c; }

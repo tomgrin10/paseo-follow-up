@@ -1,9 +1,11 @@
+import { createHash } from "node:crypto";
 import { type DueEntry, type NudgeReceipt } from "../shared/task-due";
 import { stopReason, turnEndPrefix } from "../shared/agent-text.mjs";
 import { answerPrompt, bookkeepingTurn, reportCall, turnCalls, turnEndDecision, turnEndMessage, type TurnPrint } from "../shared/turn-checks.mjs";
 import type { RunEntry } from "./scopes";
-import { providerCaps } from "../shared/provider-support";
+import { baseProvider, providerCaps } from "../shared/provider-support";
 import { messageSender } from "../shared/message-sender";
+import { ENVELOPE_SEPARATOR } from "../shared/queue";
 import { startsTurn } from "./turn-timeline";
 import { askedElsewhere, isFollowUpCall, readOnlyCall } from "../shared/ask-shape";
 import { compactionFailed } from "../shared/full-conversation";
@@ -47,6 +49,8 @@ export type TurnEndInput = {
   nudge: boolean;
   receipt: NudgeReceipt;
   now: number;
+  /** Whether the queue may have joined a check into this turn's prompt (`turnPrompt`); absent: it may. */
+  joined?: boolean;
   /** Only the outside run's file moved this turn (shared/turn-checks.mjs bookkeepingTurn). */
   bookkeeping?: boolean;
   /** The outside run's line, when it changed since the agent last got it: it rides a message that goes anyway. */
@@ -71,6 +75,8 @@ export type TurnEndInput = {
    * shared/turn-checks.mjs sessionToolsFor); a check never asks for one it lacks. Null or absent: not recorded.
    */
   tools?: readonly string[] | null;
+  /** Invariant 1378: no Follow-up tool was called in this session yet, so the message says where the tool is, and names the bridge. */
+  unproven?: boolean;
 };
 
 /** What leads a turn-end message that carries the session's instructions (TurnEndInput.instructions). */
@@ -117,12 +123,23 @@ export function changingTurn(items: readonly unknown[] | null): boolean {
   return changedSomething(items) || reportChanged(items);
 }
 
-/** Who started the turn, from its prompt (the first item that starts a turn in the read); null when it isn't there. */
-export function turnPrompt(items: readonly unknown[] | null): "developer" | "turn-end" | "other" | null {
+/** The ids the turn's prompt went out under; none when it isn't in the read, or its provider gives none. */
+function promptIds(items: readonly unknown[] | null): string[] {
+  const first = (items ?? []).find(startsTurn) as { messageId?: unknown; clientMessageId?: unknown } | undefined;
+  return [first?.messageId, first?.clientMessageId].filter((id): id is string => typeof id === "string" && !!id);
+}
+
+/**
+ * Who started the turn, from its prompt (the first item that starts a turn in the read); null when it isn't there.
+ * `joined`: whether the queue may have joined a check into it. When it didn't, a check inside is one the developer pasted.
+ */
+export function turnPrompt(items: readonly unknown[] | null, joined = true): "developer" | "turn-end" | "other" | null {
   const first = (items ?? []).find(startsTurn) as { type?: string; text?: unknown } | undefined;
   if (!first) return null;
   if (first.type !== "user_message" || typeof first.text !== "string") return "other";
-  if (first.text.startsWith(TURN_END_PREFIX)) return "turn-end";
+  // The queue joins what waits for one agent into one message, the developer's answer first: a check in any part of it
+  // makes the turn its reply.
+  if (first.text.startsWith(TURN_END_PREFIX) || joined && first.text.includes(ENVELOPE_SEPARATOR + TURN_END_PREFIX)) return "turn-end";
   const sender = messageSender(first.text);
   return sender.kind === "developer" || sender.kind === "follow-up" && sender.what === "answer" ? "developer" : "other";
 }
@@ -130,7 +147,7 @@ export function turnPrompt(items: readonly unknown[] | null): "developer" | "tur
 /** What the turn end says, or null for nothing (the common case), and the due-task receipt to keep. Pure. */
 export function turnEndCheck(i: TurnEndInput): { text: string | null; receipt: NudgeReceipt | null } {
   if (providerCaps(i.provider, { hooksRun: i.hooksRun }).turnEnd !== "event" || !i.entry || i.entry.role === "recovery") return { text: null, receipt: null };
-  const prompt = turnPrompt(i.items);
+  const prompt = turnPrompt(i.items, i.joined);
   // The reply to our own message is never checked (the loop guard that survives a restart).
   if (prompt === "turn-end") return { text: null, receipt: null };
   const since = i.startedAt ?? i.now;
@@ -145,7 +162,7 @@ export function turnEndCheck(i: TurnEndInput): { text: string | null; receipt: N
   });
   const told = i.instructions ? `${INSTRUCTIONS_LEAD}\n\n${i.instructions}` : null;
   if (!d.any) return told ? { text: `${TURN_END_PREFIX} nothing is due now; stop without repeating your reply.\n\n${told}`, receipt: null } : { text: null, receipt: null };
-  return { text: [turnEndMessage(d), i.runLine, told].filter(Boolean).join("\n\n"), receipt: d.receipt };
+  return { text: [turnEndMessage(d, true, i.unproven, baseProvider(i.provider)), i.runLine, told].filter(Boolean).join("\n\n"), receipt: d.receipt };
 }
 
 /** The queue id of a turn-end check, so the queue can tell one apart (`turnEndDelivery`). */
@@ -170,14 +187,20 @@ export type TurnEndDeps = {
   saveReceipt(workspaceId: string, receipt: NudgeReceipt): Promise<void>;
   /** Queues the message for this agent (message-queue.ts); returns once it is saved. */
   send(agentId: string, workspaceId: string, text: string, turnId: string | null): Promise<void>;
+  /** Whether one of these message ids is a message the queue put a turn-end check in; absent: not known. */
+  joined?(ids: readonly string[]): boolean;
   /** The turn's print (server/outside-runs/turn-print.ts), only for an agent whose workspace has (or could start) an outside run. */
   print?(agentId: string): Promise<TurnPrint | null>;
   /** The outside run's line if it changed since the agent last got it, recorded as said when `say`. */
   runLine?(agentId: string, say: boolean): Promise<string | null>;
   /** Whether this provider runs Follow-up's Stop hook (server/codex-hooks.ts); null or absent: it does, or not known yet. */
   hooksRun?(provider: string): boolean | null;
+  /** The hash of the instructions a turn-end message last brought this agent, kept across reloads (turn-end-instructions-come-once). */
+  given?(agentId: string): Promise<string | null>;
+  give?(agentId: string, hash: string): Promise<void>;
   now?: () => number;
 };
+const instructionsHash = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 16);
 
 /**
  * Providers a harness daemon treats as running Follow-up's Stop hook (`FOLLOW_UP_HOOKED_PROVIDERS`, comma-separated;
@@ -195,16 +218,40 @@ export function hookStandIn(provider: string, env: Record<string, string | undef
 /** The worker's side: when turns start, which turn a check's own message started, and the send. */
 export class TurnEnd {
   private started = new Map<string, number>();
-  /** Agents whose next turn was started by a turn-end message: that turn is never checked. */
+  /** Agents sent a turn-end message: their next turn is its reply and never checked, unless its prompt says otherwise. */
   private answering = new Set<string>();
   /** Instructions each session still has to get from a turn-end message (TurnEndInput.instructions), by agent. */
   private instructions = new Map<string, string>();
+  /** Agents whose message with instructions is queued: not sent again unless it is dropped. */
+  private sending = new Set<string>();
   constructor(private d: TurnEndDeps) {}
   /** Who runs this provider's turn-end checks now: the Stop hook, or this event when the provider won't run the hook. */
   private byEvent(provider: string): boolean { return !hookStandIn(provider) && providerCaps(provider, { hooksRun: this.d.hooksRun?.(provider) ?? null }).turnEnd === "event"; }
 
   /** A session that opened without its instructions: its next turn-end message carries them (replacing any older ones). */
   pending(agentId: string, text: string): void { this.instructions.set(agentId, text); }
+  /**
+   * The instructions this agent still has to get. A plugin reload opens every session again, so the ones a message
+   * already brought are left out (turn-end-instructions-come-once).
+   */
+  private async owed(agentId: string): Promise<string | null> {
+    const text = this.instructions.get(agentId);
+    if (text === undefined || this.sending.has(agentId)) return null;
+    if (await this.d.given?.(agentId).catch(() => null) !== instructionsHash(text)) return text;
+    if (this.instructions.get(agentId) === text) this.instructions.delete(agentId);
+    return null;
+  }
+  /** The queue delivered a turn-end message, or dropped it: only delivered instructions count as given. */
+  async settled(agentId: string, message: string, delivered: boolean): Promise<void> {
+    const at = message.indexOf(`${INSTRUCTIONS_LEAD}\n\n`);
+    if (at < 0) return;
+    const text = message.slice(at + INSTRUCTIONS_LEAD.length + 2);
+    if (delivered) {
+      if (this.instructions.get(agentId) === text) this.instructions.delete(agentId);
+      await this.d.give?.(agentId, instructionsHash(text)).catch(() => undefined);
+    }
+    this.sending.delete(agentId);
+  }
 
   private prints = new Map<string, Promise<TurnPrint | null>>();
   turnStarted(agentId: string, provider?: string): void {
@@ -219,8 +266,15 @@ export class TurnEnd {
     const before = this.prints.get(agent.id); this.prints.delete(agent.id);
     const hooksRun = this.d.hooksRun?.(agent.provider) ?? null;
     if (!this.byEvent(agent.provider) || agent.parentAgentId) return null;
-    // The reply to our own message: never checked, so a check can't start a loop.
-    if (this.answering.delete(agent.id)) return null;
+    // The reply to our own message: never checked, so a check can't start a loop. The mark alone doesn't make it one: a
+    // message dropped because the agent started a newer turn leaves it set, and that turn's end is the one to check.
+    // Its prompt says which it is, whether the drop was seen yet or not; without one, the mark decides.
+    // Several messages joined into one: the queue knows which it put a check in. Not known (no ids), or a check still
+    // owed a reply: read as one, so a check never starts a loop.
+    const owed = this.answering.delete(agent.id), ids = promptIds(items);
+    const joined = owed || !ids.length || (this.d.joined?.(ids) ?? true);
+    const prompt = turnPrompt(items, joined);
+    if (owed && (prompt === null || prompt === "turn-end")) return null;
     if (outcome.kind !== "completed") return null;
     // A turn that only compacted isn't the agent finishing: nothing to check (a-compaction-is-not-a-finish).
     // One that failed to is still full: a check would only be refused.
@@ -232,14 +286,15 @@ export class TurnEnd {
     const start = before ? await before : null;
     const bookkeeping = !!start && !!this.d.print && bookkeepingTurn(start, await this.d.print(agent.id).catch(() => null), turnCalls(items).some((c: unknown) => isFollowUpCall(c as { name?: unknown })));
     const runLine = base.entry.run ? await this.d.runLine?.(agent.id, false).catch(() => null) ?? null : null;
-    const { text, receipt } = turnEndCheck({ ...base, provider: agent.provider, items, startedAt, now, bookkeeping, runLine, hooksRun, instructions: this.instructions.get(agent.id) ?? null });
+    const instructions = await this.owed(agent.id);
+    const { text, receipt } = turnEndCheck({ ...base, provider: agent.provider, items, joined, startedAt, now, bookkeeping, runLine, hooksRun, instructions });
     if (text && runLine) await this.d.runLine?.(agent.id, true).catch(() => null);
     if (!text) return null;
     if (receipt) await this.d.saveReceipt(base.entry.workspaceId, receipt).catch(() => undefined);
     this.answering.add(agent.id);
+    if (instructions) this.sending.add(agent.id);
     try { await this.d.send(agent.id, base.entry.workspaceId, text, turnId); }
-    catch { this.answering.delete(agent.id); return null; }
-    this.instructions.delete(agent.id);
+    catch { this.answering.delete(agent.id); this.sending.delete(agent.id); return null; }
     return text;
   }
 }

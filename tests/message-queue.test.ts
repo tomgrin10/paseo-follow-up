@@ -545,3 +545,22 @@ test("#998: a handed-off key is still known after it left the recent list and th
   await next.queue.enqueueOnce(key, handoff("agent-assistant", key)); // inbound's replay after a crash
   assert.deepEqual(next.queue.list().items, [], "not enqueued again");
 });
+
+test("withdraw: taken out while its recipient is looked up, it isn't sent; one that left or may have left isn't withdrawn (a-withdrawn-message-never-arrives)", async t => {
+  const f = await setup(t);
+  let open = (): void => undefined, looking = new Promise<void>(() => undefined), began = (): void => undefined;
+  const gate = () => { looking = new Promise(r => { began = r; }); return new Promise<void>(r => { open = r; }); };
+  let wait: Promise<void> | null = gate();
+  f.queue.register("message", { resolve: async () => { began(); await wait; return { target: { workspaceId: f.wid, recipients: ["main-agent"] } }; }, project: async () => undefined });
+  const put = (id: string) => f.queue.enqueue({ id, kind: "message", key: f.wid, ref: { agentId: "main-agent" }, messageId: id, text: `Notice ${id}`, priority: "now", state: "queued", });
+  put("m1"); await f.queue.retry("m1"); await looking;
+  assert.equal(await f.queue.withdraw("m1", "It goes another way."), true);
+  open(); wait = null; await f.queue.idle();
+  assert.equal(f.queue.sends, 0, "it never leaves");
+  assert.equal(f.queue.get("m1")!.state, "cancelled");
+  put("m2"); await f.queue.retry("m2"); await f.queue.idle();
+  assert.equal(f.queue.sends, 1);
+  assert.equal(await f.queue.withdraw("m2", "x"), false, "sent");
+  put("m3"); Object.assign((f.queue as unknown as { items: Map<string, { state: string }> }).items.get("m3")!, { state: "uncertain" });
+  assert.equal(await f.queue.withdraw("m3", "x"), false, "it may be in the chat already");
+});

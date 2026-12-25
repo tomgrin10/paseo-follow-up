@@ -1,9 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { againText, AGAIN_LINE, chatOfKey, LineOwed, OWED_FILE, OWED_SETTLE_MS, OWED_START_MS, type LineOwedOptions, type OwedItem, type OwedMessage, type OwedTurnEnd } from "../server/line-owed";
+import { againText, AGAIN_LINE, chatOfKey, LineOwed, OWED_FILE, OWED_SETTLE_MS, OWED_START_MS, OWED_STRAIGHT_MS, type LineOwedOptions, type OwedItem, type OwedMessage, type OwedTurnEnd } from "../server/line-owed";
 import { channelInput } from "../shared/channel";
+import { answerReport } from "../shared/answer-report";
+import { decisionReport } from "../shared/decision-report";
+import { straightNotice } from "../shared/straight";
 import { ownWords } from "../shared/agent-text.mjs";
 import { ourSendCanceled } from "../shared/status";
 import { tempDir } from "./support/store-temp-dir";
@@ -18,6 +21,7 @@ async function fixture(t: any, over: Partial<LineOwedOptions> = {}, directory?: 
     dir, now: START, agent: "assistant-1" as string | null, turn: null as { at: number | null } | null, away: null as string | null,
     guard: null as { until: number | null } | null, resets: null as number | null, chats: { slack: "D1", telegram: "7" } as Record<string, string | null>,
     items: new Map<string, OwedItem>(), sent: [] as { key: string; text: string; notice: boolean }[], said: [] as { line: string; thread: string | null; text: string; key: string }[], postFails: false,
+    straight: [] as { key: string; text: string }[], straightDoes: "sent" as "sent" | "nothing" | "refused" | "fails", stuck: false,
   };
   const build = () => new LineOwed({
     directory: dir, now: () => f.now, agent: async () => f.agent, turn: () => f.turn, away: async () => f.away, guard: async () => f.guard, resets: async () => f.resets,
@@ -25,6 +29,8 @@ async function fixture(t: any, over: Partial<LineOwedOptions> = {}, directory?: 
     item: async key => f.items.get(key) ?? null,
     theirs: async (line, chat) => f.chats[line] === null ? null : f.chats[line] === chat,
     post: async (line, _chat, thread, text, key) => { if (f.postFails) throw new Error("no network"); if (!f.said.some(x => x.key === key)) f.said.push({ line, thread, text, key }); },
+    straight: async o => { if (f.straightDoes === "fails") throw new Error("no network"); if (f.straightDoes !== "sent") return f.straightDoes; if (!f.straight.some(x => x.key === o.key)) f.straight.push({ key: o.key, text: o.text }); return "sent"; },
+    withdraw: async key => { if (f.stuck) return false; const i = f.items.get(key); if (i?.state === "waiting") f.items.set(key, { ...i, state: "cancelled" }); return i?.state !== "sent"; },
     timeZone: () => "Europe/Paris", ...over,
   });
   let owed = build(); t.after(() => owed.stop());
@@ -41,6 +47,7 @@ async function fixture(t: any, over: Partial<LineOwedOptions> = {}, directory?: 
     stoppedForIt: (startedAt: number) => owed.turnEnded({ agent: f.agent!, startedAt, endedAt: f.now, kind: "canceled", why: null, provider: "claude", forSend: true }),
     spoke: (thread: string | null, line: "slack" | "telegram" = "slack", chat = "D1") => owed.spoke(line, chat, thread),
     pass: async (ms: number) => { f.now += ms; await look(); },
+    owns: (key: string) => owed.owns(key),
     restart: async () => { owed.stop(); owed = build(); await owed.start(); },
     kept: async () => (JSON.parse(await readFile(join(dir, OWED_FILE), "utf8")) as { owed: { key: string }[] }).owed.map(o => o.key),
   };
@@ -310,7 +317,7 @@ test("an agent's answer for the line is kept the same way, and goes again as a n
   const { f, message, take, reach, end, pass } = await fixture(t);
   const m = message(1, { key: "answer:ctx-1", notice: true, text: "Follow-up notice: an answer for the developer, asked on Slack in thread 1700000001.000100:\n[thread] They asked: x" });
   await take(m); await reach(m.key); await end("failed", QUOTA); await pass(OWED_SETTLE_MS);
-  assert.match(f.said[0]!.text, /An answer you asked for is here, and you get it once the Assistant can/);
+  assert.match(f.said[0]!.text, /An answer you asked for is here, and you get it once the Assistant can/, "one that isn't written as Follow-up writes them can't go straight");
   await pass(5 * MIN); assert.deepEqual(f.sent.map(x => [x.key, x.notice]), [["answer:ctx-1:again:1", true]]);
 });
 
@@ -332,4 +339,141 @@ test("a line's message can be the first thing after a start: it doesn't wait for
 test("with nothing owed there is no file and no timer", async t => {
   const { f, look } = await fixture(t);
   await look(); await assert.rejects(readFile(join(f.dir, OWED_FILE)));
+});
+
+test("decisions: kept like an answer, and the plain lines say it's a decision", async t => {
+  const { f, message, take, reach, end, pass } = await fixture(t);
+  const m = message(1, { key: "decisions:slack:ws-export:Q1", notice: true, text: "Follow-up notice: open decisions for the developer, asked on Slack:\nQ1:" });
+  await take(m); await reach(m.key);
+  await end("failed", QUOTA);
+  await pass(OWED_SETTLE_MS);
+  assert.match(f.said[0]!.text, /A decision you're needed for is here, and you get it/);
+  assert.doesNotMatch(f.said[0]!.text, /answer you asked for/);
+});
+
+// still-out-after-ten-minutes-it-goes-straight: two agents' answers in two threads, and a notice with decisions. All invented.
+const TEN = OWED_STRAIGHT_MS;
+const answer = (n: number, name = "Acme export") => ({ key: `answer:ctx-${n}`, notice: true as const, text: answerReport({ ask: `What about ${n}?`, name, agentId: `agent-${n}`, origin: { channel: "slack", thread: `170000000${n}.000100` }, event: { kind: "answered", answer: `Answer ${n}.` } }) });
+const decision = (thread: string) => ({ key: "decisions:slack:ws-export:Q1", notice: true as const, text: decisionReport({ line: "slack", items: [{ id: "Q1", workspaceId: "ws-export", name: "Acme export", agentId: "agent-1", thread, link: null, title: "Which format?", question: "CSV or JSON?", options: [{ letter: "A", label: "CSV" }], recommend: null, links: [], cards: [], hasText: false }] }) });
+
+test("still out after ten minutes: each waiting answer goes straight once, and the Assistant is told so when it's back", async t => {
+  const { f, message, take, reach, end, pass, kept } = await fixture(t);
+  f.resets = START + 90 * MIN;
+  const a = message(1, answer(1)), b = message(2, answer(2, "Acme billing")), own = message(3);
+  for (const m of [a, b, own]) { await take(m); await reach(m.key); }
+  await end("failed", QUOTA); await pass(OWED_SETTLE_MS);
+  assert.equal(f.said[0]!.text, "The Assistant is out of Claude usage until 12:30. An answer you asked for is here, and you get it in about ten minutes at the latest. Anything you write meanwhile is kept, and gets answered then.");
+  await pass(TEN - 1_000); assert.equal(f.straight.length, 0);
+  await pass(1_000);
+  assert.deepEqual(f.straight.map(x => x.key), [a.key, b.key], "their own message isn't an answer: it waits");
+  await pass(20 * MIN); assert.deepEqual([f.straight.length, f.said.length, f.sent.length], [2, 1, 0]);
+  assert.deepEqual(await kept(), [a.key, b.key, own.key], "the Assistant still hears of them");
+  // An answer that comes during the same outage waits only until it's clear that it doesn't start.
+  await pass(65 * MIN);
+  assert.deepEqual(f.sent.map(x => x.key), [a, b, own].map(m => `${m.key}:again:1`));
+  assert.equal(f.sent[0]!.text, straightNotice(a.text)); assert.equal(f.sent[2]!.text, againText(own.text));
+  for (const m of [a, b, own]) await reach(`${m.key}:again:1`);
+  await end("completed"); assert.deepEqual(await kept(), []);
+  await pass(24 * 60 * MIN); assert.deepEqual([f.straight.length, f.sent.length], [2, 3]);
+});
+
+test("one that still waits in the queue is taken out before it goes straight, and what it's told replaces it", async t => {
+  const { f, message, take, pass, reach, end, kept } = await fixture(t);
+  const m = message(1, decision("1700000001.000100"));
+  await take(m); await pass(OWED_START_MS); assert.match(f.said[0]!.text, /A decision you're needed for is here, and you get it in about ten minutes at the latest\./);
+  f.stuck = true; await pass(TEN); assert.equal(f.straight.length, 0, "it is on its way this moment: not both");
+  f.stuck = false; await pass(MIN);
+  assert.deepEqual([f.straight.length, f.items.get(m.key)!.state, f.sent.map(x => [x.key, x.text, x.notice])], [1, "cancelled", [[`${m.key}:again:1`, straightNotice(m.text), true]]]);
+  await pass(60 * MIN); assert.deepEqual([f.straight.length, f.sent.length, f.said.length], [1, 1, 1]);
+  await reach(`${m.key}:again:1`); await end("completed"); assert.deepEqual(await kept(), []);
+});
+
+test("later in the same outage an answer goes straight as soon as the Assistant doesn't start on it", async t => {
+  const { f, message, take, reach, end, pass } = await fixture(t);
+  f.resets = START + 5 * 60 * MIN;
+  const own = message(1), late = message(2, answer(2));
+  await take(own); await reach(own.key); await end("failed", QUOTA); await pass(OWED_SETTLE_MS); await pass(60 * MIN);
+  await take(late); await pass(OWED_START_MS - 1_000); assert.equal(f.straight.length, 0);
+  await pass(1_000); assert.deepEqual(f.straight.map(x => x.key), [late.key]);
+});
+
+test("back within ten minutes, busy, or already telling them: nothing goes straight", async t => {
+  { // back in time
+    const { f, message, take, reach, end, pass, kept } = await fixture(t), m = message(1, answer(1));
+    await take(m); await reach(m.key); await end("failed", "API Error: Overloaded."); await pass(OWED_SETTLE_MS); await pass(5 * MIN);
+    await reach(`${m.key}:again:1`); await pass(30 * MIN); assert.equal(f.straight.length, 0, "its turn on it runs");
+    await end("completed"); assert.deepEqual([await kept(), f.straight.length], [[], 0]);
+  }
+  { // a long turn on something else
+    const { f, message, take, pass } = await fixture(t), m = message(1, answer(1));
+    f.turn = { at: START - MIN }; await take(m); await pass(60 * MIN);
+    assert.deepEqual([f.straight.length, f.said.length], [0, 0]);
+  }
+  { // it wrote there after it had the answer, then failed, and failed again
+    const { f, message, take, reach, spoke, end, pass } = await fixture(t), m = message(1, answer(1));
+    await take(m); await reach(m.key); await spoke(m.thread); await end("failed", "API Error: Overloaded."); await pass(OWED_SETTLE_MS); await pass(5 * MIN);
+    await reach(`${m.key}:again:1`); await end("failed", "API Error: Overloaded."); await pass(OWED_SETTLE_MS); await pass(12 * MIN);
+    assert.equal(f.straight.length, 0);
+  }
+});
+
+test("nothing left to decide: nothing goes, and the Assistant isn't told either", async t => {
+  const { f, message, take, pass, kept } = await fixture(t), m = message(1, decision("1700000001.000100"));
+  f.straightDoes = "nothing"; await take(m); await pass(OWED_START_MS); await pass(TEN);
+  assert.deepEqual([await kept(), f.straight.length, f.sent.length, f.items.get(m.key)!.state], [[], 0, 0, "cancelled"]);
+});
+
+test("the line's filter drops it: the Assistant still gets it as it was, and it isn't tried again", async t => {
+  const { f, message, take, pass } = await fixture(t), m = message(1, answer(1));
+  f.straightDoes = "refused"; await take(m); await pass(OWED_START_MS); await pass(TEN);
+  assert.deepEqual(f.sent.map(x => [x.key, x.text]), [[`${m.key}:again:1`, againText(m.text)]]);
+  f.straightDoes = "sent"; await pass(60 * MIN); assert.equal(f.straight.length, 0);
+});
+
+test("a restart or a failed send in between: it goes once, then the Assistant is told once", async t => {
+  const { f, message, take, pass, restart, kept } = await fixture(t), m = message(1, answer(1));
+  await take(m); await pass(OWED_START_MS); f.straightDoes = "fails"; await pass(TEN);
+  assert.deepEqual([f.straight.length, f.sent.length, await kept()], [0, 0, [m.key]]);
+  await restart(); assert.deepEqual(await kept(), [m.key], "taken out of the queue by Follow-up, not cancelled by the developer");
+  f.straightDoes = "sent"; await pass(MIN); await restart(); await pass(30 * MIN);
+  assert.deepEqual([f.straight.length, f.sent.map(x => x.key)], [1, [`${m.key}:again:1`]]);
+});
+
+test("off when the answer comes: it goes straight, and the hand-over tried again later doesn't bring it twice", async t => {
+  const { f, message, take, pass, owns, look } = await fixture(t), m = message(1, answer(1));
+  f.away = "The Assistant is off. Turn it on in Follow-up settings."; f.agent = null;
+  await take(m); assert.equal(owns(m.key), false);
+  await pass(OWED_START_MS); await pass(TEN);
+  assert.deepEqual([f.straight.length, f.sent.length, owns(m.key)], [1, 0, true]);
+  f.away = null; await pass(10 * MIN); assert.equal(f.sent.length, 0, "a notice never starts an Assistant");
+  f.agent = "assistant-2"; await pass(5 * MIN); await look();
+  assert.deepEqual(f.sent.map(x => [x.key, x.text]), [[`${m.key}:again:1`, straightNotice(m.text)]]);
+});
+
+test("a file saved by the version before: its waiting answer goes straight too", async t => {
+  const dir = await tempDir(t, "owed-"), m = { line: "slack", chat: "D1", thread: "1700000009.000100", images: [], ...answer(9) };
+  await writeFile(join(dir, OWED_FILE), JSON.stringify({ version: 1, owed: [{ ...m, since: START - 20 * MIN, left: START - 20 * MIN, agent: "assistant-1", stopped: { at: START - 19 * MIN, kind: "failed", why: QUOTA, provider: "claude", until: START + 60 * MIN, planned: true }, due: START + 61 * MIN, again: 0 }], outage: { at: START - 19 * MIN, told: ["slack"] }, busy: [], done: [], lines: [] }));
+  const { f, look } = await fixture(t, {}, dir); await look();
+  assert.deepEqual([f.straight.map(x => x.key), f.said.length], [["answer:ctx-9"], 0]);
+});
+
+test("a straight send that couldn't go isn't tried again while a turn runs, nor once the Assistant said the answer itself", async t => {
+  { // it wrote the answer in the turn that came meanwhile
+    const { f, message, take, reach, end, pass, spoke, kept } = await fixture(t), m = message(1, answer(1));
+    f.resets = START + 5 * 60 * MIN; f.straightDoes = "fails";
+    await take(m); await reach(m.key); await end("failed", QUOTA); await pass(OWED_SETTLE_MS); await pass(TEN);
+    f.straightDoes = "sent"; f.turn = { at: f.now }; await pass(MIN);
+    assert.equal(f.straight.length, 0, "a turn runs: it may say it");
+    await spoke(m.thread); await end("completed"); await pass(5 * MIN);
+    assert.equal(f.straight.length, 0, "they have it from the Assistant");
+    assert.deepEqual(f.sent.map(x => x.text), [againText(m.text)], "and it is asked to write nothing more if it had answered in full");
+    await reach(`${m.key}:again:1`); await end("completed"); assert.deepEqual(await kept(), []);
+  }
+  { // the turn was about something else and said nothing there
+    const { f, message, take, end, pass } = await fixture(t), m = message(1, answer(1));
+    f.straightDoes = "fails"; await take(m); await pass(OWED_START_MS); await pass(TEN);
+    f.straightDoes = "sent"; f.turn = { at: f.now }; await pass(3 * MIN); assert.equal(f.straight.length, 0);
+    await end("completed"); await pass(MIN);
+    assert.deepEqual([f.straight.map(x => x.key), f.sent.map(x => x.text)], [[m.key], [straightNotice(m.text)]], "it goes, once, and the Assistant hears so");
+  }
 });

@@ -113,7 +113,7 @@ test("card answers approve exactly the decisions answered New workspace", () => 
   assert.deepEqual(keys(briefAnswer("D1", "Start a new workspace for ACME-12?", "A", "New workspace")), { keys: ["ACME-12"], declined: [] });
   assert.deepEqual(keys(briefAnswer("D1", "Start a new workspace for ACME-12?", "B", "Skip")), null);
   assert.deepEqual(keys("Follow-up answer D1 (Which agent should take it?): C — New workspace\nContinue with this choice."), { keys: null, declined: [] });
-  assert.equal(keys("Follow-up answer D1 (Which agent should take it?): A — SCIM\nContinue with this choice."), null);
+  assert.equal(keys("Follow-up answer D1 (Which agent should take it?): A — Moss\nContinue with this choice."), null);
 });
 
 test("the refusal names what counts and one plain ask, never 'only the card'", () => {

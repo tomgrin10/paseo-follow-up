@@ -365,11 +365,7 @@ export class TelegramInbound {
       }
       // Quoting the developer's message it answers; sent anyway if that message is gone.
       const quote = replyTo !== null ? { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } } : {};
-      // A button's label is outgoing text too (like the /to picker's): it passes the filter, and one it drops isn't offered.
-      const rows = (await Promise.all(buttons.map(async row => (await Promise.all(row.map(async b => {
-        const label = await filter(b.text, "plain");
-        return label === null ? null : { text: clipText(label, 60), callback_data: b.data };
-      }))).filter(b => b !== null)))).filter(row => row.length);
+      const rows = await this.keyboard(buttons);
       const markup = rows.length ? { reply_markup: { inline_keyboard: rows } } : {};
       const ids: number[] = [];
       let plain = false;
@@ -467,11 +463,23 @@ export class TelegramInbound {
     });
   }
 
-  /** Rewrite a message the bot sent (a settled decision): through the filter, as HTML, its buttons gone. */
-  async edit(chatId: number, messageId: number, text: string): Promise<void> {
+  /** Buttons as Telegram takes them. A label is outgoing text too (like the /to picker's): it passes the filter, and one it drops isn't offered. */
+  private async keyboard(buttons: readonly (readonly { text: string; data: string }[])[]): Promise<{ text: string; callback_data: string }[][]> {
+    return (await Promise.all(buttons.map(async row => (await Promise.all(row.map(async b => {
+      const label = this.o.filter ? await this.o.filter(b.text, "plain") : b.text;
+      return label === null ? null : { text: clipText(label, 60), callback_data: b.data };
+    }))).filter(b => b !== null)))).filter(row => row.length);
+  }
+
+  /** Rewrite a message the bot sent (a settled decision): through the filter, as HTML, with only these buttons left. */
+  async edit(chatId: number, messageId: number, text: string, buttons: readonly (readonly { text: string; data: string }[])[] = []): Promise<void> {
     const kept = this.o.filter ? await this.o.filter(text, "html") : text;
     if (kept === null) return;
-    const once = (body: string, html: boolean) => this.o.withApi(api => api.editMessageText(chatId, messageId, body, { ...(html ? { parse_mode: "HTML" as const } : {}), link_preview_options: { is_disabled: true }, reply_markup: { inline_keyboard: [] } }));
+    const rows = await this.keyboard(buttons);
+    // Not connected: thrown like any failed rewrite, so the caller knows the message still says the old thing.
+    const once = async (body: string, html: boolean) => {
+      if (await this.o.withApi(api => api.editMessageText(chatId, messageId, body, { ...(html ? { parse_mode: "HTML" as const } : {}), link_preview_options: { is_disabled: true }, reply_markup: { inline_keyboard: rows } }).then(() => true)) === null) throw new Error("Telegram isn't connected.");
+    };
     try { await once(kept, true); } catch (error) {
       if (!(error instanceof TelegramError) || error.status !== 400 || !/parse entities/i.test(error.description)) throw error;
       await once(untag(kept), false);
@@ -484,14 +492,12 @@ export class TelegramInbound {
     return s.chats.reduce<number | null>((n, c) => n === null || c.lastAt > n ? c.lastAt : n, null);
   }
 
-  /** The chat the developer wrote from last and their newest message there (what an answer quotes), or null. */
-  async lastMessage(): Promise<{ chatId: number; messageId: number | null } | null> {
-    const s = await this.read();
-    const c = [...s.chats].sort((a, b) => b.lastAt - a.lastAt)[0];
-    return c ? { chatId: c.chatId, messageId: c.lastMessageId ?? null } : null;
+  /** Their newest message in this chat (what an answer quotes), or null. */
+  async lastMessage(chatId: number): Promise<number | null> {
+    return (await this.read()).chats.find(c => c.chatId === chatId)?.lastMessageId ?? null;
   }
 
-  /** The chat the developer wrote from last (where a reply goes by default), or null before any message. */
+  /** The chat the developer wrote from last ("while I'm on Telegram"), or null before any message. */
   async lastChat(): Promise<number | null> {
     const s = await this.read();
     return [...s.chats].sort((a, b) => b.lastAt - a.lastAt)[0]?.chatId ?? null;

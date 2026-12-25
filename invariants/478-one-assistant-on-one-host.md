@@ -16,6 +16,9 @@
    `workstreams`, `route_candidates` and the ranker read every host, each row naming its host; `send_to_agent` to
    another host's agent is queued and goes onto that host's own message queue (invariant 36) the next time the app sees
    both, or is dropped after a day and listed by `assistant_host`. The panel's header names the host ("on dev-box"),
-   Settings' host line says what runs there. No Move (Q287 = A). 2026-12-14, the developer: a teammate with Follow-up
-   on a laptop and a VM had an Assistant, a brief, Compass reads and PR statistics on each. Guarded by
-   `tests/one-assistant-on-one-host.test.ts` and `scripts/check-multi-host.mjs --assistant`.
+   Settings' host line says what runs there. A Telegram or Slack line is connected on that host too: the cards call it
+   alone (`useLineRpc`; offline is said, never tried elsewhere, so a pasted token stays with it), a worker told another
+   host has the Assistant refuses a new line, and one it already has stays. No Move (Q287 = A). 2026-12-14, the
+   developer: a teammate with Follow-up on a laptop and a VM had an Assistant, a brief, Compass reads and PR statistics
+   on each. Guarded by `tests/one-assistant-on-one-host.test.ts`, `tests/line-on-the-assistants-host.test.ts`,
+   `tests/line-cards-on-two-hosts.test.ts` and `scripts/check-multi-host.mjs --assistant`.

@@ -1,1 +1,0 @@
-- The Assistant can start a workspace right after you approve it on its card. It no longer says you didn't ask for it.

@@ -15,8 +15,8 @@ async function fixture(runtime?: (directory: string) => ReturnType<typeof nodeRu
   const jobs = new WaitJobs(directory, null, runtime?.(directory));
   return { directory, owner, jobs, async close() { jobs.close(); await rm(directory, { recursive: true, force: true }); } };
 }
-function run(command: string) {
-  const child = spawn('bash', ['--norc', '-c', command], { stdio: 'pipe' });
+function run(command: string, env = process.env) {
+  const child = spawn('bash', ['--norc', '-c', command], { stdio: 'pipe', env });
   const finished = new Promise<number | null>((resolve, reject) => { child.once('error', reject); child.once('exit', resolve); });
   return { child, finished };
 }
@@ -169,9 +169,16 @@ test('a prepared job stops at its time limit and its receipt says it timed out',
     await assert.rejects(f.jobs.prepare(f.owner, { description: 'too long', command: 'true', timeoutSeconds: MAX_JOB_TIMEOUT_SECONDS + 1 }));
     // The VM sleep report's case: a poll loop whose marker never comes.
     const loop = await f.jobs.prepare(f.owner, { description: 'endless poll', command: 'while ! grep -q EXIT /nonexistent 2>/dev/null; do sleep 0.2; done', timeoutSeconds: 1 });
+    // A timeout(1) first on the job's PATH notes the limit it was given, then runs the real one: how long the stop took
+    // can't tell a 1 s limit from a longer one on a slow machine.
+    const real = spawnSync('sh', ['-c', 'command -v timeout'], { encoding: 'utf8' }).stdout.trim();
+    const bin = join(f.directory, 'recording-bin'); const given = join(f.directory, 'given');
+    await mkdir(bin);
+    await writeFile(join(bin, 'timeout'), `#!/bin/sh\nprintf '%s ' "$1" "$2" "$3" > '${given}'\nexec '${real}' "$@"\n`, { mode: 0o700 });
     // The loop never ends by itself: 124 says the limit's TERM ended it (the later KILL would say 137), and one left
     // running fails on this test's own timeout.
-    assert.equal(await run(loop.bashCommand).finished, 124, 'stopped at the limit, not left running');
+    assert.equal(await run(loop.bashCommand, { ...process.env, PATH: `${bin}:${process.env.PATH}` }).finished, 124, 'stopped at the limit, not left running');
+    assert.equal(await readFile(given, 'utf8'), '-k 30 1 ', "the job's own 1 s limit, and a KILL 30 s after it");
     const receipt = await settled(f, loop.jobId);
     assert.equal(receipt.outcome, 'failed'); assert.equal(receipt.exitCode, 124); assert.equal(receipt.timedOut, true);
     assert.match(receipt.instruction, /time limit/);

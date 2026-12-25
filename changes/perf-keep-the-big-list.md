@@ -1,1 +1,0 @@
-- A big Follow-up list now opens from the copy your browser kept, instead of being read whole from your computer each time.

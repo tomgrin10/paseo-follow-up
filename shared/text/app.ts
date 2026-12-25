@@ -336,6 +336,8 @@ export default texts(() => ({
         "Screen-reader name of a Needs-you alert row; announces its alert description."],
       openChat: ["Open chat",
         "Button on an alert with an agent; opens that agent’s chat."],
+      openSettings: ["Open Settings",
+        "Button on the row that says the deploy check isn’t working; opens Follow-up’s settings at its repositories."],
       items: ["items",
         "Row noun spoken by the pager under the Needs-you alerts list."],
       submit: ["Submit",

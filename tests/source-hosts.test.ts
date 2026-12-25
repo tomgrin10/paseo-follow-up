@@ -109,7 +109,8 @@ test("a reader turn runs with no settings, hooks or CLAUDE.md, the stream, and o
   assert.equal(args[args.indexOf("--output-format") + 1], "stream-json");
   assert.ok(args.includes("--no-session-persistence") && args.includes("--verbose"));
   assert.equal(args[args.indexOf("--allowedTools") + 1], "ToolSearch,mcp__a__list_issues");
-  assert.ok(!args.includes("--tools"), "--tools would hide the MCP servers");
+  assert.equal(args[args.indexOf("--tools") + 1], "ToolSearch", "of Claude Code's own tools only the search; the MCP servers' stay (seen on 2.1.220, 2.1.300 and 2.1.354)");
+  assert.ok(!args.includes("--disallowedTools"));
 });
 
 // ---------- end to end: a fake `claude` that writes the stream ----------

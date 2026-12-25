@@ -43,12 +43,16 @@ function windowsOf(list: { id: string; pct: unknown; resetsAt?: unknown }[]): Us
   return list.flatMap(w => { const p = pct(w.pct); return p === null ? [] : [{ id: w.id, label: windowLabel(w.id), pct: p, resetsAt: iso(w.resetsAt) }]; });
 }
 
-type Subscriptions = { zerosub?: boolean; accounts?: { id: string; family: string; name?: string; isDefault?: boolean; signedIn?: boolean; disabled?: boolean; readAt?: string | null; windows?: { id: string; pct: number; resetsAt: string | null }[] }[] };
+type Subscriptions = { zerosub?: boolean; accounts?: { id: string; family: string; kind?: string; name?: string; isDefault?: boolean; signedIn?: boolean; disabled?: boolean; readAt?: string | null; windows?: { id: string; pct: number; resetsAt: string | null }[] }[] };
+type Subscription = NonNullable<Subscriptions["accounts"]>[number];
 /** `smart-session.subscriptions`: every ZeroSub account that's signed in and enabled. */
-export function fromSubscriptions(out: unknown): UsageAccount[] {
+export const fromSubscriptions = (out: unknown) => subscribed(out, a => !a.disabled);
+/** The CLIs' own logins among them, one set aside in ZeroSub too: that keeps agents off it, not the CLI. */
+export const loginsOf = (out: unknown) => subscribed(out, a => (a.kind ?? (a.id.endsWith("-main") ? "main" : "")) === "main");
+function subscribed(out: unknown, keep: (a: Subscription) => boolean): UsageAccount[] {
   const o = out as Subscriptions | null;
   if (!o?.zerosub || !Array.isArray(o.accounts)) return [];
-  return o.accounts.filter(a => isFamily(a.family) && a.signedIn !== false && !a.disabled)
+  return o.accounts.filter(a => isFamily(a.family) && a.signedIn !== false && keep(a))
     .map(a => ({ id: a.id, name: a.name || a.id, family: a.family as Family, isDefault: !!a.isDefault, windows: windowsOf(a.windows ?? []), readAt: iso(a.readAt) }))
     .filter(a => a.windows.length > 0);
 }
@@ -124,14 +128,14 @@ export function usageKey(usage: Usage | null): string {
     a.readAt ? Math.floor(Date.parse(a.readAt) / 300_000) : null, a.windows.map(w => [w.id, Math.round(w.pct), w.resetsAt])]), usage.own ? [Math.round(usage.own.tokens / 10_000), usage.own.calls, usage.own.ourPct === null ? null : Math.round(usage.own.ourPct)] : null]);
 }
 
-/** "14:10" today, "Tue 14:10" later this week, else a date. */
-export function resetLabel(at: string | null, now: number): string | null {
+/** "14:10" today, "Tue 14:10" later this week, else a date. In the device's zone, or in `timeZone` on the worker. */
+export function resetLabel(at: string | null, now: number, timeZone?: string): string | null {
   if (!at) return null;
-  const d = new Date(at); const n = new Date(now);
-  const time = dateText(d, [], { hour: "2-digit", minute: "2-digit", hour12: false });
-  if (d.toDateString() === n.toDateString()) return time;
-  if (d.getTime() - now < 6 * 86_400_000) return `${dateText(d, [], { weekday: "short" })} ${time}`;
-  return dateText(d, [], { month: "short", day: "numeric" });
+  const d = new Date(at), day = (t: Date) => dateText(t, "en-CA", { timeZone });
+  const time = dateText(d, [], { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone });
+  if (day(d) === day(new Date(now))) return time;
+  if (d.getTime() - now < 6 * 86_400_000) return `${dateText(d, [], { weekday: "short", timeZone })} ${time}`;
+  return dateText(d, [], { month: "short", day: "numeric", timeZone });
 }
 
 /** "Claude 5h 62% · 7d 41% · resets 14:10" (plus "· 40m old" when stale). */

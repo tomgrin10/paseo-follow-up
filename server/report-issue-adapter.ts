@@ -12,6 +12,7 @@ import { finishedAgent } from "../shared/finished";
 import { PAGE, TOOL_BUDGET } from "../shared/paged";
 import { httpStatusOf } from "./http-status";
 import { fullRefOf } from "../shared/forge";
+import { reasonForReport } from "./report-reason";
 import { deliverLocalReport, reportTarget, type ReportLocalDeps } from "./report-local";
 
 /**
@@ -65,10 +66,11 @@ export async function versionsSection(d: FollowUpReportDeps): Promise<Diagnostic
   const info = await d.serverInfo().catch(reason);
   const daemon = typeof info?.version === "string" ? info.version : typeof info?.serverVersion === "string" ? info.serverVersion : null;
   const last = u?.history?.[0];
+  const lastReason = reasonForReport(last?.reason);
   const unknown = why ? `unknown (${why})` : "unknown";
   return { title: "Versions and install", level: "versions", rows: [
     ["Follow-up", u ? `${u.version} (${u.channel} channel, installed from ${u.installKind}, updates: ${u.mode})` : unknown],
-    ...(last ? [["Last update", `${last.from ?? "?"} → ${last.to ?? "?"}, ${String(last.result)}`] as [string, string]] : []),
+    ...(last ? [["Last update", `${last.from ?? "?"} → ${last.to ?? "?"}, ${String(last.result)}${lastReason ? `: ${lastReason}` : ""}`] as [string, string]] : []),
     ["Paseo", daemon ? `daemon ${daemon}` : `daemon ${unknown}`],
   ] };
 }

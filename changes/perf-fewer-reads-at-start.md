@@ -1,1 +1,0 @@
-- Opening the app reads less: release notes load when you open them, and your questions and the Pull requests count are read once.

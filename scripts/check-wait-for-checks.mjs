@@ -72,7 +72,7 @@ if (process.env.GH_REPO !== "example/app") { console.error("wrong repo"); proces
 if (a[0] !== "api" || a[1] !== "graphql") { console.log("[]"); process.exit(0); }
 const c = JSON.parse(fs.readFileSync(${JSON.stringify(fixture)}, "utf8"));
 const q = a.find(x => x.startsWith("query=")) || "";
-const pr = n => ({ number: n, title: "Tidy the vendor settings copy", url: "https://github.com/example/app/pull/" + n, state: "OPEN", headRefName: "tidy-copy", headRefOid: "head-7", baseRefName: "main", isDraft: false, mergeable: "MERGEABLE", mergeStateStatus: "BLOCKED", reviewDecision: "REVIEW_REQUIRED", autoMergeRequest: null, isInMergeQueue: false, author: { login: "alice" }, reviewRequests: { pageInfo: { hasNextPage: false }, nodes: [] }, latestReviews: { pageInfo: { hasNextPage: false }, nodes: [] }, baseRef: null, reviewThreads: { nodes: [], pageInfo: { hasNextPage: false } },
+const pr = n => ({ number: n, title: "Tidy the parcel settings copy", url: "https://github.com/example/app/pull/" + n, state: "OPEN", headRefName: "tidy-copy", headRefOid: "head-7", baseRefName: "main", isDraft: false, mergeable: "MERGEABLE", mergeStateStatus: "BLOCKED", reviewDecision: "REVIEW_REQUIRED", autoMergeRequest: null, isInMergeQueue: false, author: { login: "alice" }, reviewRequests: { pageInfo: { hasNextPage: false }, nodes: [] }, latestReviews: { pageInfo: { hasNextPage: false }, nodes: [] }, baseRef: null, reviewThreads: { nodes: [], pageInfo: { hasNextPage: false } },
   commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { pageInfo: { hasNextPage: false }, nodes: [{ __typename: "CheckRun", name: "test", status: c.status, conclusion: c.conclusion }] } } } }] } });
 const r = { defaultBranchRef: { name: "main", branchProtectionRule: null }, squashMergeAllowed: true, mergeCommitAllowed: false, rebaseMergeAllowed: true, autoMergeAllowed: true, viewerDefaultMergeMethod: "SQUASH", mergeQueue: null };
 for (const m of q.matchAll(/(p\\d+):\\s*pullRequest\\(number:\\s*(\\d+)\\)/g)) r[m[1]] = pr(Number(m[2]));
@@ -107,9 +107,9 @@ try {
   assert.equal((await client.listPlugins()).find(p => p.id === pluginId)?.status, "running");
   await until(async () => { try { return !!JSON.parse(await readFile(join(home, "plugin-data", pluginId, "hooks-enabled.json"), "utf8")).clientEntry; } catch { return false; } }, "Follow-up writes its hook");
   result.host = client.getLastServerInfoMessage?.()?.version ?? null;
-  const workspace = await client.createWorkspace({ source: { kind: "directory", path: cwd }, title: "Synthetic vendor copy" });
+  const workspace = await client.createWorkspace({ source: { kind: "directory", path: cwd }, title: "Synthetic parcel copy" });
   const workspaceId = workspace.workspace.id;
-  const agent = await client.createAgent({ provider: "claude", model: "haiku", modeId: "bypassPermissions", cwd, workspaceId, title: "Vendor copy" });
+  const agent = await client.createAgent({ provider: "claude", model: "haiku", modeId: "bypassPermissions", cwd, workspaceId, title: "Parcel copy" });
   await client.invokePluginRpc(pluginId, "follow.activate", { workspaceId });
   await until(async () => (await client.invokePluginRpc(pluginId, "follow.get", { workspaceId })).workspace?.mainAgentId === agent.id, "Follow-up tracks the workspace with the agent as main", 60000);
   const tools = () => daemon.agentManager.getPluginTools(agent.id);

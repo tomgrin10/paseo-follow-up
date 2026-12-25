@@ -120,7 +120,7 @@ async function shots({ shoot, call, seeded, home }) {
       return [see(root.getByTestId("archive-review-confirm"))];
     });
     await each("running", () => put(waiting), async root => { await see(root.getByText(/^Read 9 of 28 workspaces/)).waitFor(); return [see(root.getByTestId("archive-review"))]; });
-    await each("failed", () => put(f => { f.rows = []; Object.assign(f.run, { state: "failed", reason: "No workspace was read in 12 hours: a Claude account stayed near its usage limit", later: 28 }); }), async root => { await see(root.getByText(/^Didn't finish/)).waitFor(); return [see(root.getByTestId("archive-review"))]; });
+    await each("failed", () => put(f => { f.rows = []; Object.assign(f.run, { state: "failed", reason: "No workspace was read in 12 hours: the account background work uses stayed near its usage limit", later: 28 }); }), async root => { await see(root.getByText(/^Didn't finish/)).waitFor(); return [see(root.getByTestId("archive-review"))]; });
   }
   const setting = async name => { for (const [view, size] of VIEWS.filter(v => v[0] !== "panel")) for (const theme of ["light", "dark"]) await shoot(`archive-review-${name}-${view}-${theme}`, size, theme, async page => {
     page.keepPointer = true;

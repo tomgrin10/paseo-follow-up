@@ -1,1 +1,0 @@
-- "Wake a task's owner when nothing moves it" no longer counts tasks that wait for a review or a chosen date, and also covers agents that go idle without a word or lose a background job. It is still a dry run.

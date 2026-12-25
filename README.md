@@ -25,10 +25,11 @@ your attention instead. The work comes to you, in one place, ranked.
 paseo plugin install npm:paseo-follow-up
 ```
 
-Installing from Paseo's plugin list (`paseo plugin install tomgrin10/follow-up`, or Install on its page) works the same
-way: both get updates, the Beta channel and rollback. Follow-up tells you when a new version is out and you install it;
-it updates on its own only once you turn on Install automatically, in setup or Settings → General. The first update on a
-plugin-list copy switches it to npm, keeping its settings and data, so later versions don't wait for the list's review.
+Or install it from Paseo's plugin list (`paseo plugin install tomgrin10/follow-up`, or Install on its page). That copy gets
+only the versions Paseo's team has reviewed; betas and the newest releases come from npm, and **Move to npm** in Settings →
+General switches it (**Reviewed versions only** there goes back). Updating from inside 2.10 or older still moves such a copy
+to npm once. Either way Follow-up tells you when a new version is out and you install it, and it goes back if the
+new version fails. It updates on its own only once you turn on Install automatically, in setup or Settings → General.
 
 npm and Paseo's plugin list are the supported installs. A Git URL isn't: the repository doesn't hold the built files. To
 run it from source, clone it, run `npm install` in the clone, then `paseo plugin install <folder>`.
@@ -93,11 +94,11 @@ and send it all as one review: on GitHub each comment is its own thread the auth
 the description, and a press on any quote takes you to its text. Add your own sections from search words, and drive it all from the keyboard.
 
 Hover a PR link anywhere in Follow-up to preview it beside what you're reading: status, checks, reviews and
-description. Turn on Group by stack and each stack's PRs sit together, connected, inside your sections;
-Copy stack copies them as a list of links for Slack or Linear.
-Merge uses your repository's merge queue on GitHub and Graphite, and each PR shows its place in it. Rerun failed checks
-from any PR's row, its Needs you card or a whole selection; a cancelled check never reads as failed. ⌘⇧C copies the
-open PR's link: its Graphite page where the repository ships through Graphite, with Copy GitHub link in its menu.
+description. Turn on Group by stack and each stack's PRs sit together, connected, inside your sections; Copy stack
+copies them as a list of links for Slack or Linear. Merge uses your repository's merge queue, GitHub's, Graphite's or
+one that takes a label: add a whole stack, see where it stands, and take it out again. Rerun failed checks from any
+PR's row, its Needs you card or a whole selection; a cancelled check never reads as failed. ⌘⇧C copies the open PR's
+link: its Graphite page where the repository ships through Graphite, with Copy GitHub link in its menu.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/main/docs/screenshots/follow-up-prs-dark.png">
@@ -112,16 +113,19 @@ asked for that finished, a merge, an answer to your question): it never counts t
 it. Agents ask for decisions as cards with lettered options and a recommendation, so you answer in seconds without
 opening the chat or loading its context.
 
-Answer a question right from its row, with a few seconds to Undo. When an agent needs a secret, like an API key,
-paste it into its row or its card in the agent's chat: it's saved to a file on the agent's machine, and the agent only gets the path. A command an
-agent asks you to run has Copy and Open in terminal, which types it into a terminal tab for you to check and run.
+Answer a question right from its row, with a few seconds to Undo. When an agent needs a secret, like an API key, paste
+it into its row or its card in the agent's chat: it's saved to a file on the agent's machine, and the agent only gets
+the path. A command an agent asks you to run has Copy and Open in terminal, which types it into a terminal tab for you
+to check and run. A text you need to send yourself sits whole on the item, with Copy text. Every item takes a reply,
+in words or just an image. When an agent's conversation is full, Compact and continue makes room and sends again what
+it couldn't read.
 
 Finished work leaves on its own terms: once every PR merged or closed, no agent is at work, nothing is armed or
 unanswered and git holds nothing unsaved, a workspace reads Finished and joins Ready to archive, where Archive N
-clears them all after one confirm without waking any agent. Every other idle row says in one line what keeps it.
-Want a second look first? Turn on the weekly archive review in Settings: AI reads the finished workspaces' chats,
-git and PRs, and one card lists what is proven safe, what has loose ends and what it can't prove. You pick; it never
-archives by itself.
+clears them all after one confirm without waking any agent. Every other idle row says in one line what keeps it. Want
+a second look first? Turn on the weekly archive review (off by default) in Settings → Following: AI reads the finished
+workspaces' chats, git and PRs, and one card lists what is proven safe, what has loose ends and what it can't prove.
+You pick; it never archives by itself.
 
 Your other Paseo plugins can put what they need from you in Needs you too, one row each with a button that fixes it.
 Using the Progress plugin? Its runs show on the agent's line, and its questions and stuck tickets land in Needs you,
@@ -136,21 +140,25 @@ answerable right there.
 
 One agent with every workspace's context. Ask it anything from Home's search box, like "what's blocked on review?",
 and it answers or passes your words to the agent doing the work. Bigger jobs run in their own workspace, and it tells
-you when they finish. What it needs from you is listed at the top of its panel. It can re-rank the inbox too. Each morning it has a
-message for your day: what changed since yesterday and your main tasks, each a click from its workspace. It also connects your tools
-for you: Set up has it find what your agents can already reach (Slack, Linear, your calendar), test each with one read,
-and add what's missing after you OK the exact change. Today's message shows the sources it read as logos, red or amber
-when one failed or needs a sign-in, and every item in it shows what it's based on, one click away.
+you when they finish. What it needs from you is listed at the top of its panel. It can re-rank the inbox too. Each
+morning it has a message for your day: what changed since yesterday and your main tasks, each a click from its
+workspace. Set up has it find the tools your agents can already reach, on Claude Code, Codex or Pi, and test each with
+one read. Linear, Slack and your calendar connect from one card, in Settings → Sources or its chat, that turns green
+once Follow-up can read them. Today's message shows the sources it read as logos, red or amber when one failed or
+needs a sign-in, and every item in it shows what it's based on, one click away.
 
-You can also talk to it from your phone over Telegram, with text or voice notes, once you connect a bot in
-Settings (Agents, Telegram): make it with one button, paste its token, and press Start in its chat. A question you ask there gets its answer there, a decision comes with a button per option, and agents can
-send you pictures. Telegram bot chats are cloud chats, not end-to-end encrypted: Telegram keeps them on its servers, and
-the Assistant's words go there as written, from every workspace. Only the bot token is always cut out; anything else
-an agent writes, a secret included, goes as written unless a redaction rule rewrites it. Rules are off by default.
+You can also talk to it from your phone, on Slack or Telegram, with text, voice notes or images. Settings → Agents
+sets up either one step by step: your own Slack app, with a button that opens Slack with it filled in, or a Telegram
+bot made with BotFather. Each token is checked as you paste it, and Slack answers only you. Everything you write there
+goes to the Assistant, in any thread. It does the talking: it asks the right agent and tells you what matters in its
+own words, and a decision comes with a button per option. On Telegram, agents can send you pictures too. When it can't
+answer, Follow-up says why, and after ten minutes agents' answers and decisions come to you directly. [Slack setup and
+details](docs/channels.md#slack), and how to put [the chat on your phone's home
+screen](docs/channels.md#the-chat-on-your-phones-home-screen).
 
-Or, in beta and off by default, in a Slack DM through your own Slack app: turn it on in Settings → Agents → Slack. It
-answers only you. [Slack setup and details](docs/channels.md#slack), and how to put
-[the chat on your phone's home screen](docs/channels.md#the-chat-on-your-phones-home-screen).
+Telegram bot chats are cloud chats, not end-to-end encrypted: Telegram keeps them on its servers, and the Assistant's
+words go there as written, from every workspace. Only the bot token is always cut out; anything else an agent writes,
+a secret included, goes as written unless a redaction rule rewrites it. Rules are off by default.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/main/docs/screenshots/follow-up-frame-overseer-dark.png">

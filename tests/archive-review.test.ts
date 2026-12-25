@@ -134,12 +134,44 @@ test("review-archives-only-picks: a run's end, a tick, a restart, Keep and closi
 test("review-archives-only-picks: a pick a restart cut short is not carried on by itself; the row says so", async t => {
   const w = await world(t, ["a"]);
   const v = await w.run({ a: "proven" });
-  let free = () => {}; w.prsAnswer = x => new Promise(r => { free = () => r(x); });
+  let free: (() => void) | null = null; w.prsAnswer = x => new Promise(r => { free = () => r(x); });
   await w.review.pick(v.id, ["a"]);
+  // Only once the old worker is inside the held read: stopped sooner, it would never ask, or get the next worker's answer.
+  await until(() => !!free);
   const before = w.review; before.stop(); w.review = w.make(); w.prsAnswer = async x => x;
   await w.review.recover(); await w.review.tick(); await w.review.idle();
-  assert.deepEqual([w.archived, await state(w, "a")], [[], ["stayed", "Follow-up restarted before archiving it"]]);
-  free();
+  const cut = [[], ["stayed", "Follow-up restarted before archiving it"]];
+  assert.deepEqual([w.archived, await state(w, "a")], cut);
+  free!(); await before.idle();
+  assert.deepEqual([w.archived, await state(w, "a")], cut, "the held read came back after the stop");
+});
+
+test("review-archives-only-picks: a worker stopped at any step before Paseo's archive archives nothing and leaves the row to the next one", async t => {
+  type Gate = () => Promise<void>;
+  const steps: Record<string, (d: ArchiveReviewDeps, gate: Gate) => void> = {
+    "its pull requests": (d, gate) => { d.refreshPrs = async x => { await gate(); return x; }; },
+    "its pull requests, and the read fails": (d, gate) => { d.refreshPrs = async () => { await gate(); throw new Error("offline"); }; },
+    "git": (d, gate) => { const real = d.readGit; d.readGit = async x => { await gate(); return real(x); }; },
+    "its agents": (d, gate) => { const real = d.agents; d.agents = async (id, fresh) => { await gate(); return real(id, fresh); }; },
+    "the .mcp.json restore": (d, gate) => { const real = d.restoreMcp; d.restoreMcp = async id => { const done = await real(id); await gate(); return done; }; },
+    "Paseo's refusal": (d, gate) => { d.archive = async () => { await gate(); return { archivedAt: null, error: "The worktree is in use" }; }; },
+    // Reads: the card's view, the pick, the check, and the one right before the archive.
+    "the workspace, last of all": (d, gate) => { const real = d.workspace; let n = 0; d.workspace = async id => { if (++n === 4) await gate(); return real(id); }; },
+  };
+  for (const [step, hold] of Object.entries(steps)) {
+    const w = await world(t, ["a"]), edit = join(w.cwd("a"), ".mcp.json");
+    await writeFile(edit, '{ "mcpServers": {} }\n');
+    const v = await w.run({ a: "proven" }), before = w.review;
+    let held = false, free = () => {};
+    const open = new Promise<void>(r => { free = r; });
+    hold((before as unknown as { d: ArchiveReviewDeps }).d, async () => { held = true; await open; });
+    await before.pick(v.id, ["a"]);
+    await until(() => held);
+    before.stop(); w.review = w.make(); await w.review.recover();
+    free(); await before.idle();
+    assert.deepEqual([w.archived, await state(w, "a")], [[], ["stayed", "Follow-up restarted before archiving it"]], step);
+    assert.equal(await readFile(edit, "utf8"), '{ "mcpServers": {} }\n', `${step}: the edit is where it was`);
+  }
 });
 
 test("review-archives-only-picks: Proven rows together, a Can't prove row alone, a loose end or an unknown id never", async t => {
@@ -503,12 +535,12 @@ test("a job that fails makes its workspace Can't prove, with why; the run fails 
   await assert.rejects(bad.review.pick(failed.id, ["a"]));
   bad.gate = async () => {}; assert.equal((await bad.run({})).state, "done");
   for (const [reason, words] of [["timeout", /no answer in time/], ["too-large", /too long/]] as const) {
-    const one = await world(t, ["a"], { jobs: { room: async () => "ok", under: async () => true, run: async () => ({ ok: false, reason, error: "", costUsd: null, durationMs: 0 }) } });
+    const one = await world(t, ["a"], { jobs: { hold: async () => null, under: async () => true, run: async () => ({ ok: false, reason, error: "", costUsd: null, durationMs: 0 }) } });
     assert.match((await one.run({})).reason!, words);
   }
   // A model that can't run says so to the end: the last words are where to change it (invariant 1194).
   const error = `Codex can't run example-large: ${"the endpoint doesn't list it ".repeat(6).trim()}. You can pick another model in Settings → Agents.`;
-  const model = await world(t, ["a"], { jobs: { room: async () => "ok", under: async () => true, run: async () => ({ ok: false, reason: "model", error, costUsd: null, durationMs: 0 }) } });
+  const model = await world(t, ["a"], { jobs: { hold: async () => null, under: async () => true, run: async () => ({ ok: false, reason: "model", error, costUsd: null, durationMs: 0 }) } });
   assert.match((await model.run({})).reason!, /can't run example-large.*You can pick another model in Settings → Agents$/);
 });
 
@@ -615,10 +647,15 @@ test("a weekly run ends after 12 hours with the verdicts it has; the rest wait, 
 
 test("a weekly run that read nothing in 12 hours says so and why, and lists nothing to archive", async t => {
   const { w, ticks } = await weekly(t, ["a", "b"], 1_000);
-  w.ai.under = async () => true; w.ai.room = async () => "usage";
-  await ticks(12 * 60 + 1);
+  // The words every held job uses, with when it goes on in the developer's zone: Sunday 04:00 UTC.
+  const asked: unknown[] = [], why = "Waiting: the Claude account background work uses is at 91% of its weekly limit.";
+  w.ai.under = async () => true; w.ai.hold = async job => { asked.push(job); return { reason: "usage", why, until: "2026-01-11T04:00:00.000Z" }; };
+  await ticks(1);
+  assert.equal((await w.review.view())!.reason, `${why} It continues at about Sun 04:00.`);
+  assert.deepEqual(asked[0], { provider: "claude", model: "opus" }, "asked for the account and model the review itself runs on");
+  await ticks(12 * 60);
   const v = (await w.review.view())!;
-  assert.deepEqual([v.state, v.reason, v.rows, v.later, w.read], ["failed", "No workspace was read in 12 hours: a Claude account stayed near its usage limit", [], 2, []]);
+  assert.deepEqual([v.state, v.reason, v.rows, v.later, w.read], ["failed", "No workspace was read in 12 hours: the account background work uses stayed near its usage limit", [], 2, []]);
 });
 
 test("work that starts again while a run waits takes its workspace off the run, unread", async t => {

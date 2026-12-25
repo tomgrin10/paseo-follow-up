@@ -34,6 +34,7 @@ import { freshPriorities, type Priority } from "./priorities";
 import { agentCard, automaticHold, batchView, finishLine, holdSuperseded } from "./status";
 import { agentAnswered, conditionId, isCapped, LIMIT_REASON, mainWait, NO_PROGRESS_CAP, PACED_REASON, paceExempt, personHeld, personPart, sendDecision, SETTLE_MS, stuckRepair, taskGone } from "./send-decision";
 import { sendingOf } from "./sending";
+import { ownerLine, ownerName, ownerRepairFor, ownerSent } from "./owner-line";
 import { messageStrip, obligationDelivery, repairRows } from "./task-rows";
 import { followUpObligations } from "./follow-up";
 import { changeRequestAnswer, reviewAsks as reviewAsksOf, someoneElses, threadsToFix as fixThreads } from "./pr-ownership";
@@ -63,7 +64,9 @@ import { fieldNotes, workspaceText } from "./agent-text.mjs";
 import { spinAngle, spinStart } from "./spin";
 import { linkify } from "./links";
 import { changeKey, changeOfUrl, plainChangeLink } from "./change-refs";
-import { questionText, repeatsTitle } from "./questions";
+import { questionState, questionText, repeatsTitle } from "./questions";
+import { isRepair } from "./send-words";
+import { shownTone } from "./overview-waits";
 import { estFormHeight, footPin, pinnedHeight, PIN_SHARE, questionLayout, questionColumns, MEASURE_PX, PANE_PX, WIDE_MIN, WIDE_READERS } from "./question-layout";
 import { refOf, prRef, refsIn } from "./forge";
 import { lazySchema } from "./lazy-schema";
@@ -87,7 +90,7 @@ function filterFixture(): HomeModel {
  */
 export type Invariant = { id: string; why: string; check(w: Workspace, now: number): string | null };
 
-const inFlight = (w: Workspace) => w.batches.some(b => ["sending", "sent"].includes(b.state));
+const inFlight = (w: Workspace) => w.batches.some(b => ["sending", "sent"].includes(b.state)) || !!w.ownerRepairs?.some(ownerSent);
 const lines = (w: Workspace, now: number) => [liveLine(w, now).text, agentCard(w, now)?.line ?? "", batchView(w, now)?.line ?? "", ...liveNeedItems(w, now).flatMap(i => [i.title, "blocker" in i ? i.blocker ?? "" : ""])];
 
 const keptList = lazySchema(() => z.array(listEntrySchema));
@@ -936,7 +939,7 @@ export const INVARIANTS: Invariant[] = [
     },
   },
   {
-    id: "no-sends-when-idle-claim", why: "2026-11-10 wks_4b27f268: \"sends when the agent is idle\" while the agent was idle and nothing would send",
+    id: "no-sends-when-idle-claim", why: "2026-11-10 wks_22222222: \"sends when the agent is idle\" while the agent was idle and nothing would send",
     check: (w, now) => lines(w, now).find(l => /sends when the agent is idle/i.test(l)) ?? null,
   },
   {
@@ -959,15 +962,40 @@ export const INVARIANTS: Invariant[] = [
     },
   },
   {
-    id: "on-it-means-sent", why: "2026-11-10 wks_4b27f268: \"Main agent is on it\" while the agent was idle and nothing had been sent",
-    check: (w, now) => { const card = agentCard(w, now); return card && /is on it$/.test(card.title) && !inFlight(w) ? card.title : null; },
+    id: "on-it-means-sent", why: "2026-11-10 wks_22222222: \"Main agent is on it\" while the agent was idle and nothing had been sent",
+    check: (w, now) => { const card = agentCard(w, now); return card && /is on it$/.test(card.title) && !w.batches.some(b => ["sending", "sent"].includes(b.state)) ? card.title : null; },
   },
   {
-    id: "sending-never-waits-on-you", why: "2026-11-10 wks_4b27f268: Home said \"Follow-up is fixing\" while it only waited on its own check; Q51 (2026-11-13): Sending holds only a message out with the agent or going out on its own, and a send that waits on you lives in Needs you only",
+    id: "sending-never-waits-on-you", why: "2026-11-10 wks_22222222: Home said \"Follow-up is fixing\" while it only waited on its own check; Q51 (2026-11-13): Sending holds only a message out with the agent or going out on its own, and a send that waits on you lives in Needs you only",
     check: (w, now) => {
       if (trackedGroup(w, now) !== "sending") return null;
+      if (ownerLine(w)) return null;
       const v = batchView(w, now);
       return v && (v.phase === "sent" || v.phase === "queued" && v.kind === "repairs" && v.waitingOn !== "you" && w.enable_auto_sends) ? null : `sending with ${v ? `${v.kind}/${v.phase}/${v.waitingOn}` : "no batch"}`;
+    },
+  },
+  {
+    id: "a-repair-with-the-prs-agent-reads-as-handled",
+    why: "Invariant 1225, review of its PR: with a repair queued for or out with the PR's own agent, the live line named the task, the stack bar and the headline showed the PR red as if nobody had it, and Home filed the workspace under Waiting. Every surface reads it as it reads a repair with the main agent (shared/owner-line.ts).",
+    check(w, now) {
+      const own = ownerLine(w);
+      if (!own || w.archived || !w.enable_tracking) return null;
+      for (const p of w.prs) {
+        if (ownerRepairFor(w, p.key) && shownTone(p, w, now) === "danger") return `${p.key} is red while ${own.to} has its repair`;
+      }
+      if (w.hold || summary(w, now).status === "done") return null;
+      const group = trackedGroup(w, now), live = liveLine(w, now).text;
+      if (!liveNeedItems(w, now).length && group !== "sending") return `"${own.line}" shown in ${group}`;
+      const said = [own.line, batchView(w, now)?.line].includes(live) || own.phase === "queued" && live === w.runtimeReason;
+      return said || w.questions.some(q => questionState(q) === "stopped") ? null : `"${own.line}" but the live line says "${live}"`;
+    },
+  },
+  {
+    id: "one-agent-per-pr",
+    why: "Invariant 1225, review of its PR: a PR's own agent got a new conflict while the main agent had the failed check it left open, so two agents worked on one branch. A PR's repairs are with one agent at a time.",
+    check(w) {
+      const main = w.batches.filter(b => ["pending", "sending", "sent", "uncertain"].includes(b.state)).flatMap(b => b.tasks).find(t => isRepair(t) && !!ownerRepairFor(w, t.target));
+      return main ? `${main.key} is in the main agent's message while ${ownerName(ownerRepairFor(w, main.target)!)} has a repair of that PR` : null;
     },
   },
   {
@@ -1026,7 +1054,7 @@ export const INVARIANTS: Invariant[] = [
   },
   {
     id: "agent-merges-asks-nothing",
-    why: "2026-11-11 wks_5dfd3a65: a PR the agent merges itself (register_pr agentMerges) is its own work in flight, so Needs you never asks the developer to review or merge it.",
+    why: "2026-11-11 wks_11111111: a PR the agent merges itself (register_pr agentMerges) is its own work in flight, so Needs you never asks the developer to review or merge it.",
     check(w, now) {
       const mine = new Set(w.prs.filter(agentMerges).map(p => p.key));
       const asked = liveNeedItems(w, now).filter(i => (i.kind === "merge" || i.kind === "reviewers") && mine.has(i.prKey));
@@ -1083,7 +1111,7 @@ export const INVARIANTS: Invariant[] = [
   },
   {
     id: "in-flight-reads-waiting",
-    why: "2026-11-11 wks_5dfd3a65: work the main agent tracks (a working or waiting task) reads as waiting on that work, never Quiet or \"declare Done\".",
+    why: "2026-11-11 wks_11111111: work the main agent tracks (a working or waiting task) reads as waiting on that work, never Quiet or \"declare Done\".",
     check(w, now) {
       if (!followUpObligations(w).some(o => o.status === "working" || o.status === "waiting") || ["done", "needs-you"].includes(summary(w, now).status)) return null;
       // A Done check queued before a task reopened is cancelled on the engine's next refresh (server/tasks.ts only
@@ -1537,7 +1565,7 @@ export const INVARIANTS: Invariant[] = [
   },
   {
     id: "only-a-stop-holds",
-    why: "2026-11-11 wks_5dfd3a653ad3c305: a /compact replaced by an agent's message read as \"You stopped the main agent\" and paused auto-sends until Resume. Of every cancel cause (shared/status.ts CANCEL_CAUSES) only the developer's Stop holds.",
+    why: "2026-11-11 wks_1111111111111111: a /compact replaced by an agent's message read as \"You stopped the main agent\" and paused auto-sends until Resume. Of every cancel cause (shared/status.ts CANCEL_CAUSES) only the developer's Stop holds.",
     check(w) {
       const stop = w.interruption;
       return stop?.kind === "canceled" && automaticHold(w) && stop.cause && stop.cause !== "stop" ? `holds for a ${stop.cause} turn ${stop.turnId ?? "?"}` : null;
@@ -1835,7 +1863,7 @@ export function rowViolations(row: Pick<InboxRow, "agentId" | "status" | "needs"
 /**
  * Inbox flags against the workspaces they come from: an "Add reviewers" flag lasts only while one of the agent's PRs
  * still asks for reviewers (FACT_REASONS in shared/inbox.ts). A PR Follow-up couldn't read is unknown, never a
- * violation. `outside-fact-is-live`, 2026-11-11 wks_5dfd3a65: "Add reviewers #107" stayed after #107 merged, in a
+ * violation. `outside-fact-is-live`, 2026-11-11 wks_11111111: "Add reviewers #107" stayed after #107 merged, in a
  * repository nobody reviews.
  */
 /** A merge flag later than this after the merge re-fired an old transition (the worker reads a merged PR within minutes). */
@@ -1930,7 +1958,7 @@ export function runningFinishViolations(rows: readonly InboxRow[]): { id: string
  * Workspaces against their main agent's current turn: Follow-up's automatic hold (a failed turn, or the developer's
  * Stop) is that turn's run state, so it never outlives a newer turn (holdSuperseded in shared/status.ts). A hold the
  * developer set may. `automatic-hold-is-not-stale`, 2026-11-10: a running agent's pane said "Follow-up is paused - The
- * main agent's turn failed" under a Working row; 2026-11-11 wks_5dfd3a653ad3c305: "You stopped the main agent" stayed
+ * main agent's turn failed" under a Working row; 2026-11-11 wks_1111111111111111: "You stopped the main agent" stayed
  * for an hour of newer turns after a replaced /compact.
  */
 export function holdViolations(w: Pick<Workspace, "id" | "hold" | "interruption" | "mainAgentId">, mainTurnId: string | null): { id: string; detail: string }[] {

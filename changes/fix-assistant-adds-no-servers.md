@@ -1,1 +1,0 @@
-- Setting up sources no longer adds servers to your agents or asks you to paste a sign-in address. The Assistant finds what your agents already have, tests it, and tells you where to connect the rest.

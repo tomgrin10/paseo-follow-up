@@ -60,17 +60,17 @@ test("make_main_agent: a contributor takes over when the developer asks; dry run
   const info: Record<string, MainAgentInfo> = { main: idle };
   const f = tool(state, info);
   await assert.rejects(f.agent.run("helper", "make_main_agent", { requested: "developer" }), /give reason/);
-  const plan = await f.agent.run("helper", "make_main_agent", { requested: "developer", reason: "Tom asked me to take over the release" }) as { planId: string; from: string; to: string; blockers: string[] };
+  const plan = await f.agent.run("helper", "make_main_agent", { requested: "developer", reason: "The developer asked me to take over the release" }) as { planId: string; from: string; to: string; blockers: string[] };
   assert.deepEqual([plan.from, plan.to, plan.blockers], ["main", "helper", []]);
   assert.equal(f.w().mainAgentId, "main", "the dry run changes nothing");
   info.main = busy;
   await assert.rejects(f.agent.run("helper", "make_main_agent", { confirm: true, planId: plan.planId }), /mid-turn/, "rules are checked again at confirm");
   info.main = idle;
-  const again = await f.agent.run("helper", "make_main_agent", { requested: "developer", reason: "Tom asked me to take over the release" }) as { planId: string };
+  const again = await f.agent.run("helper", "make_main_agent", { requested: "developer", reason: "The developer asked me to take over the release" }) as { planId: string };
   await f.agent.run("helper", "make_main_agent", { confirm: true, planId: again.planId });
   assert.equal(f.w().mainAgentId, "helper");
   assert.deepEqual(f.w().contributorAgentIds, ["main"]);
-  assert.deepEqual(f.w().mainHistory?.at(-1), { from: "main", to: "helper", by: "agent:helper", reason: "Tom asked me to take over the release (the developer asked)", at: new Date(clock).toISOString() });
+  assert.deepEqual(f.w().mainHistory?.at(-1), { from: "main", to: "helper", by: "agent:helper", reason: "The developer asked me to take over the release (the developer asked)", at: new Date(clock).toISOString() });
   assert.deepEqual(f.notes, ["agent:helper>main:make_main_agent"]);
   // The old main can't take it straight back on its own.
   const back = await f.agent.run("main", "make_main_agent", { requested: "self", reason: "I'm back" }) as { planId: string | null; blockers: string[] };
@@ -98,12 +98,12 @@ test("main-agent work is noted at most hourly, and makes a handover stick", () =
 test("rule 3: the old main hears on its next turn through the hook, from scopes.json, for a day", async () => {
   process.env.FOLLOW_UP_HOOK_IMPORT = "1";
   const { demotedNotice } = await import("../shared/agent-text.mjs");
-  const w = ws(); setMainAgent(w, "helper", "claim", clock, { by: "agent:helper", reason: "Tom asked" });
+  const w = ws(); setMainAgent(w, "helper", "claim", clock, { by: "agent:helper", reason: "The developer asked" });
   const entry = scopes({ version: 1, workspaces: [w] } as unknown as State).main as { role: string; demoted?: { to: string; at: string } };
   assert.equal(entry.role, "contributor");
   assert.deepEqual({ to: entry.demoted?.to, at: entry.demoted?.at }, { to: "helper", at: new Date(clock).toISOString() });
   const notice = demotedNotice(entry.demoted, clock + 60_000);
-  assert.match(notice!.text, /no longer this workspace's main agent: helper took over at 10:00 UTC \(it was claimed: Tom asked\)/);
+  assert.match(notice!.text, /no longer this workspace's main agent: helper took over at 10:00 UTC \(it was claimed: The developer asked\)/);
   assert.equal(demotedNotice(entry.demoted, clock + 24 * 3_600_000 + 1), null, "after a day it's history");
 });
 

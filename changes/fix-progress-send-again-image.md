@@ -1,1 +1,0 @@
-- Send again on an answer that Progress still shows open now sends its picture too, not only the words.

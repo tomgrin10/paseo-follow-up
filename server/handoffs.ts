@@ -10,7 +10,7 @@ import { cacheAge } from "../shared/cache-age";
  * something, Follow-up tells the Assistant once, with the workspace's name and link, so it can tell the developer
  * where they asked (chat, Telegram, Slack). The ask itself stays the workspace's own Needs-you card: nothing is copied.
  *
- * `handoffs.json` holds only ids, a title and the channel; nothing runs while it is empty (one read, then memory).
+ * `handoffs.json` holds only ids, a title, the channel and whose chat it was; nothing runs while it is empty (one read, then memory).
  */
 
 export const HANDOFFS_FILE = "handoffs.json";
@@ -33,8 +33,8 @@ type HandoffsState = { version: 1; handoffs: Handoff[] };
 
 export type HandoffsOptions = {
   directory: string;
-  /** Sends the Assistant one message, once per key (the message queue's `enqueueOnce`). */
-  tell(text: string, key: string): Promise<void>;
+  /** Sends the Assistant one message, once per key (the message queue's `enqueueOnce`); `chat`: whose work it is on Telegram, as kept (shared/relay.ts). */
+  tell(text: string, key: string, chat: string | null | undefined): Promise<void>;
   /** The workspace's link in the Paseo app, or null when it can't be built (shared/handoff.ts `workspaceLink`). */
   link(workspaceId: string): Promise<string | null>;
   /** The workspace's name as Home shows it. */
@@ -82,7 +82,10 @@ export class Handoffs {
     });
   }
 
-  /** A handed-over workspace's agent opened questions for the developer (ask_question, needs_you decisions). */
+  /**
+   * A handed-over workspace's agent opened questions for the developer (ask_question, needs_you decisions). Those that
+   * belong on a line go to the Assistant with the others there instead (server/decision-bundle.ts).
+   */
   asked(workspaceId: string | null, questions: readonly { id: string; title: string }[]): Promise<void> {
     if (!workspaceId || !questions.length) return Promise.resolve();
     return this.serial(async () => {
@@ -91,6 +94,11 @@ export class Handoffs {
       if (!h) return;
       for (const q of questions) await this.report(s, h, `ask:${q.id}`, { kind: "asks", question: q.title });
     });
+  }
+
+  /** Where the developer asked for a handed-over workspace's work; null when that was in Paseo, or nobody handed it over. */
+  originOf(workspaceId: string): Promise<HandoffOrigin> {
+    return this.serial(async () => (await this.read()).handoffs.find(x => x.workspaceId === workspaceId)?.origin ?? null);
   }
 
   /** A handed-over workspace declared Done (and it held: no blockers). Each later Done is told again. */
@@ -107,7 +115,7 @@ export class Handoffs {
   private async report(s: HandoffsState, h: Handoff, what: string, event: HandoffEvent): Promise<void> {
     if (h.told.includes(what) || !h.workspaceId) return;
     const [name, link] = await Promise.all([this.o.name(h.workspaceId).catch(() => h.title), this.o.link(h.workspaceId).catch(() => null)]);
-    await this.o.tell(handoffReport({ name: name || h.title, link, origin: h.origin, event }), `handoff:${h.id}:${what}`);
+    await this.o.tell(handoffReport({ name: name || h.title, link, origin: h.origin, event }), `handoff:${h.id}:${what}`, h.origin?.chat);
     h.told.push(what);
     await this.save(s);
   }

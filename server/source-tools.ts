@@ -1,3 +1,4 @@
+import type { Hold } from "./ai-jobs";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { fitArgs, matchServers, parseReadTools, parseUpstreams, recipe, selfIdFrom, toolFor, unrecognized, unrecognizedLine, type Matched, type ReadTool, type RecipeId, type Upstream } from "../shared/brief-sources";
@@ -103,6 +104,10 @@ export class SourceDirectory {
 
   /** The agent reader that serves a host without mcpproxy (the worker sets it once; tests may leave it unset). */
   useAgent(reader: AgentReader | null): void { this.agent = reader; }
+  /** Claude Code's server list failed while another CLI's answered: why (the agent reader). */
+  listError(): string | null { return this.found?.host === "agent" ? this.agent?.listError?.() ?? null : null; }
+  /** Why a listing turn waits for room, and until when; null: it may run (the agent reader). */
+  async listingHold(): Promise<Hold | null> { return await this.agent?.listingHold?.() ?? null; }
   /** The MCP endpoint host (the worker sets it once; it serves only while an endpoint is set). */
   useHttp(host: HttpMcpHost | null): void { this.http = host; }
   /** MCP Proxy's endpoint, read beside the usual host while it is linked (the worker sets it once). */

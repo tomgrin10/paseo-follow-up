@@ -407,7 +407,7 @@ export function PrChipView({ s, c }: { s: Workstream; c: Colors }) {
   </View>;
 }
 
-/** Phones: the PR summary as plain text ("#1402 +1 · 1 thread") inside a meta line, no bordered chip. */
+/** Phones: the PR summary as plain text ("#7002 +1 · 1 thread") inside a meta line, no bordered chip. */
 export function PrSummaryText({ s, c, lead = "" }: { s: Workstream; c: Colors; lead?: string }) {
   const t = useText();
   if (!s.pr) return null;
