@@ -122,7 +122,7 @@ export const displayPreferences = defineSettings({
     // 2.7: no default here. Unset reads off on a fresh install and on for an upgrade (`rankerEnabled`); a value the
     // developer or an agent saved always wins.
     enable_ranker: z.boolean().optional(),
-    // Approve prompts for agents in Bypass or Full access (trust bypass): a plain tool permission from an agent whose
+    // Approve prompts for agents with full access (trust bypass): a plain tool permission from an agent whose
     // current mode is bypassPermissions (Claude) or full-access (Codex) is approved automatically. Off restores the
     // prompt. 2.9: no default here. Unset reads off on a fresh install and on for an upgrade (`trustBypassEnabled`).
     enable_trust_bypass: z.boolean().optional(),
@@ -258,16 +258,6 @@ export const DISPLAY_KEYS: readonly string[] = [
 
 export const displayRpc = settingsRpc(displayPreferences.id);
 
-/** "3 prompts approved today · latest Bash: cd repo && git status". Nothing until the first approval. */
-export function trustCountText(stats: { today: number; recent: { summary: string }[] } | undefined): string | null {
-  if (!stats) return null;
-  // On but unused reads differently from loading or failed (both blank).
-  if (!stats.today && !stats.recent.length) return "None approved yet";
-  const count = stats.today ? `${stats.today} ${stats.today === 1 ? "prompt" : "prompts"} approved today` : "None approved today";
-  const last = stats.recent[0]?.summary;
-  return `${count}${last ? ` · latest ${last}` : ""}`;
-}
-
 /** Anything that calls plugin RPCs (the client context; a fake in tests). */
 export type DisplayClient = { rpc: (contract: never, input: never) => Promise<unknown> };
 
@@ -347,7 +337,7 @@ export function legacyProjectSort(values: { home_sort?: unknown; sidebar_sort?: 
 }
 
 /**
- * "Ask agents to state what they need" (enable_brief_nudge), the one copy Settings and setup show. What it costs, as
+ * "Ask agents what they need from you" (enable_brief_nudge), the one copy Settings and setup show. What it costs, as
  * a turn end works since #495: a turn that made its turn-end calls gets nothing; one that skipped needs_you is asked
  * once. Claude Code continues that turn (a reminder, never an error row), Codex's Stop hook asks before it stops, and
  * other providers get one queued message after a turn the developer started (server/turn-end.ts).

@@ -6,7 +6,7 @@
    is explicit. Finish saves the mode Choose shows through `follow.set-updates` only when none is saved yet
    (`finishSavesUpdates`, `modeChosen` on the updates view); the host's `set-onboarding` writes no other setting. Until a
    mode is saved, updates only tell (invariant 1260). In
-   Settings, changing "Send fixes to agents on their own" asks "Also for the N workspaces you follow now?" and says
+   Settings, changing "Send fixes to agents" asks "Also for the N workspaces you follow now?" and says
    what each button changes; setup applies it to every followed workspace, since nothing has been sent yet.
    2026-12-13, the setup audit: Skip and Finish both switched a fresh install to automatic updates while the page
    only mentioned it in a link line. Guarded by `tests/onboarding.test.ts`.

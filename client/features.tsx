@@ -63,23 +63,23 @@ export function useFeatures(host: LineHost | null = null) {
   return { query, change };
 }
 
-/** One feature's state from `useFeatures`, or its live Display value until that read lands. `host`: that host's switch, off until its read lands. */
-export function useFeature(id: FeatureId, host: LineHost | null = null): { state: FeatureState | null; on: boolean; busy: boolean; set: (on: boolean) => void } {
+/** One feature's state from `useFeatures`, or its live Display value until that read lands. `host`: that host's switch, off until its read lands. `unread`: nothing has said yet whether it is on. */
+export function useFeature(id: FeatureId, host: LineHost | null = null): { state: FeatureState | null; on: boolean; unread: boolean; busy: boolean; set: (on: boolean) => void } {
   const { query, change } = useFeatures(host);
   const here = useFeatureOn(id), live = host ? false : here;
   const state = query.data?.features?.find(f => f.id === id) ?? null;
   const pending = change.isPending && change.variables?.id === id ? change.variables.on : null;
-  return { state, on: pending ?? state?.on ?? live, busy: change.isPending, set: on => change.mutate({ id, on }) };
+  return { state, on: pending ?? state?.on ?? live, unread: query.isPending && (!!host || !displayValues()), busy: change.isPending, set: on => change.mutate({ id, on }) };
 }
 
 /**
  * The feature's switch, first in its settings section: its name, one line (what it does while on, what off stops while
  * off) and the switch. `label` overrides the row's words where the section already names the feature.
  */
-export function FeatureSwitch({ id, label, host, look }: { id: FeatureId; label?: string; host?: LineHost | null; /** One option of a row (client/settings-rows.tsx) instead of a card of its own. */ look?: { theme: Theme; compact: boolean; lead?: boolean } }) {
+export function FeatureSwitch({ id, label, host, look }: { id: FeatureId; label?: string; host?: LineHost | null; /** One option of a row (client/settings-rows.tsx) instead of a card of its own. */ look?: { theme: Theme; compact: boolean; lead?: boolean; /** Its name says it all. */ bare?: boolean } }) {
   const f = useFeature(id, host);
   const def = featureById(id)!;
-  if (look) return <SubRow {...look} testID={`feature-switch-${id}`} label={label ?? def.label} hint={f.on ? def.does : def.off}><Switch theme={look.theme} compact={look.compact} label="" accessibilityLabel={label ?? def.label} value={f.on} onChange={f.set} /></SubRow>;
+  if (look) return <SubRow theme={look.theme} compact={look.compact} lead={look.lead} testID={`feature-switch-${id}`} label={label ?? def.label} hint={look.bare ? undefined : f.on ? def.does : def.off}><Switch theme={look.theme} compact={look.compact} label="" accessibilityLabel={label ?? def.label} value={f.on} onChange={f.set} /></SubRow>;
   return <SettingsCard testID={`feature-switch-${id}`}>
     <SettingsSwitch label={label ?? def.label} hint={f.on ? def.does : def.off} value={f.on} disabled={f.busy} onValueChange={on => f.set(on)} />
   </SettingsCard>;

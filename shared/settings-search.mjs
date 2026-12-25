@@ -26,19 +26,19 @@ export const SYNONYMS = {
   "general.how-follow-up-updates.release-notes": "changelog what's new",
   "general.help.report-an-issue": "bug feedback support problem idea",
   "general.setup.continue-setup": "onboarding wizard start again",
-  "agents.defaults.follow-every-workspace": "track tracking all",
-  "agents.defaults.send-fixes-to-agents-on-their-own": "auto-send automatic repairs autosend",
-  "agents.advanced.pause-auto-send-after": "idle inactive active window rest stale autosend",
-  "agents.advanced.repairs-at-once": "concurrency parallel limit max autosend",
+  "agents.what-follow-up-does-by-itself.follow-every-workspace": "track tracking all",
+  "agents.what-follow-up-does-by-itself.send-fixes-to-agents": "auto-send automatic repairs autosend",
+  "agents.what-follow-up-does-by-itself.pause-fixes-in-a-workspace-that-has-been-quiet-for": "auto-send repairs idle inactive active window rest stale autosend",
+  "agents.what-follow-up-does-by-itself.fixes-sent-at-once": "repairs concurrency parallel limit max autosend",
   "reviewers.shipping-prs.workflows": "graphite github ship stack merge",
   "reviewers.workflows.ship-with": "graphite github stack ship prs",
   "reviewers.workflows.review-comments": "review threads fix",
   "reviewers.pr-statistics": "stats metrics review time dashboard",
-  "agents.with-your-agents.approve-prompts-for-agents-in-bypass-or-full-access": "trust bypass approvals yolo permissions",
-  "agents.projects": "repositories repos track",
+  "agents.what-follow-up-does-by-itself.approve-prompts-for-agents-with-full-access": "trust bypass approvals yolo permissions",
+  "agents.follow-every-workspace.follow-new-ones": "projects repositories repos track",
   "reviewers.reviewer-lists": "code review reviewers people team",
-  "agents.with-your-agents.while-a-question-is-open": "questions ask wait block",
-  "agents.with-your-agents.use-paseo-background-jobs": "wait for background jobs long commands",
+  "agents.what-follow-up-does-by-itself.while-a-question-waits-for-you": "questions ask wait block",
+  "agents.what-follow-up-does-by-itself.let-long-commands-run-in-the-background": "wait for background jobs long commands",
   "agents.follow-up-s-own-agents": "helper agents model provider llm claude codex effort",
   "agents.follow-up-s-own-agents.summaries": "about description title one line model",
   "agents.follow-up-s-own-agents.assistant": "overseer ask chat model",
@@ -187,7 +187,7 @@ export function closestCategory(query, index) {
   return best ? { category: best[0], title: settingsCategoryTitle(best[0]) } : null;
 }
 
-/** "Following → Advanced → Repairs at once": where a setting lives, in its screen's words. */
+/** "Agents → What Follow-up does by itself → Fixes sent at once": where a setting lives, in its screen's words. */
 export const settingPath = entry => [settingsCategoryTitle(entry.category), entry.section, entry.label].filter(Boolean).join(" → ");
 
 /**

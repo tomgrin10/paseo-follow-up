@@ -273,7 +273,7 @@ export type AgentActionDeps = {
   agentInfo?: (agentId: string) => Promise<MainAgentInfo>;
   /** Settings -> Display (host-scoped preferences, trust bypass among them). */
   display?: { read(): Promise<{ revision: string; values: Record<string, unknown> }>; write(revision: string, values: Record<string, unknown>): Promise<unknown> };
-  /** The host settings document `questions` (Settings -> Agents -> While a question is open), read and written like Display. */
+  /** The host settings document `questions` (Settings -> Agents -> While a question waits for you), read and written like Display. */
   questions?: { read(): Promise<{ revision: string; values: Record<string, unknown> }>; write(revision: string, values: Record<string, unknown>): Promise<unknown> };
   /**
    * Display's filters (shared/filters.ts): the saved `home_view` and each workspace's Paseo facts (project, labels), so
@@ -606,7 +606,7 @@ export class AgentActions {
   }
 
   /**
-   * Settings -> Agents -> While a question is open (the host document `questions`, invariant 437): what every agent does
+   * Settings -> Agents -> While a question waits for you (the host document `questions`, invariant 437): what every agent does
    * until the developer answers its question. Read and set like Display: a dry run, then confirm.
    */
   private async questionTool(caller: string, tool: "question_settings" | "set_question_mode", args: Record<string, any>) {

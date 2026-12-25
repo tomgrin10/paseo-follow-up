@@ -65,7 +65,9 @@ async function configOptionShots({ shoot, call, seeded }) {
       });
       await shoot(`cfg-settings-agents-${state}-${device}-${theme}`, size, theme, async page => {
         await page.setViewportSize(size); await openSettingsAt(page, "agents", size);
-        await page.getByText(/^Up to 6 short calls an hour/).filter({ visible: true }).first().waitFor({ timeout: 60_000 });
+        // What a job costs opens under its model.
+        await page.getByRole("button", { name: /^Summaries model: / }).filter({ visible: true }).first().click({ timeout: 60_000 });
+        await page.getByText(/Up to 6 short calls an hour/).filter({ visible: true }).first().waitFor({ timeout: 60_000 });
         await vis(page, "Summaries").evaluate(el => { el.scrollIntoView({ block: "start" }); for (let p = el.parentElement; p; p = p.parentElement) if (p.scrollHeight > p.clientHeight && getComputedStyle(p).overflowY !== "visible") { p.scrollTop -= 120; break; } });
         await page.waitForTimeout(600); await noSideways(page, "cfg-settings-agents");
       });

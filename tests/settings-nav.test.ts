@@ -1,22 +1,25 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { FEATURES } from "../shared/features.mjs";
 import { readFile } from "node:fs/promises";
 import {
-  SETTINGS_CATEGORIES, followingSummary, hasSavedCategory, isException, projectsOpenByDefault, reposSummary, workspacesOpenByDefault, projectsSummary, readCategory, readOpen, repoSummary, reviewersConfigured, 
-  workspaceRows, workspaceState, workspacesSummary, writeCategory, writeOpen, type KeyValue, type WorkspaceSetting,
+  SETTINGS_CATEGORIES, followingSummary, hasSavedCategory, isException, reposSummary, readCategory, readOpen, repoSummary, reviewersConfigured, 
+  workspaceRows, workspaceState, writeCategory, writeOpen, type KeyValue, type WorkspaceSetting,
 } from "../shared/settings-nav";
 
 const store = (): KeyValue & { data: Map<string, string> } => { const data = new Map<string, string>(); return { data, get: k => data.get(k) ?? null, set: (k, v) => { data.set(k, v); } }; };
 
 test("categories: six, General first, in order (Pull requests keeps the id reviewers, Connections the id brief); every setting the old page had is still rendered (moved, not dropped)", async () => {
   assert.deepEqual(SETTINGS_CATEGORIES.map(c => c.id), ["general", "brief", "agents", "reviewers", "new", "display"]);
-  const source = (await Promise.all(["client/settings.tsx", "client/display.tsx", "client/reviewers.tsx", "client/agents.tsx", "client/job-rows.tsx"].map(f => readFile(f, "utf8")))).join("\n");
+  const source = (await Promise.all(["client/settings.tsx", "client/display.tsx", "client/reviewers.tsx", "client/agents.tsx", "client/agents-page.tsx", "client/job-rows.tsx"].map(f => readFile(f, "utf8")))).join("\n");
   for (const label of ["settings.following.followEveryWorkspace", "settings.following.sendFixesToAgentsOnTheirOwn", "settings.following.pauseAutoSendAfter", "settings.following.repairsAtOnce", "settings.workspaces.followThisWorkspace", "settings.questions.whileAQuestionIsOpen", "settings.display.inTheSidebar", "settings.display.workspaceHeaderButton", "settings.display.pillAboveTheMessageBox",
     "settings.display.flagAgentsThatNeedYou", "settings.display.flagMergedAndClosedPRs", "settings.agents.askAgentsToSayWhatTheyNeed", "DEFAULT_LIST", "Add reviewer", "settings.agents.approvePromptsForAgentsInBypassOr"]) assert.ok(source.includes(label), label);
-  // 2.9: what Follow-up does with agents sits together in Agents → With your agents, under the workspaces they apply to.
-  assert.ok(/title=\{tr\("settings\.questions\.withYourAgents"\)\}[\s\S]*<AgentDisplaySwitches theme=\{theme\} \/>[\s\S]*<WaitSettings theme=\{theme\} \/>/.test(source), "the nudge, approving prompts and Wait sit in With your agents");
-  assert.ok(/<WorkspacesFold[\s\S]*<AdvancedSection[\s\S]*\n  <\/>;/.test(source), "Q177: Advanced is the followed workspaces' last section, no page of its own");
-  assert.match(source, /function AgentsCategory[\s\S]*?return <>\s*<FollowingSections/, "which workspaces lead Agents");
+  // Agents: what Follow-up does by itself, most changed first, what few change in one fold, then its own agents.
+  const agents = await readFile("client/agents-page.tsx", "utf8");
+  assert.match(agents, /function AgentsCategory[\s\S]*?<DoesSection [\s\S]*?<AgentSettings /);
+  assert.match(agents, /function DoesSection[\s\S]*?<FollowRow [\s\S]*?sendFixesToAgentsOnTheirOwn[\s\S]*?<TasksRow [\s\S]*?askAgentsToSayWhatTheyNeed[\s\S]*?approvePromptsForAgentsInBypassOr[\s\S]*?<QuestionRow [\s\S]*?<MoreRows /);
+  assert.match(agents, /<MoreRow [\s\S]*?pauseAutoSendAfter[\s\S]*?repairsAtOnce[\s\S]*?stillNeeded[\s\S]*?secretFiles[\s\S]*?archiveReview[\s\S]*?<WaitRow [\s\S]*?<OutsideRunsRow [\s\S]*?<\/MoreRow>/);
+  for (const p of FEATURES.filter(f => f.part === "tasks")) assert.ok(agents.includes(`<FeatureSwitch id="${p.id}" look={part} />`), `${p.id} is inside Keep tasks moving`);
   // Connections: one list. Each service is drawn whatever Sources says, in Connected and in Add, whichever is so.
   const connections = await readFile("client/connections.tsx", "utf8");
   assert.match(connections, /connections\.connected"\)\} info=[\s\S]*?<GithubSignIn [\s\S]*?\n        <SlackSettings [\s\S]*?\n        <TelegramSettings [\s\S]*?<CompassRows [\s\S]*?<InputRows [\s\S]*?connections\.add"\)\}>[\s\S]*?<GithubSignIn [\s\S]*?\n        <SlackSettings [\s\S]*?\n        <TelegramSettings [\s\S]*?\n        <OpenRow [\s\S]*?connections\.decides"\)\}>[\s\S]*?<SendToPaseoRow [\s\S]*?<WorksWellRows /);
@@ -66,13 +69,7 @@ test("Workspaces: search by title words, exceptions first, capped with the rest 
   assert.deepEqual(workspaceRows([w("B"), w("A", { dormant: true }), w("C")], true, "").rows.map(x => x.title), ["B", "C", "A"], "resting ones last");
   assert.deepEqual(workspaceRows(all, true, "sync").rows.map(x => x.title), ["Fern moss sync", "Billing seat sync"]);
   assert.deepEqual(workspaceRows(all, true, "seat BILLING").rows.map(x => x.title), ["Billing seat sync"]);
-  assert.equal(workspacesSummary(all, true), "64 workspaces · 2 exceptions");
-  assert.equal(workspacesSummary([w("x")], true), "1 workspace · no exceptions");
   assert.equal(workspaceState(all[1]), "Not followed"); assert.equal(workspaceState(all[3]), "Followed · repairs wait for you · paused while resting");
-  assert.equal(projectsSummary([{ enable_default_tracking: true }, { enable_default_tracking: false }]), "1 of 2 followed");
-  assert.equal(projectsSummary([{ enable_default_tracking: true }]), "All 1 followed");
-  assert.equal(projectsOpenByDefault(6), true); assert.equal(projectsOpenByDefault(7), false);
-  assert.equal(workspacesOpenByDefault(0), false); assert.equal(workspacesOpenByDefault(2), true);
   assert.equal(followingSummary({ enable_follow_every: true, enable_auto_sends_default: true, workspaces: all }), "Following every workspace · 2 exceptions · Fixes sent on their own in new workspaces");
   assert.equal(followingSummary({ enable_follow_every: false, enable_auto_sends_default: false, workspaces: [] }), "Following chosen projects · no exceptions · Fixes wait for you in new workspaces");
 });
@@ -87,8 +84,6 @@ test("desktop Agents page: its line says what is followed; the Helper agents hea
 test("P3-21: Settings copy reads as settings: whole words, notes as notes, switches lined up", async () => {
   const { DEFAULT_LIST } = await import("../shared/reviewers");
   assert.equal(DEFAULT_LIST, "Default for every repository", "no \"repos\" above a fold called Repositories");
-  const agents = await readFile("client/agents.tsx", "utf8");
-  assert.match(agents, /wait\.host && <Text style=\{\[t\.meta,/, "Paseo's background-jobs note is muted meta text, not a setting's label");
   const brief = await readFile("client/morning-brief-settings.tsx", "utf8");
   assert.match(brief, /<Row key=\{row\.id\} \{\.\.\.head\} slot \/>/, "a row without a chevron keeps its slot, so the switches line up");
 });

@@ -1303,7 +1303,7 @@ An agent that needs a secret the developer has (an API key, a token, a password,
 - **Remove** closes the request without a file and, like every Needs-you dismissal, sends the agent nothing
   (invariant 59). An agent asking again for a removed name is told the developer removed it; an open name asked again
   is the same row; a written name asked again is a new row (a rotation).
-- **Lifetime.** Settings → Agents → Secrets agents ask for (`questions.secret_lifetime`: 1 day, 7 days, 30 days by
+- **Lifetime.** Settings → Agents → Keep secrets I gave agents (`questions.secret_lifetime`: 1 day, 7 days, 30 days by
   default, or until archive; agents read and set it with `question_settings` and `set_question_mode`). Every secret of
   a workspace is deleted when the workspace is archived, and its open requests close.
 - **The guard** (invariant 930.2). One guard per store root, whichever plugin holds the root's lease
@@ -1319,7 +1319,7 @@ An agent that needs a secret the developer has (an API key, a token, a password,
 ## Old tasks: still needed?
 
 Invariants `one-row-for-old-tasks` (1165) and `tasks-are-never-dropped-silently` (1165.2). Every follow-up task with no
-change for the setting's days (Settings → Agents → With your agents → Ask about tasks untouched for, 2 weeks by
+change for the setting's days (Settings → Agents → Ask about tasks nobody touched for, 2 weeks by
 default; Never turns the row off, reads no task and leaves tasks alone) joins one Home-level row at the head of Needs you, with the approvals and other plugins' rows: "3 tasks:
 still needed?", a line saying how long and in how many workspaces, and **Review**. Review opens the list: each task's
 title, its workspace and "no change for 3 weeks", with **Keep** (it stays open and asks again after another period)

@@ -336,7 +336,7 @@ test("the Updates choice is explicit (invariant 436): Finish saves the mode show
 
 test("choices: the setup client calls the same contracts and settings document as the Settings screen", async () => {
   const flow = await readFile(new URL("../client/onboarding.tsx", import.meta.url), "utf8");
-  const settings = await readFile(new URL("../client/settings.tsx", import.meta.url), "utf8");
+  const settings = await readFile(new URL("../client/agents-page.tsx", import.meta.url), "utf8");
   const display = await readFile(new URL("../client/display.tsx", import.meta.url), "utf8");
   for (const name of ["followSettingsRpc", "setFollowSettingsRpc"]) { assert.match(settings, new RegExp(`\\b${name}\\b`)); assert.match(flow, new RegExp(`\\b${name}\\b`), name); }
   assert.match(flow, /useFeature\("summaries"\)/, "Summaries writes through the feature switch Settings uses");
@@ -440,13 +440,12 @@ test("Connect shows the agent tools row only when the tools fail; the working fa
   assert.doesNotMatch(flow, /Follow-up works without it/);
 });
 
-test("Choose's nudge hint is one sentence with its cost; the provider detail stays in Settings", async () => {
+test("Choose's nudge hint is one sentence with its cost, as Settings' own", async () => {
   const { BRIEF_NUDGE_SETUP_HINT } = await import("../shared/display");
-  const BRIEF_NUDGE_HINT = english("settings.hints.briefNudge");
+  assert.equal(english("settings.hints.briefNudge").split(". ").length, 1);
   assert.equal(BRIEF_NUDGE_SETUP_HINT.split(". ").length, 1);
   assert.match(BRIEF_NUDGE_SETUP_HINT, /one extra short turn/);
   assert.doesNotMatch(BRIEF_NUDGE_SETUP_HINT, /Claude Code|Codex/);
-  assert.match(BRIEF_NUDGE_HINT, /Claude Code and Codex/);
 });
 
 test("Connect's summary never says All set while GitHub isn't signed in; it says what that means, and stays no failure", () => {

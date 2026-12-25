@@ -725,7 +725,7 @@ export default function contribute(host: PluginServerContext) {
     agents: async () => (await agentSettings.load()).file as unknown as Record<string, unknown>,
     install: () => onboarding.init().then(f => f.install, () => null),
     writeDisplay: async (field, value) => { const now = await displayBridge.read(); await displayBridge.write(now.revision, { ...now.values, [field]: value }); },
-    writeAgents: async (field, value) => { if (field === "enable_wait") await agentSettings.setWait(value); else if (field === "enable_outside_runs") await agentSettings.setOutsideRuns(value); else if (field === "enable_coordination_tips") await agentSettings.setCoordinationTips(value); else if (field === "enable_task_links") await agentSettings.setTaskLinks(value); else if (field === "enable_task_movers") await agentSettings.setTaskMovers(value); else if (field === "enable_task_wakes") await agentSettings.setTaskWakes(value); else if (field === "enable_task_nudges") await agentSettings.setTaskNudges(value); else if (field === "enable_task_updates") await agentSettings.setTaskUpdates(value); else if (field === "enable_landed_closes") await agentSettings.setLandedCloses(value); else if (field === "enable_turn_dispositions") await agentSettings.setTurnDispositions(value); else if (field === "enable_parked_wakes") await agentSettings.setParkedWakes(value); else throw new Error(`No agents.json switch ${field}.`); },
+    writeAgents: async (field, value) => { if (field === "enable_wait") await agentSettings.setWait(value); else if (field === "enable_outside_runs") await agentSettings.setOutsideRuns(value); else if (field === "enable_keep_tasks") await agentSettings.setKeepTasks(value); else if (field === "enable_coordination_tips") await agentSettings.setCoordinationTips(value); else if (field === "enable_task_links") await agentSettings.setTaskLinks(value); else if (field === "enable_task_movers") await agentSettings.setTaskMovers(value); else if (field === "enable_task_wakes") await agentSettings.setTaskWakes(value); else if (field === "enable_task_nudges") await agentSettings.setTaskNudges(value); else if (field === "enable_task_updates") await agentSettings.setTaskUpdates(value); else if (field === "enable_landed_closes") await agentSettings.setLandedCloses(value); else if (field === "enable_turn_dispositions") await agentSettings.setTurnDispositions(value); else if (field === "enable_parked_wakes") await agentSettings.setParkedWakes(value); else throw new Error(`No agents.json switch ${field}.`); },
   });
   const gate = (id: string) => features.gateOrDefault(id);
   // Progress runs: the engine's reader keeps its own copy of the switch, set here and on every set-feature.
@@ -4321,7 +4321,7 @@ export default function contribute(host: PluginServerContext) {
     return row ? [row] : [];
   };
   // one-row-for-old-tasks (shared/still-needed.ts): every quiet open task on this host in one row, built on each read
-  // from the tasks and Settings -> Agents -> Ask about tasks untouched for. Landed work closes itself's tasks are left
+  // from the tasks and Settings -> Agents -> Ask about tasks nobody touched for. Landed work closes itself's tasks are left
   // to it while it writes (not its dry run).
   const stillNeededSaved = async (now = Date.now()) => { try { const s = await questionSettings.read(); return stillNeededValues(s.status === "ready" ? s.values as Record<string, unknown> : null, now); } catch { return stillNeededValues(null, now); } };
   const stillNeededSetting = async () => stillNeededDays((await stillNeededSaved()).still_needed_after);
@@ -4422,7 +4422,7 @@ export default function contribute(host: PluginServerContext) {
       return result;
     },
   };
-  // Settings -> Agents -> While a question is open, the host document `questions` (invariant 437): agents read and set it
+  // Settings -> Agents -> While a question waits for you, the host document `questions` (invariant 437): agents read and set it
   // through question_settings and set_question_mode, written through the host's settings RPC as the screen writes it.
   const questionsBridge = {
     async read() { const state = await questionSettings.read(); if (state.status !== "ready") throw new Error(`The question setting can't be read: ${state.error}`); return { revision: state.revision, values: state.values as Record<string, unknown> }; },
@@ -4450,7 +4450,11 @@ export default function contribute(host: PluginServerContext) {
       documentAdapter("display", displayBridge, displayPreferences.schema.parse({}) as Record<string, unknown>),
       documentAdapter("questions", questionsBridge, questionPreferences.schema.parse({}) as Record<string, unknown>),
       followAdapter(store as never, projectRepos, async () => { void engine.nudge(); await archiveReview.synced().catch(e => console.warn(`[follow-up] archive review: ${e instanceof Error ? e.message : String(e)}`)); }),
-      agentsAdapter(agentSettings as never),
+      agentsAdapter(agentSettings as never, async () => {
+        // As setting them here does: the dry runs first, then every switch, whose listeners rewrite scopes.json.
+        dispositionsDry = (await agentSettings.turnDispositionSettings()).dryRun; updatesDry = (await agentSettings.taskUpdateSettings()).dryRun;
+        await features.reread("agents");
+      }),
       mapStoreAdapter("prWorkflow", { read: () => prWorkflow.read() as never, mutate: fn => prWorkflow.mutate(fn as never), defaults: emptyPrWorkflowConfig() as never, maps: ["repos"] }),
       mapStoreAdapter("reviewers", { read: () => reviewerStore.read() as never, mutate: fn => reviewerStore.mutate(fn as never), defaults: { defaults: [] }, maps: ["repos"] }),
       dispatchAdapter(dispatchStore as never, projectRepos),

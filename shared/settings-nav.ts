@@ -172,19 +172,6 @@ export function workspaceState(w: WorkspaceSetting): string {
   if (w.optedOut || !w.enable_tracking) return "Not followed";
   return (w.enable_auto_sends ? "Followed · sends repairs automatically" : "Followed · repairs wait for you") + (w.parked ? " · paused while resting" : w.dormant ? " · resting" : "");
 }
-/** "120 workspaces · 3 exceptions". */
-export function workspacesSummary(all: readonly WorkspaceSetting[], autoDefault: boolean): string {
-  const ex = all.filter(w => isException(w, autoDefault)).length;
-  return `${all.length} workspace${all.length === 1 ? "" : "s"} · ${ex ? `${ex} exception${ex === 1 ? "" : "s"}` : "no exceptions"}`;
-}
-/** "18 of 22 followed", "All 22 followed". */
-export function projectsSummary(projects: readonly { enable_default_tracking: boolean }[]): string {
-  const on = projects.filter(p => p.enable_default_tracking).length;
-  return on === projects.length ? `All ${projects.length} followed` : `${on} of ${projects.length} followed`;
-}
-/** Projects start folded past six; Workspaces start folded unless something is an exception. */
-export const projectsOpenByDefault = (count: number) => count <= 6;
-export const workspacesOpenByDefault = (exceptions: number) => exceptions > 0;
 /**
  * What Follow-up follows, in a line: "Following every workspace · 3 exceptions · Fixes sent on their own in new workspaces". The default
  * applies to workspaces followed from now on, so the line says so: an existing workspace keeps its own switch (P2-4).

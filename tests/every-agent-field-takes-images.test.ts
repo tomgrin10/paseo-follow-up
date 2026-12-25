@@ -62,7 +62,7 @@ const NOT_AGENT_BOUND: Record<string, string> = {
   'your-questions.tsx|{tr("needsYou.yourQuestions.searchQuestionsAndAnswers")}': "a search over Your questions' history",
   'report-issue.tsx|{tr("app.reportIssue.describeIt")}': "Report an issue files a redacted report (GitHub or an agent): pasted images would skip its Redactor and screenshot consent (invariant 11)",
   "reviewers.tsx|{repo ? `Add a reviewer for ${repo}": "reviewer names",
-  "settings.tsx|{tr(\"settings.workspaces.searchWorkspaces\")}": "a settings filter",
+  "agents-page.tsx|{tr(\"settings.workspaces.searchWorkspaces\")}": "a settings filter",
   "shipping.tsx|\"Skill or command for review comments\"": "a setting",
   "spec.tsx|\"Spec link\"": "a link",
   "spec.tsx|\"Spec name, optional\"": "a title",

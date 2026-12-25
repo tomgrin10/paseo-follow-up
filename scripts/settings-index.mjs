@@ -56,8 +56,8 @@ export const UNREAD_OK = {
   // that name (a pick can't open a fold whose id is data, so it lands on the heading).
   "client/shipping.tsx:w.name": { section: "Workflows", hintKey: "settings.hints.workflows" },
   "client/pr-stats-settings.tsx:row.repo": "a repository's PR statistics switch; PR statistics is the setting",
-  "client/settings.tsx:project.name": "a project's switch; Projects is the setting",
-  'client/settings.tsx:tr("settings.questions.stillNeededHidden", { date })': "only while the Still needed? row is hidden; Ask about tasks untouched for is the setting",
+  "client/agents-page.tsx:row.project.name": "a project's switch; Follow every workspace is the setting",
+  'client/agents-page.tsx:tr("settings.questions.stillNeededHidden", { date })': "only while the Still needed? row is hidden; Ask about tasks nobody touched for is the setting",
   "client/reviewers.tsx:repo": "a repository's reviewer list; Repositories is the setting",
   'client/new-settings.tsx:tr("settings.routing.issues", { team: rule.team })': "a team's rule; the rules section is the setting",
   "client/new-settings.tsx:`${l.team} → ${l.project}`": "a learned team, shown under the rules",
@@ -66,7 +66,7 @@ export const UNREAD_OK = {
   "client/morning-brief-settings.tsx:undefined": "a source's own row, named by its product; its options are rows of their own",
   "client/works-well.tsx:undefined": "a recommended plugin's row; Works well with is the section",
   // Only shown once another plugin's run file was seen; Progress is the one Follow-up reads (docs/outside-runs.md).
-  "client/agents.tsx:copy.label": { label: "Show Progress runs", hintKey: "settings.hints.progressRuns" },
+  "client/agents-page.tsx:copy.label": { label: "Show Progress runs", hintKey: "settings.hints.progressRuns" },
 };
 
 /**
@@ -408,7 +408,9 @@ export function buildSettingsIndex(root = ROOT) {
         if (!ok) unread.push({ at: where(file, el), what });
         else if (typeof ok === "object") add({ kind: ROWS[tag], category: ctx.category, label: ok.label, ...keyHint(ok.hintKey), section: ctx.section, folds: ctx.folds, options: [] });
       } else if (labels[0].trim() && !STATE_ROW.test(labels[0]) && (tag !== "Switch" || ctx.section)) {
-        add({ kind: ROWS[tag], category: ctx.category, label: labels[0], ...(labels.length > 1 ? { also: labels.slice(1) } : {}), ...hintOf(file, attr(el, "hint"), ctx.env), section: ctx.section, folds: ctx.folds, options: tag === "SettingsSelect" ? optionLabels(file, attr(el, "options"), ctx.env) : [] });
+        // A row that holds a switch is that switch, so "turn off …" finds it.
+        const holds = tag === "SubRow" && children.some(c => ts.isJsxSelfClosingElement(c) && tagName(c) === "Switch");
+        add({ kind: holds ? "switch" : ROWS[tag], category: ctx.category, label: labels[0], ...(labels.length > 1 ? { also: labels.slice(1) } : {}), ...hintOf(file, attr(el, "hint"), ctx.env), section: ctx.section, folds: ctx.folds, options: tag === "SettingsSelect" ? optionLabels(file, attr(el, "options"), ctx.env) : [] });
       }
       walkAttrs(ctx);
       for (const c of children) walk(file, c, ctx, stack);

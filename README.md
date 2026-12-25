@@ -199,10 +199,10 @@ I built it for myself, to keep up with my own agents, and it made me a lot more 
 
 Everything it adds can be turned off, and off means off: Settings → General → What Follow-up changes lists it all;
 Settings → Display has what it adds to your chats (the pill, its cards in chats, agent cards, questions you ask
-in chat) and where it shows; Settings → Agents → With your agents has the nudge to say what an agent needs and prompt
-approvals for agents in Bypass or Full access (off on a new install), and Follow-up's own agents, the jobs that use your
-model usage on their own (Summaries, AI priority, which starts off on a new install), each with what it costs; Settings →
-Agents has sending fixes to agents. Big features have one switch at the
+in chat) and where it shows; Settings → Agents has what Follow-up does by itself: sending fixes to agents, keeping tasks moving, the nudge to
+say what an agent needs, and prompt approvals for agents in Bypass or Full access (off on a new install). Under it are
+Follow-up's own agents, the jobs that use your model usage on their own (Summaries, AI priority, which starts off on a
+new install); press a job's model to see what it costs. Big features have one switch at the
 top of their settings: Dispatch and Sources off stop everything they run and show, and keep their settings for later.
 The search field on top of every settings screen finds any setting by its words, even typed on the wrong
 keyboard layout.

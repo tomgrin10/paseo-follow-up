@@ -365,7 +365,7 @@ export default texts(() => ({
       hideTwoWeeks: ["Hide for 2 weeks",
         "First choice after the x on the \"N tasks: still needed?\" row; hides the row for two weeks. The tasks stay open."],
       dontAskAgain: ["Don't ask again",
-        "Second choice after the x on the \"N tasks: still needed?\" row; sets Settings → Agents → Ask about tasks untouched for to Never."],
+        "Second choice after the x on the \"N tasks: still needed?\" row; sets Settings → Agents → Ask about tasks nobody touched for to Never."],
       hiddenTwoWeeks: ["Hidden for 2 weeks. The tasks stay open.",
         "Toast after Hide for 2 weeks on the \"still needed?\" row, with Undo."],
       wontAskAgain: ["Won't ask again. Turn it back on in Settings → Agents.",

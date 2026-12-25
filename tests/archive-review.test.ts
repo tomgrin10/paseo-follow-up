@@ -880,8 +880,8 @@ test("reviewer-has-no-tools: a provider Follow-up can't take the tools from runs
   const busy = await world(t, ["a", "b"]), run = busy.ai.run.bind(busy.ai); let first = true;
   busy.ai.run = async (spec: never) => { if (!first) return run(spec); first = false; return { ok: false, reason: "unguarded", passing: true, error: "Follow-up couldn't check.", costUsd: null, durationMs: 0 }; };
   assert.deepEqual((await busy.run({})).rows.map(r => r.verdict).sort(), ["cant_prove", "proven"]);
-  const settings = await readFile(join(import.meta.dirname, "..", "client", "settings.tsx"), "utf8");
-  assert.match(settings, /blocked=\{data\.review_blocked\}/);
+  const settings = await readFile(join(import.meta.dirname, "..", "client", "agents-page.tsx"), "utf8");
+  assert.match(settings, /hint=\{data\.review_blocked \?\? tr\("settings\.following\.archiveReviewHint"\)\}/);
 });
 
 test("review-stays-on-its-card: the daily message, the Assistant's count and every channel leave a review out", async () => {
