@@ -4,6 +4,7 @@
 // Every name is invented. Writes settings-prs.json.
 import * as fs from "node:fs/promises";
 import { join } from "node:path";
+import { keepSettings } from "../keep-settings.mjs";
 
 /** The screenshot script's helpers and run state (scripts/screenshots.mjs `kit`), set before the scene runs. */
 let kit;
@@ -12,7 +13,7 @@ export default {
   names: ["settings-prs"],
   review: true,
   init: k => { kit = k; },
-  run: ctx => prsSettingsShots(ctx),
+  run: ctx => keepSettings(ctx.call, () => prsSettingsShots(ctx)),
 };
 
 async function prsSettingsShots({ shoot, call, out }) {

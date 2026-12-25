@@ -208,7 +208,7 @@ and no model call, the message is built from GitHub and the workspaces (`nothing
 (`day-asks`, `outside`, on the Summaries role's provider and model), never an Assistant turn. A new day's message (not a
 Regenerate of the same day) is offered to the Assistant's chat as a card (`daily-message`, id `day:<day>`), appended only
 while the Assistant is loaded (`DayTimeline`, the `BriefTimeline` rule); otherwise it waits for discovery's next update,
-never by a resume or a poll, and is dropped when the day changes or Cards in chats is off. Not started: no card.
+never by a resume or a poll, and is dropped when the day changes or Cards in the chat is off. Not started: no card.
 
 **The row.** The Assistant row (Home and the sidebar view) shows today's title while it is idle or not started, and the
 unread dot in ink (never the accent: green means running or finished in these lists; never amber: amber means needs

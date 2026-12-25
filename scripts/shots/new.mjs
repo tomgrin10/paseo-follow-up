@@ -18,7 +18,7 @@ async function newShots({ shoot, call, out, home, billing }) {
   const checks = [];
   const check = (name, okay, detail = {}) => { checks.push({ name, ok: !!okay, ...detail }); if (!okay) failures.push(`new: ${name}`); log(`new check ${okay ? "ok" : "FAILED"}: ${name} ${JSON.stringify(detail)}`); };
   const linear = mode => fs.writeFile(join(home, "linear-fixture.json.mode"), mode);
-  // New's default agent copies the Overseer's (Settings → Agents → New work, "Same as the Overseer"): the fixture provider here.
+  // New's default agent copies the Overseer's (Settings → Agents → Dispatch, "Same as the Assistant"): the fixture provider here.
   await call("follow.set-agent-setting", { role: "overseer", entry: { provider: "followup-fixture", model: "fixture" } });
   const settings = await call("follow.dispatch-settings", {});
   const project = name => settings.projects.find(p => p.name === name || p.name.endsWith(`/${name}`));
@@ -258,7 +258,7 @@ async function newShots({ shoot, call, out, home, billing }) {
       await openSettingsAt(page, "general", DESKTOP);
       const r = page.getByText("Start work from anywhere", { exact: true }).filter({ visible: true }).first(); await r.waitFor(); await r.evaluate(el => el.scrollIntoView({ block: "center" }));
     });
-    // Settings → New work, whole (a tall window, so every section is in one frame), and Agents → New work.
+    // Settings → Dispatch, whole (a tall window, so every section is in one frame), and Agents → Dispatch.
     for (const [device, vp] of [["desktop", { width: 1440, height: 1700 }], ["phone", { width: 390, height: 2300 }]]) {
       await shoot(`new-work-settings-${device}-${theme}`, vp, theme, async page => {
         if (project("app")) await call("follow.set-dispatch-settings", { bases: { [project("app").id]: "develop" } });
@@ -268,7 +268,7 @@ async function newShots({ shoot, call, out, home, billing }) {
         await page.getByText("Where work goes", { exact: true }).filter({ visible: true }).first().waitFor();
         await page.getByText("Create PR", { exact: true }).filter({ visible: true }).first().waitFor();
         // The keys are a computer's, written its way; a phone's rows show none.
-        if (device === "desktop") check(`${theme} ${device}: Settings → New work lists the actions with their keys`, await page.getByText("Alt ↵", { exact: true }).filter({ visible: true }).count() > 0);
+        if (device === "desktop") check(`${theme} ${device}: Settings → Dispatch lists the actions with their keys`, await page.getByText("Alt ↵", { exact: true }).filter({ visible: true }).count() > 0);
         check(`${theme} ${device}: an added action says so`, await page.getByText("Try elsewhere", { exact: true }).filter({ visible: true }).count() > 0 && await page.getByText(/(^| · )Added$/).filter({ visible: true }).count() > 0);
         await kit.openSettingsFold(page, /^A Linear team$/);
         // A name is never cut: Add a rule's "Pick a project" shows whole (it once rendered "Pi…" squeezed beside the key).
@@ -303,7 +303,7 @@ async function newShots({ shoot, call, out, home, billing }) {
         await openSettingsAt(page, "agents", device === "phone" ? PHONE : DESKTOP);
         // The row's title, not the tab of the same name.
         const r = page.getByText("Starts the work you ask for", { exact: false }).filter({ visible: true }).first(); await r.waitFor(); await r.evaluate(el => el.scrollIntoView({ block: "center" }));
-        check(`${theme} ${device}: Agents → New work copies the Assistant by default`, await page.getByText("Same as the Assistant").filter({ visible: true }).count() > 0);
+        check(`${theme} ${device}: Agents → Dispatch copies the Assistant by default`, await page.getByText("Same as the Assistant").filter({ visible: true }).count() > 0);
       });
     }
     if (project("app")) await call("follow.set-dispatch-settings", { bases: { [project("app").id]: null } });

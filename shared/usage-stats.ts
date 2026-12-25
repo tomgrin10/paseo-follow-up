@@ -57,7 +57,7 @@ export const PERIOD_LABEL: Record<UsagePeriod, string> = { window: "This 5-hour 
 
 /**
  * Each feature's own on/off: the feature registry's switch (shared/features.mjs, `follow.set-feature`, the switch
- * Settings shows), or for Auto-send the default for newly tracked workspaces (Settings -> Agents -> Auto-send).
+ * Settings shows), or for Auto-send the default for newly tracked workspaces (Settings -> Agents -> Send fixes to agents).
  */
 export type FeatureSwitch = { kind: "feature"; id: FeatureId } | { kind: "autosend-default" };
 export const SWITCH_OF: Partial<Record<Feature, FeatureSwitch>> = {

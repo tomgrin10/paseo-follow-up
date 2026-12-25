@@ -102,7 +102,7 @@
   opens (a sidebar row on the chat setting, Home's Enter and Open, Open chat in the workspace view's More and its tab)
   docks the workspace view in the side panel beside it; off opens the chat alone (`rowOpenSteps`' `dock`,
   `dockBesideChat` in `client/open-steps.ts`). Settings → Display → Opening, under the select.
-- **Agent cards and Questions you ask in chat** (Settings → Display → Chats; until 2.7 a card under Agents → Questions) are the switches that take a 2.6 feature away from agents
+- **Screenshots and reports from agents and Keep the questions you ask** (Settings → Display → Chats; until 2.7 a card under Agents → Questions) are the switches that take a 2.6 feature away from agents
   (`settings-turn-features-off-for-agents`, invariant 193): `enable_cards` (cards in the workspace view, `show_card`)
   and `enable_chat_questions` (a question asked in an agent's chat lands in Your questions, `note_question`), both on by
   default. Off, the tool is never listed or callable (`featuresOff` in `shared/agent-text.mjs`, read by `toolList`,
@@ -303,7 +303,7 @@ got its tools is recorded at once, and a late record never overwrites a newer se
 
 The developer also sees it where they look (`shared/tools-off.ts`, `client/tools-off.tsx`): the first time a session
 opens without Follow-up's tools, Home shows a notice in the one-time notices' slot and that agent's chat gets a card
-(`server/tools-off-cards.ts`: once per agent, after it loads; `tools-off-cards.json`; never with Cards in chats off),
+(`server/tools-off-cards.ts`: once per agent, after it loads; `tools-off-cards.json`; never with Cards in the chat off),
 both naming the provider, the reason and its fix in the words above, with Settings (Settings → Agents) and Read. Read on
 either closes both: Display `notices_seen["tools-off:<provider>:<reasons>"]` (a provider id too long for 60 characters is
 cut and ends in a digest of the whole id), which an agent writes with `set_display`;
