@@ -112,7 +112,6 @@ const SILENT = ["alert-rows.tsx AlertRows approve", "linked.tsx usePinResource P
 
 /** Setting controls whose `disabled` reads a `busy` that never waits on their own write, or that draw it anyway. */
 const NOT_WAITING = [
-  "features.tsx SettingsSwitch {label ?? def.label}",
 ];
 /** Setting controls that still wait for the server. This list only shrinks: `useOptimisticSetting` (client/optimistic-setting.ts), and no `disabled` on its pending state. */
 const WAITING = [
