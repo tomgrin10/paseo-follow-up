@@ -156,16 +156,6 @@ export const FEATURES = [
     ],
   },
   {
-    id: "task-wakes", label: "Wake a task's owner when nothing moves it", category: "agents", store: "agents", field: "enable_task_wakes", default: true,
-    does: "When nothing has moved a task for a while, the agent nearest above it hears it once, with the task, then one level up if nothing moves. The same for an agent on no task that went idle without a word, and an agent whose background job was lost hears that. At most a few such messages an agent an hour.",
-    off: "Off: no such messages and nothing planned. Tasks still say what moves them.",
-    tools: [],
-    gates: [
-      { id: "task-wakes:send", kind: "background", where: "index.server.ts", what: "planning the wakes after each pass (stopped tasks, quiet agents, lost jobs), and sending them once dry run is off" },
-      { id: "task-wakes:ladder", kind: "data", where: "index.server.ts", what: "the agents above a task's owner, read with the agent list" },
-    ],
-  },
-  {
     id: "task-nudges", label: "One list of tasks nothing moves", category: "agents", store: "agents", field: "enable_task_nudges", default: true,
     does: "The main agent hears, at most once an hour, the handed-off tasks nothing moves (no agent at work below them, no checks running or watched, no PR news it waits for), each with its evidence and each once.",
     off: "Off: the main agent hears quiet hand-offs as before, in its due tasks.",

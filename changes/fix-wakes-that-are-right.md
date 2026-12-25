@@ -1,0 +1,1 @@
+- Removed: the **Wake a task's owner when nothing moves it** switch. It only ever logged what it would say, and most of that was wrong. The main agent still gets its list of tasks nothing moves.
