@@ -99,7 +99,7 @@ export const RPC_TOOLS: readonly RpcTool[] = [
       maxAutoSends: z.number().int().min(1).max(10).optional(), archive_review: archiveReviewSettingSchema.nullable().optional(),
       workspace: z.strictObject({ workspaceId: id, follow: z.boolean().optional(), enable_auto_sends: z.boolean().optional() }).optional(),
       workspaces: z.array(z.strictObject({ workspaceId: id, follow: z.boolean().optional(), enable_auto_sends: z.boolean().optional() })).max(SCALE.workspaces).optional(), ...confirm }) },
-  // Settings -> General -> Developer: where Follow-up's reports go (invariant 470)
+  // Settings -> General -> Help: where Follow-up's reports go (invariant 470)
   { name: "set_report_destination", rpc: "follow.set-report-destination", kind: "planned", before: { rpc: "follow.report-destination" },
     input: z.strictObject({ workspaceId: id.nullable().optional(), ...confirm }), toRpc: a => ({ workspaceId: a.workspaceId ?? null }) },
   // Finished workspaces leave (shared/finish.ts): Home's finish state and Archive N, the same handlers.
@@ -120,7 +120,7 @@ export const RPC_TOOLS: readonly RpcTool[] = [
   // Settings -> Pull requests -> How they ship (workflow, merge method and review fixes, per repository or the default)
   { name: "pr_workflow", rpc: "follow.pr-workflow", kind: "read", input: z.strictObject({ refresh: z.boolean().optional() }) },
   { name: "set_pr_workflow", rpc: "follow.set-pr-workflow", kind: "planned", before: { rpc: "follow.pr-workflow" }, input: setPrWorkflowInputSchema.extend(confirm) },
-  // PR statistics (docs/pr-stats.md): the page's model, Settings -> PR statistics, and its writes. Turning a repository
+  // PR statistics (docs/pr-stats.md): the page's model, Settings -> Pull requests -> Statistics, and its writes. Turning a repository
   // on shows the estimate first (the dry run's `before`), like the opt-in sheet.
   // The Pull requests page (docs/prs.md#the-pull-requests-page): its sections, a PR's description, its batches and its
   // custom sections. pr_batch's dry run is the page's own plan (what runs, in what order, what is refused and why).
@@ -331,7 +331,7 @@ export const RPC_TOOLS: readonly RpcTool[] = [
   { name: "report_send", rpc: "follow.report-issue-send", kind: "planned", before: { rpc: "follow.report-issue-place", input: a => ({ ...(a.fromWorkspaceId ?? a.workspaceId ? { workspaceId: a.fromWorkspaceId ?? a.workspaceId } : {}) }) },
     input: z.strictObject({ kind: reportKindSchema.optional(), text: z.string().max(8000).optional(), error: z.string().max(2000).nullable().optional(), fromWorkspaceId: id.nullable().optional(), workspaceId: id.nullable().optional(), ...confirm }),
     guard: a => a.confirm || (a.kind && a.text !== undefined) ? null : "report_send: give kind (bug, feature or feedback) and text (the developer's words)." },
-  // Settings -> Permissions: trust bypass agents' approvals
+  // Settings -> Agents -> Approve prompts for agents with full access: trust bypass agents' approvals
   { name: "trust_bypass_status", rpc: "follow.trust-bypass", kind: "read", input: none },
   // New (docs/dispatch.md): what it lists, its recent starts and Undo, its actions and where work goes. `dispatch` itself
   // is AgentActions' own plan (a dry run that freezes what it would send).
@@ -539,10 +539,10 @@ export const PARITY: Record<string, { tools: readonly string[]; note?: string } 
   "follow.dispatch": { tools: ["dispatch"], note: "confirm=true with the dry run's plan id starts exactly what the preview showed." },
   "follow.dispatch-records": { tools: ["dispatch_records"], note: "The dialog's progress while a dispatch starts; Home's row reads the same records from the home feed." },
   "follow.dispatch-undo": { tools: ["dispatch_undo"], note: "Undo in the dialog, the toast and Home's row: cancel a queued dispatch or archive what it created, inside the window." },
-  "follow.dispatch-settings": { tools: ["dispatch_settings"], note: "The Project picker's list of projects, and Settings → New work's rules, bases and no-team rule." },
-  "follow.set-dispatch-settings": { tools: ["set_dispatch_settings"], note: "Changing From saves the base for that project; Settings → New work adds, changes and removes team rules, bases and the no-team rule, as set_dispatch_settings does." },
-  "follow.dispatch-actions": { tools: ["dispatch_actions"], note: "Settings → New work's Actions list: every action in New's order, shown or hidden; the Morning brief's Since lines show the first two." },
-  "follow.set-dispatch-actions": { tools: ["set_dispatch_actions"], note: "Settings → New work's move, show/hide, reset, delete and reset-all, the same changes set_dispatch_actions makes." },
+  "follow.dispatch-settings": { tools: ["dispatch_settings"], note: "The Project picker's list of projects, and Settings → Dispatch's rules, bases and no-team rule." },
+  "follow.set-dispatch-settings": { tools: ["set_dispatch_settings"], note: "Changing From saves the base for that project; Settings → Dispatch adds, changes and removes team rules, bases and the no-team rule, as set_dispatch_settings does." },
+  "follow.dispatch-actions": { tools: ["dispatch_actions"], note: "Settings → Dispatch's list of actions: every action in New's order, shown or hidden; the Morning brief's Since lines show the first two." },
+  "follow.set-dispatch-actions": { tools: ["set_dispatch_actions"], note: "Settings → Dispatch's move, show/hide, reset, delete and reset-all, the same changes set_dispatch_actions makes." },
   "follow.linear-queue": { tools: ["linear_queue"], note: "The brief's Since block, the queue screen and its raised Needs-you items. Only the developer's brief pane passes open (it marks the read \"since\" stands on), so linear_queue never moves it." },
   "follow.sweep-queue": { tools: ["regenerate_day"], note: "The queue screen's Sweep now; Regenerate (regenerate_day, old name sweep_queue) reads the queue again." },
   // The daily message: read it, Regenerate it (each action item's Open a workspace is dispatch).

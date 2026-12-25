@@ -13,7 +13,7 @@ export default {
   run: ({ shoot, call, home }) => prStatsSettingsShots({ shoot, call, home }),
 };
 
-/** pr-stats-settings only: Settings → Pull requests → PR statistics, its options fold and the opt-in sheet, both sizes and themes. */
+/** pr-stats-settings only: Settings → Pull requests → Statistics, its options fold and the opt-in sheet, both sizes and themes. */
 async function prStatsSettingsShots({ shoot, call, home }) {
   const { DESKTOP, DIALOG_FIT_SIZES, PHONE, clockFile, footerInView, only, openSettingsAt, until, writeDialogFit } = kit;
   const TALL = { width: DESKTOP.width, height: 1400 }, PHONE_TALL = { width: PHONE.width, height: 1800 };

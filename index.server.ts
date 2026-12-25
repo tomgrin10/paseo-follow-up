@@ -3746,7 +3746,7 @@ export default function contribute(host: PluginServerContext) {
       return value;
     },
     catalog: () => providerCatalog.read(),
-    // The action's own agent, else New's default: Settings -> Agents -> New work, which is the Overseer's agent until
+    // The action's own agent, else New's default: Settings -> Dispatch, which is the Overseer's agent until
     // someone picks one ("Same as the Overseer").
     agent: async action => {
       const own = await agentSettings.role("dispatch").catch(() => null);
@@ -4758,7 +4758,7 @@ export default function contribute(host: PluginServerContext) {
   const reviewTimer = setInterval(() => { if (!stopped && !loadError) void archiveReview.tick().catch(() => undefined); }, 60_000);
   reviewTimer.unref?.();
   void ready.then(() => { if (!loadError && !stopped) return archiveReview.recover(); }).catch(() => undefined);
-  // Settings -> General -> Developer (invariant 470): where reports go. set_report_destination is the same handler, planned.
+  // Settings -> General -> Help (invariant 470): where reports go. set_report_destination is the same handler, planned.
   handle(rpc.reportDestinationRpc, async () => { await requireReady(); return reportDestinationView(await store.snapshot()); });
   handle(rpc.setReportDestinationRpc, async ({ workspaceId }) => {
     await requireReady();

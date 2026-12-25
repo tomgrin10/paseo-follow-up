@@ -247,7 +247,7 @@ export type AgentActionDeps = {
   about?: { view(workspaceId: string, opts: { open?: boolean; wait?: boolean; refresh?: boolean }): Promise<AboutView> };
   /** Settings -> Agents, read-only: which agent each special role uses. No write tool. */
   agentSettings?: { all(): Promise<Record<string, RoleConfig>> };
-  /** Settings -> Agents -> Wait for background jobs, for agent_settings (set_wait_for_jobs is an RPC tool). */
+  /** Settings -> Agents -> Let long commands run in the background, for agent_settings (set_wait_for_jobs is an RPC tool). */
   wait?: { status(): Promise<WaitStatus> };
   /** Settings -> Agents -> Show Progress runs, for agent_settings (set_outside_runs is an RPC tool). */
   outsideRuns?: { status(): Promise<OutsideRunsStatus> };

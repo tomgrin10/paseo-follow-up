@@ -3,6 +3,7 @@
 // scroll. Every name is invented. Writes settings-dispatch.json.
 import * as fs from "node:fs/promises";
 import { join } from "node:path";
+import { keepSettings } from "../keep-settings.mjs";
 
 /** The screenshot script's helpers and run state (scripts/screenshots.mjs `kit`), set before the scene runs. */
 let kit;
@@ -11,7 +12,7 @@ export default {
   names: ["settings-dispatch"],
   review: true,
   init: k => { kit = k; },
-  run: ctx => dispatchSettingsShots(ctx),
+  run: ctx => keepSettings(ctx.call, () => dispatchSettingsShots(ctx)),
 };
 
 async function dispatchSettingsShots({ shoot, call, out }) {

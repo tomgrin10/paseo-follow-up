@@ -2,6 +2,7 @@
 // the sidebar and the fold open. 1440 and the phone, light and dark. Checks: no sideways scroll. Writes settings-display.json.
 import * as fs from "node:fs/promises";
 import { join } from "node:path";
+import { keepSettings } from "../keep-settings.mjs";
 
 /** The screenshot script's helpers and run state (scripts/screenshots.mjs `kit`), set before the scene runs. */
 let kit;
@@ -10,7 +11,7 @@ export default {
   names: ["settings-display"],
   review: true,
   init: k => { kit = k; },
-  run: ctx => displayShots(ctx),
+  run: ctx => keepSettings(ctx.call, () => displayShots(ctx)),
 };
 
 async function displayShots({ shoot, call, out, seeded }) {
@@ -41,7 +42,6 @@ async function displayShots({ shoot, call, out, seeded }) {
   // Dispatch off: its choice stays, and one line says why the sidebar leaves it out.
   await call("follow.set-feature", { id: "dispatch", on: false });
   await state("open", ["Home shows workspaces active", "Off for now, so not shown: Dispatch."], page => openSettingsFold(page, /^How far back they go/));
-  await call("follow.set-feature", { id: "dispatch", on: true });
   await fs.writeFile(join(out, "settings-display.json"), JSON.stringify(results, null, 2));
   if (results.some(r => !r.ok)) kit.fail?.(`settings-display: ${JSON.stringify(results.filter(r => !r.ok))}`);
 }

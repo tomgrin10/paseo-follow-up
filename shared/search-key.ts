@@ -133,4 +133,4 @@ export const filterAgainLine = (key: string) => `${key} again: search all of Hom
 export const filterChipTitle = (key: string) => `${key}: filter this list · ${key} again: Home's search`;
 /** Home's search chip, on hover: both steps while the sidebar view shows. */
 export const homeSearchChipTitle = (key: string, sidebarView: boolean) => sidebarView ? `${key}: the sidebar's filter first, again for Home's search · / on Home` : `${key} from anywhere · / on Home`;
-/** Settings → Keyboard → Search from anywhere. */
+/** Settings → General → Keys → Search from anywhere. */

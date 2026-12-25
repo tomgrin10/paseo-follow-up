@@ -218,9 +218,9 @@ export const setProjectTrackingRpc = defineRpc({ name: "follow.set-project-track
 /** Following (1.3.0-beta.2): the two global switches and the per-workspace exceptions, for Settings only. */
 const followSettingsSchema = lazySchema(() => z.object({
   enable_follow_every: z.boolean(), enable_auto_sends_default: z.boolean(),
-  /** Days without a user message before a followed workspace goes dormant and its repairs wait for Send (Settings -> Agents -> Advanced). */
+  /** Days without a user message before a followed workspace goes dormant and its repairs wait for Send (Settings -> Agents -> What Follow-up does by itself). */
   activeWindowDays: z.number().int().optional(),
-  /** Invariant 133: the most Auto-send turns running at once, machine-wide (Settings -> Agents -> Advanced). */
+  /** Invariant 133: the most Auto-send turns running at once, machine-wide (Settings -> Agents -> What Follow-up does by itself). */
   maxAutoSends: z.number().int().optional(),
   /** The weekly archive review's day and hour (shared/archive-review.ts), on the developer's own clock; null: Off. */
   archive_review: archiveReviewSettingSchema.nullable().optional(),
@@ -593,7 +593,7 @@ export const agentSettingsRpc = defineRpc({ name: "follow.agent-settings", input
  */
 export const setAgentSettingRpc = defineRpc({ name: "follow.set-agent-setting", input: lazySchema(() => z.strictObject({ role: z.enum(AGENT_ROLES).optional(), entry: savedRoleSchema.nullable().optional(), agent_messages_per_hour: agentMessagesPerHourSchema.nullable().optional(), task_wakes: wakeSettingsSchema.nullable().optional(), landed_closes: landedSettingsSchema.nullable().optional(), turn_dispositions: turnDispositionSettingsSchema.nullable().optional(), task_updates: taskUpdateSettingsSchema.nullable().optional() })
   .refine(i => i.role ? i.entry !== undefined : i.entry === undefined && (i.agent_messages_per_hour !== undefined || i.task_wakes !== undefined || i.landed_closes !== undefined || i.turn_dispositions !== undefined || i.task_updates !== undefined), { message: "Give role with entry, agent_messages_per_hour, task_wakes, landed_closes, turn_dispositions, or task_updates." })), output: agentSettingsViewSchema });
-/** Settings -> Agents -> Wait for background jobs (1.4.0-beta.24). Applies to sessions opened afterwards. */
+/** Settings -> Agents -> Let long commands run in the background (1.4.0-beta.24). Applies to sessions opened afterwards. */
 export const setWaitRpc = defineRpc({ name: "follow.set-wait", input: lazySchema(() => z.strictObject({ enable_wait: z.boolean() })), output: agentSettingsViewSchema });
 /**
  * Turn on Paseo's tools (tools-turn-on-waits-for-a-person): the person's button next to the reason an agent got none of
@@ -732,7 +732,7 @@ export const prBatchPlanRpc = defineRpc({ name: "follow.pr-batch-plan", input: l
 /** ack: reply once queued; the rows and the Undo then follow follow.pr-inbox's outcomes for `batch` (a-page-batch-replies-once-queued). card: the Assistant card pressed (docs/assistant-cards.md). by: an agent's pr_batch, which may not put a label queue's label on a PR a person merges (invariant 1234.3). */
 export const prBatchRpc = defineRpc({ name: "follow.pr-batch", input: lazySchema(() => z.object({ action: batchKindSchema, keys: z.array(prKeyInput).min(1).max(BATCH_KEYS_MAX), reviewers: batchReviewers, ack: z.boolean().optional(), card: cardIdSchema.optional(), by: z.literal("agent").optional() })), output: lazySchema(() => z.object({ results: z.array(z.object({ key: z.string(), state: z.string(), result: z.string(), reviewers: z.array(z.string()).optional(), undo: z.boolean().optional() })), refused: z.array(refusalSchema), batch: z.string().optional(), boot: z.string().optional() })) });
 
-// PR statistics (docs/pr-stats.md): the model the page and pr_stats read, Settings -> PR statistics, and its writes.
+// PR statistics (docs/pr-stats.md): the model the page and pr_stats read, Settings -> Pull requests -> Statistics, and its writes.
 export const prStatsRpc = defineRpc({ name: "follow.pr-stats", input: prStatsInputSchema, output: prStatsOutputSchema });
 export const prStatsSettingsRpc = defineRpc({ name: "follow.pr-stats-settings", input: lazySchema(() => z.object({ repo: statsRepoName.optional(), estimate: z.boolean().optional() })), output: statsSettingsViewSchema });
 export const setPrStatsRpc = defineRpc({ name: "follow.set-pr-stats", input: setPrStatsInputSchema, output: statsSettingsViewSchema });
@@ -793,7 +793,7 @@ const reportOutcomeSchema = lazySchema(() => z.object({ id: z.string(), kind: re
   /** A delivered report: the workspace on this host it went to (invariant 470). */
   where: z.string().nullable().optional() }));
 /**
- * Settings -> General -> Developer (invariant 470): where Follow-up's reports go, GitHub issues (null) or a followed
+ * Settings -> General -> Help (invariant 470): where Follow-up's reports go, GitHub issues (null) or a followed
  * workspace on this host. `available` false: the chosen workspace is no longer followed or was archived, so reports go
  * to GitHub until another is picked.
  */

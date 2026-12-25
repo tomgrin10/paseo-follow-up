@@ -2,7 +2,7 @@ import { builtinAction, type DispatchAction } from "./dispatch";
 import { ACTION_KEYS, actionIcon, type ActionKey } from "./new-view";
 
 /**
- * Settings → New work (client/new-settings.tsx): what each row says, kept pure so the screen and its tests agree.
+ * Settings → Dispatch (client/new-settings.tsx): what each row says, kept pure so the screen and its tests agree.
  * Every change goes through the RPCs the agent tools run (set_dispatch_actions, set_dispatch_settings).
  */
 

@@ -642,7 +642,7 @@ export class PaseoGateway implements Gateway {
     const project = rows.projects.find(p => p.projectId === workspace.projectId);
     return project ? projectSetting(project, state.projectDefaults, followsEvery(state)) : null;
   }
-  /** Settings -> Projects: the project list, re-read when it is more than a minute old. */
+  /** Settings -> Agents -> Follow every workspace: the project list, re-read when it is more than a minute old. */
   async projects(state: State) {
     const list = (await this.directory.projects(60_000)).map(p => projectSetting(p, state.projectDefaults, followsEvery(state))).sort((a, b) => a.name.localeCompare(b.name) || a.key.localeCompare(b.key));
     // Workspaces with no project get one row of their own, last, while there are any (or while its switch is off).
@@ -656,7 +656,7 @@ export class PaseoGateway implements Gateway {
    */
   /** A new engine tick: sends re-list agents at most once in it (a-send-lists-agents-at-most-once-per-tick). */
   tickStarted(): void { this.directory.tickStarted(); }
-  /** Settings -> Agents -> Wait for background jobs (index.server.ts sets it). Unset or unreadable: on (Unknown is not off). */
+  /** Settings -> Agents -> Let long commands run in the background (index.server.ts sets it). Unset or unreadable: on (Unknown is not off). */
   waitForJobs?: () => Promise<boolean>;
   private async waitsForJobs(): Promise<boolean> { try { return (await this.waitForJobs?.()) ?? true; } catch { return true; } }
   /** Settings -> Agents -> Keep tasks moving -> Say on each task what it waits for (index.server.ts sets it). Unset or unreadable: on (Unknown is not off). */

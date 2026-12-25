@@ -174,7 +174,7 @@ the Assistant, a recovery agent). Invariant 203 (`follow-up-model-use-is-bounded
   drops the baseline. Dormant, archived and stale workspaces were never auto-sent (invariant 1); a stale one's item keeps its own
   line (`STALE_REASON`, "this agent hasn't been in use lately") ahead of the baseline's. There is no "send every
   backlog" button: it would start every one of those turns at once, the burst this exists to stop.
-- **What a user can switch off.** Settings → Agents → Auto-send for new workspaces (and each workspace's own switch),
+- **What a user can switch off.** Settings → Agents → Send fixes to agents (and each workspace's own switch),
   Settings → Agents → AI priority, and the Summaries daily cap. The Assistant runs only after its Start click.
 
 ### Which account a background job waits for

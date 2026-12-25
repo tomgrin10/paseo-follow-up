@@ -4,7 +4,7 @@
    starts no job, on open, ahead of time (the 10-minute pass doesn't even list Needs you), on Rewrite or an agent's
    wait, nor one already collecting when it was turned off; no client reads `follow.workspace-about`, the panel's
    Summary row and the row menu's Rewrite summary are gone, `workspace_about` joins `FEATURE_TOOLS` (never listed,
-   refused on call), and no saved sentence reaches Compass's index or Rename (the new workspace view, invariant 220, shows the goal and never reads a Summary). Cards in chats (`enable_chat_cards`): the
+   refused on call), and no saved sentence reaches Compass's index or Rename (the new workspace view, invariant 220, shows the goal and never reads a Summary). Cards in the chat (`enable_chat_cards`): the
    worker appends no brief card to any chat (a brief that arrives while off is dropped, never held to arrive later),
    Follow-up's timeline transformers leave Paseo's own rows, and a card appended earlier draws nothing; Needs you, Home
    and the pill still show everything. The composer pill (`enable_composer_pill`) registers nothing with Paseo, and a
