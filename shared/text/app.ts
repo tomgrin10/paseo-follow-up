@@ -165,7 +165,7 @@ export default texts(() => ({
       needYourReview: ["{{count}} need your review",
         "Screen-reader name of the Pull requests count in the sidebar; gives how many pull requests wait for the developer's review."],
       // Paseo keeps which sidebar rows show per device and gives plugins no way to change them (docs/dispatch.md#paseos-new-workspace), so this names the place.
-      paseoNewRow: ["Paseo's own New workspace row starts an empty workspace; {{dispatch}} starts one from an issue, a PR or your words. To hide Paseo's row, switch off New workspace in Paseo Settings → Sidebar → Header, on each device.", "Settings → Display → Sidebar, under the rows' name while Dispatch has a row or a button. {{dispatch}} is Dispatch's name."],
+      paseoNewRow: ["Paseo's own New workspace row starts an empty workspace; {{dispatch}} starts one from an issue, a PR or your words. To hide Paseo's row, switch off New workspace in Paseo Settings → Sidebar → Header, on each device.", "Settings → Display → Sidebar, last in the section's info tip while Dispatch has a row or a button. {{dispatch}} is Dispatch's name."],
       showsAs: ["Follow-up shows as", "Settings → Display → Sidebar and setup: one row with buttons, or a row each."],
       aRowEach: ["A row each", "The other choice: Catch up, Dispatch and Pull requests get rows of their own."],
       itsButtons: ["Its buttons", "Which buttons Follow-up's one row has."],
@@ -194,6 +194,8 @@ export default texts(() => ({
         "Shown when Paseo refused that switch; followed by Paseo's picker location in an emphasized span, then a full stop. Keep the trailing space."],
       followUpIsYourSidebarNow: ["Follow-up is your sidebar now.",
         "Shown after \"Use Follow-up's view\" worked; followed by the line on switching back."],
+      paseoOrder: ["To reorder these rows, or hide one on this device only: Paseo Settings → Sidebar.",
+        "Settings → Display → Sidebar, in the section's info tip after what the rows are. Paseo's own Sidebar settings reorder or hide a row on this device."],
       info: ["Follow-up's rows at the top of Paseo's sidebar, the same on every device. A row you switch off goes; what it opens stays on Home and in ⌘K.",
         "Information beside In the sidebar in Display settings; explains that hiding a sidebar row leaves its destination accessible on Home and in Command Center."],
     },

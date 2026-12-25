@@ -21,8 +21,9 @@
   through `followUpRowOn`, and `set_display` still takes `showSidebar` for a release.
 - **One sidebar row** is the Display field `sidebar_rows` (`"one"` or `"four"`; unset is one row, the default since
   2.9.1; one of yours in settings sync): Follow-up's row with the other rows as buttons ([client.md](client.md#one-row)).
-  Settings → Display → Sidebar's One row switch writes it; while Follow-up's row is off the
+  Settings → Display → Sidebar's first choice writes it; while Follow-up's row is off the
   sidebar shows the rows that are on and the choice waits for that row (`oneRowOn`, `oneRowChosen`);
+  a row ticked or unticked there meanwhile saves `four`, the choice it is shown with;
   `set_display` sets it with `{ values: { sidebar_rows: "four" } }`, and still takes 2.9.0's
   `enable_one_sidebar_row` (true one, false four) for a release. 2.9.0's key had a schema default of false, which
   Paseo wrote to disk on any Display save, so it couldn't tell a choice from the default; it is dropped on read.
@@ -126,6 +127,7 @@
   the questions you ask), Opening (what a workspace opens on, its header's button, Follow-up beside a chat), Home and the
   sidebar list (a row for each agent, finished workspaces, and how far back each list goes in one fold) and New, still
   changing. The header button is one choice: what it opens, or no button.
+  A refused save is said in a toast (`useDisplaySettings`): the page is longer than a phone's screen.
 - **Search from anywhere** is the Display field `search_shortcut`: `mod-shift-k` (⌘⇧K on a Mac, Ctrl+Shift+K elsewhere; the
   default when absent or saved as the retired `mod-slash`), `mod-shift-h` or `none`. Settings → General → Keyboard picks it (web
   and desktop only); `set_display` sets it with `{ values: { search_shortcut: "none" } }`. No choice is a key Paseo

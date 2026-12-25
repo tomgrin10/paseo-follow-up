@@ -2,13 +2,13 @@ import { useText } from "./i18n";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { WithFleet } from "./fleet-view";
 import { Animated, Easing, Image, View } from "react-native";
-import { useSettings } from "@getpaseo/plugin/client";
 import type { PluginClientContext, PluginSidebarItemProps } from "@getpaseo/plugin/client";
 import { Icon, SettingsSelect } from "@getpaseo/plugin/client/ui";
 import { Pressable, Text } from "./text";
-import { displayPreferences, followUpRowOn } from "../shared/display";
+import { followUpRowOn } from "../shared/display";
 import type { Display } from "./display-store";
 import { ChipGroup, Lined, RowsCard, SubRow } from "./settings-rows";
+import { useDisplaySettings } from "./display-settings";
 import { displayValues } from "./display-store";
 import { subscribeDisplay } from "./display-store";
 import { sidebarVisibility } from "./sidebar-visibility";
@@ -165,7 +165,7 @@ function CountedPreview({ sources, ...rest }: { sources: HomeSources; theme: The
 type Rows = { on: Record<RowKey, boolean>; offered: { dispatch: boolean; prs: boolean }; saving: boolean; save: (patch: Partial<Display>) => void };
 /** Which rows are on, and one write for them; null until Display is read. */
 function useSidebarRows(): Rows | null {
-  const settings = useSettings(displayPreferences);
+  const settings = useDisplaySettings();
   if (settings.status !== "ready") return null;
   const values = settings.values;
   const offered = { dispatch: featureOnNow("dispatch"), prs: featureOnNow("prs") };
@@ -176,7 +176,7 @@ function useSidebarRows(): Rows | null {
 
 const FIELDS = { home: "enable_follow_up_sidebar_row", catchUp: "enable_catch_up_sidebar_row", dispatch: "enable_new_sidebar_row", prs: "enable_prs_sidebar_row" } satisfies Record<string, (typeof SIDEBAR_CARD_ROWS)[number]["field"]>;
 /** One row with buttons or a row each, then which of them: the buttons of the one row, or the rows (Follow-up's own among them). A feature that is off isn't offered here; its page has its switch. */
-function SidebarRows({ theme, compact, rows, tip }: { theme: Theme; compact: boolean; rows: Rows; tip?: string }) {
+function SidebarRows({ theme, compact, rows }: { theme: Theme; compact: boolean; rows: Rows }) {
   const tr = useText(); const look = { theme, compact };
   const { on, offered, save } = rows;
   const picks: { value: keyof typeof FIELDS; label: string }[] = [
@@ -186,8 +186,9 @@ function SidebarRows({ theme, compact, rows, tip }: { theme: Theme; compact: boo
   return <>
     <Lined {...look}><SettingsSelect label={tr("app.sidebarRows.showsAs")} value={on.oneRow ? "one" : "four"} options={[{ value: "one", label: tr("app.sidebarRows.oneRow") }, { value: "four", label: tr("app.sidebarRows.aRowEach") }]}
       disabled={rows.saving} onValueChange={v => save(v === "one" ? { sidebar_rows: "one", enable_follow_up_sidebar_row: true } : { sidebar_rows: "four" })} /></Lined>
-    <SubRow {...look} lead label={on.oneRow ? tr("app.sidebarRows.itsButtons") : tr("app.sidebarRows.itsRows")} hint={tip} below={<ChipGroup {...look} none label={label} options={picks} value={picks.filter(p => on[p.value]).map(p => p.value)}
-      onChange={next => !rows.saving && save(Object.fromEntries(picks.map(p => [FIELDS[p.value], next.includes(p.value)])))} />} />
+    <SubRow {...look} lead label={on.oneRow ? tr("app.sidebarRows.itsButtons") : tr("app.sidebarRows.itsRows")} below={<ChipGroup {...look} none label={label} options={picks} value={picks.filter(p => on[p.value]).map(p => p.value)}
+      // Drawn as a row each, it is saved as that too: with Follow-up's own row off, one row is still the choice underneath (`oneRowOn`).
+      onChange={next => !rows.saving && save({ ...(on.oneRow ? {} : { sidebar_rows: "four" }), ...Object.fromEntries(picks.map(p => [FIELDS[p.value], next.includes(p.value)])) })} />} />
   </>;
 }
 
@@ -206,7 +207,7 @@ function SidebarPicture({ theme, compact }: { theme: Theme; compact: boolean }) 
  * (`client.sidebarView.select`, invariant 801; agents: use_sidebar_view), else the place and its picture. Setup draws a
  * live picture of the sidebar over it (`preview`); in Settings the sidebar itself is beside it.
  */
-export function SidebarSetup({ theme, compact, tip, preview = false }: { theme: Theme; compact: boolean; /** One more line about the rows, under their name (Display's, about Paseo's own New workspace row). */ tip?: string; preview?: boolean }) {
+export function SidebarSetup({ theme, compact, preview = false }: { theme: Theme; compact: boolean; preview?: boolean }) {
   const tr = useText();
   const c = theme.colors; const look = { theme, compact };
   const rows = useSidebarRows();
@@ -227,7 +228,7 @@ export function SidebarSetup({ theme, compact, tip, preview = false }: { theme: 
   return <View style={{ gap: 10 }}>
     {preview && rows && (sources ? <CountedPreview sources={sources} {...look} on={rows.on} /> : <SidebarPreview {...look} on={rows.on} needs={0} />)}
     <RowsCard theme={theme}>
-      {rows && <SidebarRows {...look} rows={rows} tip={tip} />}
+      {rows && <SidebarRows {...look} rows={rows} />}
       {view && <SubRow {...look} lead label={tr("app.sidebarRows.orMakeFollowUpTheWholeSidebar")}
         hint={button ? failed ? <>{tr("app.sidebarRows.paseoDidntSwitch")}{place}.</> : tr("app.sidebarRows.needsYouAndYourWorkspaces") : <>{tr("app.sidebarRows.needsYouAndYourWorkspacesInPlace")}{place}.</>}
         below={button ? undefined : <SidebarPicture theme={theme} compact={compact} />}>

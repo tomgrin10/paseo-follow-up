@@ -15,6 +15,7 @@ import { sharedRead } from "./shared-read";
 import { followUpRowOn, DEFAULT_OPEN_WORKSPACE_ON, headerButtonOpens, type HeaderButtonOpens, displayPreferences, displayRpc, type OpenWorkspaceOn } from "../shared/display";
 import { sidebarVisibility } from "./sidebar-visibility";
 import { SidebarSetup } from "./sidebar-rows";
+import { useDisplaySettings } from "./display-settings";
 import { Lined, MoreRow, RowsCard, SubRow } from "./settings-rows";
 import { Switch } from "./kit";
 import { AgentsPillSetup } from "./agent-tree";
@@ -92,7 +93,7 @@ export function KeyboardSection({ theme }: Pick<PluginSurfaceProps, "theme">) {
 /** The Display page: Sidebar, Chats, Opening, Home and the sidebar list, New (what each switch touches). */
 export function DisplaySections({ theme, compact = false }: Pick<PluginSurfaceProps, "theme"> & { compact?: boolean }) {
   const tr = useText();
-  const settings = useSettings(displayPreferences);
+  const settings = useDisplaySettings();
   const dispatchOn = useFeatureOn("dispatch");
   const ready = settings.status === "ready" ? settings.values : undefined;
   useEffect(() => { if (ready !== undefined) publishDisplay(ready); }, [ready]);
@@ -117,8 +118,8 @@ export function DisplaySections({ theme, compact = false }: Pick<PluginSurfacePr
   const ages = ACTIVE_WINDOWS.map(w => ({ value: w, label: ACTIVE_LABEL[w] }));
   return <>
     {settings.saveError && <Text accessibilityRole="alert" style={{ color: theme.colors.statusDanger }}>{settings.saveError}</Text>}
-    <SettingsSection title={tr("settings.display.inTheSidebar")} info={tr("app.sidebarRows.info")}>
-      <SidebarSetup theme={theme} compact={compact} tip={dispatchOn && values.enable_new_sidebar_row !== false ? tr("app.sidebarRows.paseoNewRow", { dispatch: NEW_NAME }) : undefined} />
+    <SettingsSection title={tr("settings.display.inTheSidebar")} info={[tr("app.sidebarRows.info"), tr("app.sidebarRows.paseoOrder"), dispatchOn && values.enable_new_sidebar_row !== false && tr("app.sidebarRows.paseoNewRow", { dispatch: NEW_NAME })].filter(Boolean).join(" ")}>
+      <SidebarSetup theme={theme} compact={compact} />
     </SettingsSection>
     <SettingsSection title={tr("settings.display.inYourChats")} info={tr("settings.display.whatFollowUpAddsToYourAgents")}><RowsCard theme={theme}>
       <SubRow {...look} lead label={tr("settings.display.pillAboveTheMessageBox")} hint={tr("settings.display.showsOnlyWhileThatAgentOrIts")}>
