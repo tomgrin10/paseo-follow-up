@@ -1031,6 +1031,7 @@ export default texts(() => ({
         "On the fold at a card's end: how many of the settings inside differ from how they came."],
     },
     connections: {
+      "oneStepLeft": ["one step left", "Settings → Connections → Add. After \"Connected to …\" on Slack's or Telegram's row while nobody is connected to it yet."],
       connected: ["Connected",
         "Heading in Settings → Connections: the tools that work."],
       add: ["Add",

@@ -82,6 +82,8 @@ async function telegramSettingsShots({ shoot, call, out }) {
     await visible(page.getByRole("button", { name: "Set up: Telegram", exact: true })).click();
     await id("telegram-steps")(page).waitFor({ timeout: 10_000 });
   };
+  /** The row, opened by its button, whatever is inside. */
+  const row = page => visible(page.getByRole("button", { name: "Set up: Telegram", exact: true })).click();
   const paste = (token, then) => async page => {
     await steps(page);
     await visible(page.getByLabel("Bot token")).fill(token);
@@ -103,22 +105,22 @@ async function telegramSettingsShots({ shoot, call, out }) {
     fake.clear("getMe");
     const pasted = await call("follow.telegram-token", { text: fake.token });
     if (!pasted.paste.ok) fail(`telegram-settings: the token was refused (${pasted.paste.problem})`);
-    await state("code", "Waiting for you to press Start", [id("telegram-row"), id("telegram-pair-open"), id("telegram-code")]);
+    await state("code", "Waiting for you to press Start", [id("telegram-row"), id("telegram-pair-open"), id("telegram-code")], { act: row });
     const wrong = (await status()).pairing.code === "ZZZZZZ" ? "YYYYYY" : "ZZZZZZ";
     say(STRANGER, wrong);
     await until(async () => (await status()).code.left === 4, "the wrong code counted");
-    await state("wrong-code", "4 tries left", [words("A wrong code arrived")]);
+    await state("wrong-code", "4 tries left", [words("A wrong code arrived")], { act: row });
     for (let i = 0; i < 4; i++) say(STRANGER, wrong);
     await until(async () => (await status()).code.state === "used-up", "the code used up");
-    await state("used-up", "Five wrong codes", [words("Five wrong codes"), id("telegram-new-code")]);
+    await state("used-up", "Five wrong codes", [words("Five wrong codes"), id("telegram-new-code")], { act: row });
     await call("follow.telegram-act", { action: "pair" });
     const clock = JSON.parse(await fs.readFile(clockFile, "utf8"));
     await setDaemonClock(Math.round(clock.fake + (Date.now() - clock.real) * clock.rate) + 11 * 60_000);
     await until(async () => (await status()).code?.state === "gone", "the code ran out");
-    await state("expired", "That code ran out", [words("That code ran out"), id("telegram-new-code")]);
+    await state("expired", "That code ran out", [words("That code ran out"), id("telegram-new-code")], { act: row });
     say(ALICE, (await call("follow.telegram-act", { action: "pair" })).pairing.code);
     await until(async () => (await status()).paired.length === 1, "Alice paired");
-    await state("connected", "answers only Alice", [id("telegram-row"), id("telegram-open-chat")]);
+    await state("connected", "answers only Alice", [id("telegram-row"), id("telegram-open-chat")], { act: page => openSettingsRow(page, "Telegram") });
     await state("details", "Answers only", [id("telegram-more")], { act: details });
     await call("follow.telegram-act", { action: "pair" });
     await state("someone", "Add someone", [id("telegram-code"), id("telegram-pair-open")]);

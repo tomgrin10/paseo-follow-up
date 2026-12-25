@@ -73,3 +73,8 @@ test("telegram card: until its status is read the row is in neither list, so it 
     assert.equal(r.root.findAll(n => n.props.testID === "telegram-set-up").length, 0, "it comes up connected");
   } finally { await act(() => r.unmount()); }
 });
+
+test("telegram card: a bot nobody pressed Start with says a step is left, never a plain Connected", async () => {
+  const c = await card({ ...off, connected: true, bot: "@acme_assistant_bot", transport: { ...off.transport, state: "polling" } }, { ok: true, retry: false, problem: null, fix: null } as unknown as TelegramPaste);
+  try { await c.seen("the line", () => c.shows("Connected to @acme_assistant_bot · one step left")); } finally { await c.unmount(); }
+});

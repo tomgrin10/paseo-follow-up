@@ -111,13 +111,15 @@ function SlackCard({ theme, compact, place, host, lead, reads }: { theme: Theme;
   // Before its first read it is in neither, so it never stands under Add and then moves away from under a press.
   if (works !== (place === "connected") || !works && !offline && on && status.isPending) return null;
   const id = lead ? `brief.slack:${host!.hostId}` : "brief.slack";
-  const said = [on && s?.connected ? slackStatusLine(s, tr) : null, reads?.line].filter(Boolean).join(" · ");
+  // Connected and answering nobody yet: one step is left, so never a green dot.
+  const unfinished = place === "add" && on && !!s?.connected;
+  const said = [on && s?.connected ? slackStatusLine(s, tr) : null, unfinished && s.transport.state === "connected" && tr("settings.connections.oneStepLeft"), reads?.line].filter(Boolean).join(" · ");
   const spinning = !!s?.connected && !refused && !s.transport.failures && s.transport.state !== "connected";
   // With messages to read there too, the row opens on its two choices and turns neither on.
   const setUp = () => { openFold(id); if (!on && !reads) feature.set(true); };
   return <OpenRow theme={theme} compact={compact} id={id} testID="slack-row" title={lead ? tr("telegram.host.title", { app: name, host: host!.label }) : name}
     mark={<Icon icon={BRAND_ICONS.slack} size={15} color={c.foreground} />} line={offline ? tr("telegram.host.offline", { app: name, host: host!.label }) : said || tr("settings.connections.slackGives")}
-    tone={offline ? "warn" : !said ? null : refused || reads?.bad || lost || s?.transport.failures ? "warn" : spinning ? null : "ok"}
+    tone={offline ? "warn" : !said ? null : refused || reads?.bad || lost || s?.transport.failures ? "warn" : spinning || unfinished ? null : "ok"}
     controls={spinning && <Spinner color={c.foregroundMuted} size={14} label={slackStatusLine(s, tr)} />}
     opener={place === "add" && !offline && <Button theme={theme} compact={compact} title={tr("telegram.startAction")} accessibilityLabel={`${tr("telegram.startAction")}: ${name}`} loading={feature.busy} onPress={setUp} testID="slack-set-up" />}>
     {host && !lead && !offline && <SubBody theme={theme} compact={compact}><LineOn kit={kit} host={host} app={name} /></SubBody>}
