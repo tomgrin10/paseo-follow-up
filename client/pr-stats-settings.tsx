@@ -8,7 +8,8 @@ import { AfterDelay, SkeletonRows, skeletonColor } from "./motion";
 import { SettingsSkeleton } from "./settings-skeleton";
 import { Text } from "./text";
 import { Icon, Modal, SettingsAction, SettingsCard, SettingsSection, SettingsSelect, SettingsSwitch, useToast } from "@getpaseo/plugin/client/ui";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
+import { useOptimisticSetting } from "./optimistic-setting";
 import { prStatsSettingsRpc, setPrStatsRpc } from "../shared/contracts";
 import { estimateBlocked, estimateLines, sizeWords, statsRepoLine, statsRepoWait, statsRepoWaitTone, type SetPrStatsInput, type StatsSettingsView, type StatsTeam } from "../shared/pr-stats-settings";
 import { Button, errorText, SubmitScope, Switch, text, type Theme } from "./kit";
@@ -35,12 +36,15 @@ export function setOpenStats(open: () => void): void { openStatsPage = open; }
 export function PrStatsSettings({ theme, compact, onPage = false }: { theme: Theme; compact: boolean; /** Drawn on the page itself (no "Open PR stats"). */ onPage?: boolean }) {
   const tr = useText();
   const c = theme.colors; const t = text(c, compact);
-  const read = useRoutedRpc(prStatsSettingsRpc); const write = useRoutedRpc(setPrStatsRpc); const cache = useQueryClient(); const toast = useToast();
+  const read = useRoutedRpc(prStatsSettingsRpc); const write = useRoutedRpc(setPrStatsRpc); const toast = useToast();
   const query = useQuery({ queryKey: prStatsSettingsKey, queryFn: () => read({}), staleTime: 30_000, refetchInterval: 60_000 });
-  const change = useMutation({
-    mutationFn: (input: SetPrStatsInput & { toast?: string }) => { const { toast: _, ...rest } = input; return write(rest); },
-    onSuccess: (v, input) => { cache.setQueryData(prStatsSettingsKey, v); if (input.toast) toast.show(input.toast, { variant: "success" }); },
-    onError: e => toast.error(errorText(e)),
+  const change = useOptimisticSetting<StatsSettingsView, SetPrStatsInput & { toast?: string }>({
+    queryKey: prStatsSettingsKey,
+    write: ({ toast: _, ...input }) => write(input),
+    // A repository's switch shows in the click's frame. One without settings yet comes with the reply: its row has nothing to say before.
+    apply: (view, { repo, enable, delete: gone }) => enable === undefined ? view
+      : { ...view, repos: view.repos.map(r => r.repo === repo && r.settings ? { ...r, state: enable ? "on" : gone ? "off" : "paused" } : r) },
+    onSuccess: (_, input) => { if (input.toast) toast.show(input.toast, { variant: "success" }); },
   });
   const [optIn, setOptIn] = useState<string | null>(null);
   const [confirmOff, setConfirmOff] = useState<string | null>(null);
@@ -62,13 +66,13 @@ export function PrStatsSettings({ theme, compact, onPage = false }: { theme: The
             onChange={on => { if (on) change.mutate({ repo: row.repo, enable: true, toast: tr("settings.stats.pRStatisticsOn", { repo: row.repo }) }); else setConfirmOff(row.repo); }} />}>
           <RepoOptions row={row} theme={theme} compact={compact} busy={change.isPending} set={(input, label) => change.mutate({ repo: row.repo, ...input, toast: `${row.repo}: ${label}` })} />
         </OpenRow>
-        {confirmOff === row.repo && <TurnOffConfirm row={row} theme={theme} compact={compact} busy={change.isPending}
+        {confirmOff === row.repo && <TurnOffConfirm row={row} theme={theme} compact={compact}
           onKeep={() => { setConfirmOff(null); change.mutate({ repo: row.repo, enable: false, toast: tr("settings.stats.pausedDataKept", { repo: row.repo }) }); }}
           onDelete={() => { setConfirmOff(null); change.mutate({ repo: row.repo, enable: false, delete: true, toast: tr("settings.stats.offDataDeleted", { repo: row.repo }) }); }}
           onCancel={() => setConfirmOff(null)} />}
       </View>; }} />
       <RepoAdd {...look} id="stats.add" label={tr(withStats.length ? "settings.stats.addAnother" : "settings.stats.addFirst")} repos={data.repos.filter(r => r.state === "off" && isGithubRepo(r.repo)).map(r => r.repo)} onPick={setOptIn}
-        typed={repo => withStats.some(r => r.repo === repo) ? tr("settings.stats.isAlready", { repo, state: tr("settings.stats.listedAbovePausedTurnItsSwitchOn") }) : cantAdd(repo)} />
+        typed={repo => { const had = withStats.find(r => r.repo === repo); return had ? tr("settings.stats.isAlready", { repo, state: tr(had.state === "on" ? "settings.stats.onState" : "settings.stats.listedAbovePausedTurnItsSwitchOn") }) : cantAdd(repo); }} />
       {withStats.length > 0 && !onPage && openStatsPage && <SubRow {...look} lead label={tr("settings.stats.pRStats")} hint={tr("settings.stats.whoOpensPRsAndWhosePRsWait")}>
         <Button {...look} title={tr("settings.stats.openPRStats")} onPress={() => openStatsPage?.()} />
       </SubRow>}
@@ -109,16 +113,16 @@ function repoWait(row: Row, tr: Tr): { words: string; tone: RowTone } | null {
 }
 
 /** The quiet two-choice confirm in place (Q123's pattern): keep the data is the bordered default; delete is quiet red text. */
-function TurnOffConfirm({ row, theme, compact, busy, onKeep, onDelete, onCancel }: { row: Row; theme: Theme; compact: boolean; busy: boolean; onKeep: () => void; onDelete: () => void; onCancel: () => void }) {
+function TurnOffConfirm({ row, theme, compact, onKeep, onDelete, onCancel }: { row: Row; theme: Theme; compact: boolean; onKeep: () => void; onDelete: () => void; onCancel: () => void }) {
   const tr = useText();
   const c = theme.colors; const t = text(c, compact);
   const n = row.settings?.status?.records ?? 0;
   return <View accessibilityRole="alert" style={{ flexDirection: compact ? "column" : "row", alignItems: compact ? "stretch" : "center", gap: compact ? 10 : 16, paddingHorizontal: compact ? 16 : 14, paddingVertical: 12, borderTopWidth: 1, borderTopColor: c.border, borderStyle: "dashed" }}>
     <Text style={[t.body, { flex: compact ? undefined : 1 }]}>{tr("settings.stats.stopReadingItsStoredPRsStayReadable", { repo: row.repo })}</Text>
     <View style={{ flexDirection: compact ? "column-reverse" : "row", alignItems: compact ? "stretch" : "center", gap: 8 }}>
-      {n > 0 && <Button theme={theme} compact={compact} kind="danger" title={tr("settings.stats.alsoDeleteThePRs", { prTotal: n.toLocaleString("en-US") })} disabled={busy} onPress={onDelete} accessibilityHint={tr("settings.stats.turnsStatsOffAndDeletesWhatWas")} />}
+      {n > 0 && <Button theme={theme} compact={compact} kind="danger" title={tr("settings.stats.alsoDeleteThePRs", { prTotal: n.toLocaleString("en-US") })} onPress={onDelete} accessibilityHint={tr("settings.stats.turnsStatsOffAndDeletesWhatWas")} />}
       {!compact && <Button theme={theme} compact={compact} kind="ghost" title={tr("settings.stats.cancel")} onPress={onCancel} />}
-      <Button theme={theme} compact={compact} kind="secondary" title={tr("settings.stats.turnOffKeepData")} disabled={busy} onPress={onKeep} />
+      <Button theme={theme} compact={compact} kind="secondary" title={tr("settings.stats.turnOffKeepData")} onPress={onKeep} />
       {compact && <Button theme={theme} compact={compact} kind="ghost" title={tr("settings.stats.cancel")} onPress={onCancel} />}
     </View>
   </View>;

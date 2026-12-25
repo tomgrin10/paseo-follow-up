@@ -792,6 +792,7 @@ export default texts(() => ({
         "Settings → Pull requests → Statistics. Validation message below the add-repository input explaining the required owner/repo syntax with a fictional example."],
       "listedAbovePausedTurnItsSwitchOn": ["listed above (paused): turn its switch on",
         "Settings → Pull requests → Statistics. State fragment in the duplicate-repository message when the repository is already listed but statistics reads are paused."],
+      onState: ["on", "Settings → Pull requests → Statistics: repository is already enabled, shown after its name. State fragment in the duplicate-repository message indicating that statistics reads are already enabled; not a button."],
       "isAlready": ["{{repo}} is already {{state}}.",
         "Settings → Pull requests → Statistics. Validation message below the add-repository input when the named repository is already configured; includes its current state. {{repo}} is the repository in owner/repo form. {{state}} is the translated state phrase, indicating enabled reads versus a paused repository."],
       "pRStats": ["PR stats",

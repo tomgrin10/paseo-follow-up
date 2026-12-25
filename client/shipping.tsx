@@ -145,7 +145,7 @@ function WorkflowFields({ w, view, theme, compact, busy, change }: { w: Workflow
   const [name, setName] = useState(w.name);
   const taken = view.workflows.some(x => x.id !== w.id && x.name.toLowerCase() === name.trim().toLowerCase());
   const nameOk = !!name.trim() && name.trim().length <= 40 && !taken;
-  const ruled = [view.rule.own === w.id ? "your own repositories" : "", view.rule.other === w.id ? "other repositories" : ""].filter(Boolean);
+  const ruled = [view.rule.own === w.id ? "Your own repositories" : "", view.rule.other === w.id ? "Everyone else's" : ""].filter(Boolean);
   // Refuse up front, with the reason, what the server would refuse (invariant 8).
   const cantDelete = view.workflows.length === 1 ? "The last workflow stays: every repository needs one." : ruled.length ? `The rule uses it for ${ruled.join(" and ")}. Pick another there first.` : null;
   const sub = { theme, compact, sub: true };

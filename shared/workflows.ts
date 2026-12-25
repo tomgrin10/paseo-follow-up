@@ -223,7 +223,7 @@ export function deleteWorkflow(config: PrWorkflowConfig, ref: string, moveTo?: s
   const to = moveTo ? need(config, moveTo) : undefined;
   if (to?.id === w.id) throw new Error("Move its repositories to a different workflow.");
   const ruled = (["own", "other"] as const).filter(k => config.rule[k] === w.id);
-  if (ruled.length && !to) throw new Error(`The rule uses ${w.name} for ${ruled.map(k => k === "own" ? "your own repositories" : "other repositories").join(" and ")}. Say which workflow takes its place (moveTo).`);
+  if (ruled.length && !to) throw new Error(`The rule uses ${w.name} for ${ruled.map(k => k === "own" ? "your own repositories" : "everyone else's").join(" and ")}. Say which workflow takes its place (moveTo).`);
   for (const k of ruled) config.rule[k] = to!.id;
   for (const entry of Object.values(config.repos)) if (entry.workflow === w.id) { if (to) entry.workflow = to.id; else delete entry.workflow; }
   config.workflows = config.workflows.filter(x => x.id !== w.id);
@@ -392,7 +392,7 @@ export function repoWorkflowLine(row: RepoWorkflowView): string {
 }
 /** The rule's sentence: whose repositories count as your own. */
 export function ruleHint(logins: readonly string[]): string {
-  return logins.length ? `Repositories under ${logins.join(", ")}. A repository's own pick wins.` : "Follow-up hasn't read your GitHub login yet, so every repository uses the rule for other repositories for now.";
+  return logins.length ? `Repositories under ${logins.join(", ")}. A repository's own pick wins.` : "Follow-up hasn't read your GitHub login yet, so every repository uses the workflow under Everyone else's for now.";
 }
 /**
  * What setup's per-repository select writes: the shipping tool for that repository. "Auto" while the default is Auto

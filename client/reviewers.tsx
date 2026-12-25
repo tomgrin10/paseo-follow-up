@@ -111,7 +111,7 @@ function AddReviewer({ repo, theme, compact, taken, onAdd }: { repo: string | nu
 }
 
 /** Everywhere's list or one repository's: its chips and Add reviewer, under its row. Saves on every change. */
-function ReviewerList({ repo, list, theme, compact, fallback, startAdding = false }: { repo: string | null; list: ReviewerEntry[]; theme: Theme; compact: boolean; fallback: string; startAdding?: boolean }) {
+function ReviewerList({ repo, list, theme, compact, fallback, startAdding = false, onEmptied }: { repo: string | null; list: ReviewerEntry[]; theme: Theme; compact: boolean; fallback: string; startAdding?: boolean; /** The last name is being taken out. */ onEmptied?: () => void }) {
   const c = theme.colors; const t = text(c);
   const save = useRpc(saveReviewersRpc); const cache = useQueryClient(); const toast = useToast();
   const [adding, setAdding] = useState(startAdding);
@@ -120,7 +120,7 @@ function ReviewerList({ repo, list, theme, compact, fallback, startAdding = fals
     : list.length < MAX_REVIEWERS ? <Button theme={theme} compact={compact} kind="ghost" icon="UserPlus" title="Add reviewer" accessibilityLabel={`Add reviewer to ${repo ?? "the default list"}`} onPress={() => setAdding(true)} /> : null;
   return <SubBody theme={theme} compact={compact}>
     <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
-      {list.length > 0 ? list.map((r, i) => <ReviewerChip key={r.login} r={r} theme={theme} compact={compact} onRemove={change.isPending ? undefined : () => change.mutate(list.filter((_, j) => j !== i))} />)
+      {list.length > 0 ? list.map((r, i) => <ReviewerChip key={r.login} r={r} theme={theme} compact={compact} onRemove={change.isPending ? undefined : () => { if (list.length === 1) onEmptied?.(); change.mutate(list.filter((_, j) => j !== i)); }} />)
         : <Text style={[t.meta, { flex: 1, minWidth: 0 }]}>{fallback}</Text>}
       <View style={{ flex: 1 }} />{action}
     </View>
@@ -138,6 +138,7 @@ export function ReviewerSettings({ theme, compact = false }: { theme: Theme; com
   const data = query.data; const tr = useText();
   // A repository picked here, or one whose last reviewer was taken out, stays until the page closes.
   const [kept, setKept] = useState<readonly string[]>([]);
+  const keep = (repo: string) => setKept(old => old.includes(repo) ? old : [...old, repo]);
   if (query.isPending) return <SettingsSkeleton rows={2} control="none" c={theme.colors} label={tr("settings.reviewers.loadingReviewers")} />;
   if (query.error || !data) return <SettingsCard><SettingsAction label="Couldn't load reviewers" hint={query.error ? errorText(query.error) : undefined} actionLabel="Retry" onPress={() => void query.refetch()} /></SettingsCard>;
   const { defaults, repos } = data.config;
@@ -148,9 +149,9 @@ export function ReviewerSettings({ theme, compact = false }: { theme: Theme; com
       <ReviewerList {...look} repo={null} list={defaults} fallback={tr("settings.reviewers.nobody")} />
     </OpenRow>
     <PagedRows items={own} theme={theme} compact={compact} noun="repositories" row={repo => <OpenRow {...look} key={repo} id={`reviewers.repo.${repo}`} title={repo} line={repoSummary(repos[repo] ?? [], defaults)} startOpen={kept.includes(repo)}>
-      <ReviewerList {...look} repo={repo} list={repos[repo] ?? []} fallback={tr("settings.reviewers.addFirst")} startAdding={!(repos[repo] ?? []).length} />
+      <ReviewerList {...look} repo={repo} list={repos[repo] ?? []} fallback={tr("settings.reviewers.addFirst")} startAdding={!(repos[repo] ?? []).length} onEmptied={() => keep(repo)} />
     </OpenRow>} />
-    <RepoAdd {...look} id="reviewers.add" label={tr("settings.reviewers.add")} repos={all.filter(r => !own.includes(r))} onPick={repo => setKept(old => [...old, repo])} />
+    <RepoAdd {...look} id="reviewers.add" label={tr("settings.reviewers.add")} repos={all.filter(r => !own.includes(r))} onPick={keep} />
   </RowsCard>;
 }
 
