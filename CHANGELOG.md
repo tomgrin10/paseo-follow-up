@@ -13,6 +13,8 @@ You can now set up Slack and Telegram from Settings, and everything you write th
 - **Linear, Slack and your calendar:** connect them from one card that turns green by itself. Servers you connected to Codex or Pi work as sources too, and so does every Linear server you have.
 - **GitHub:** sign in with a one-time code when Follow-up has no working login.
 
+![Slack's setup in Settings: a button that creates your Slack app, two boxes for its tokens, and the last step, a short code you send it](https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/835f4ebaa6963b7d35d507bde3e9dac1c5bd86e5/docs/screenshots/follow-up-notes-2110-slack.png#900x530)
+
 ### Your Assistant on Slack and Telegram
 
 - Write in any thread and it reaches the Assistant. It asks the right agent and tells you what matters in its own words.
@@ -26,6 +28,8 @@ You can now set up Slack and Telegram from Settings, and everything you write th
 - When an agent's conversation is full, **Compact and continue** makes room and sends again what the agent couldn't read.
 - A message that was stopped before it ran shows up with **Resend**.
 - A text you need to send or paste yourself sits whole on the item, with **Copy text**. Code blocks on cards copy with one press.
+
+![A Needs you card in an agent's chat: the conversation is full, with Compact and continue](https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/835f4ebaa6963b7d35d507bde3e9dac1c5bd86e5/docs/screenshots/follow-up-notes-2110-compact.png#900x600)
 
 ### Agents
 
@@ -41,9 +45,13 @@ You can now set up Slack and Telegram from Settings, and everything you write th
 - A deploy check that can't work says what is missing.
 - The page can hide Paseo's sidebar while it's open (**Display**), and ⌘F (Ctrl+F) opens its search.
 
+![The Pull requests page with a stack in Ready to merge and one button that adds its pull requests to the merge queue](https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/835f4ebaa6963b7d35d507bde3e9dac1c5bd86e5/docs/screenshots/follow-up-notes-2110-queue.png#900x563)
+
 ### Weekly archive review
 
 - Once a week, AI reads your finished workspaces and one card shows which are safe to archive, which have loose ends and which it can't prove. Only what you pick is archived. It's off until you turn it on in Settings → Following.
+
+![The archive review on Home: workspaces that are safe to archive, ones with loose ends and ones it can't prove, each with Keep](https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/835f4ebaa6963b7d35d507bde3e9dac1c5bd86e5/docs/screenshots/follow-up-notes-2110-archive.png#900x563)
 
 ### Faster with lots of workspaces
 
