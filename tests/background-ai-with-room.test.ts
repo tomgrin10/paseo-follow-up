@@ -5,7 +5,8 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
-import { accountHold, heldLine, jobAccount, type JobAccount } from "../server/account-room";
+import { accountHold, jobAccount, type JobAccount } from "../server/account-room";
+import { heldLine } from "../shared/held";
 import { AiJobs, USAGE_AGAIN_MS } from "../server/ai-jobs";
 import { UsageReader } from "../server/usage";
 import { providerKinds, setProviderKinds } from "../shared/provider-support";
@@ -119,6 +120,7 @@ test("the whole line is in the developer's zone, with the weekday when it isn't 
   const why = "Waiting: x.", at = "2026-03-08T04:00:00Z";
   assert.equal(heldLine({ why, until: at }, NOW, "Asia/Jerusalem"), "Waiting: x. It continues at about Sun 06:00.");
   assert.equal(heldLine({ why, until: iso(2) }, NOW, "Asia/Jerusalem"), "Waiting: x. It continues at about 14:00.");
+  assert.equal(heldLine({ why, until: iso(2), retry: true }, NOW, "Asia/Jerusalem"), "Waiting: x. No reset time is known; Follow-up checks again at about 14:00.");
 });
 
 test("a read of Smart Session that answers after its time is up changes nothing, the login's limits included", async t => {

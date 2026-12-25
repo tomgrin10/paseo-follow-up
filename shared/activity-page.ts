@@ -4,7 +4,7 @@ import { clockWords, PERIODS, pctWords, tokenWords, usageStatsSchema, type Usage
 import { resourceLevels } from "./resources";
 import { lazySchema } from "./lazy-schema";
 import { dateText } from "./kept-intl";
-import { resetLabel } from "./usage";
+import { heldLine } from "./held";
 
 /**
  * Follow-up activity (docs/usage.md#activity): what Follow-up is doing behind the scenes, on one page. It answers, in
@@ -122,7 +122,7 @@ const plural = (n: number, one: string, many = `${one}s`) => `${countWords(n)} $
 export type AiHold = { since: number; why: string; until: string; /** No reset is known: `until` is when it is asked again. */ retry: boolean; /** The jobs that wait. */ jobs: readonly JobId[] };
 /** Why and until when, as sentences of their own: without the "Waiting:" a row starts with. */
 export const heldSentence = (h: Pick<AiHold, "why" | "until" | "retry">, now: number, timeZone?: string) =>
-  `${cap(h.why.replace(/^Waiting: /, ""))} ${h.retry ? "No reset time is known; Follow-up checks again" : "It continues"} at about ${resetLabel(h.until, now, timeZone)}.`;
+  heldLine({ ...h, why: cap(h.why.replace(/^Waiting: /, "")) }, now, timeZone);
 
 export type ActivityInput = {
   period: UsagePeriod; now: number;

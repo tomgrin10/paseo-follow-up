@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { mkdir } from "node:fs/promises";
 import { atomic } from "./overseer";
-import { heldLine } from "./account-room";
+import { heldLine, type HeldWords } from "../shared/held";
 import { askAgainAt, claudeArgs, claudeRunner, type AiJobs, type RunInput } from "./ai-jobs";
 import { NoSourceError, sourceDirectory, type SourceDirectory } from "./source-tools";
 import { chatJsonMessages, chatSearchArgs, parseEvents, parseMail, rangeArgs, type ChatQuery } from "../shared/brief-sources";
@@ -309,12 +309,12 @@ export class Ranker {
   markDue(): void { this.dueNow = true; }
 
   /** What holds the ranking now, kept each time it asks (hourly at most). It isn't a run: when it last ran stays. */
-  private async stillHeld({ why, until }: { why: string; until: string }): Promise<void> {
+  private async stillHeld(hold: HeldWords): Promise<void> {
     const { timeZone } = await this.clock();
     await this.saving(async () => {
       const s = await this.state();
       if (this.running || !s.last?.heldUntil) return;
-      await atomic(this.path, { ...s, last: { ...s.last, heldUntil: until, error: heldLine({ why, until }, this.now(), timeZone) } });
+      await atomic(this.path, { ...s, last: { ...s.last, heldUntil: hold.until, error: heldLine(hold, this.now(), timeZone) } });
     });
     this.onRunChange();
   }
@@ -469,7 +469,7 @@ export class Ranker {
     const usage = { provider: role.provider, costUsd: cost, inputTokens: inTok, outputTokens: outTok, durationMs, retried, timing };
     // Held by the hourly ceiling or an account near its limit (invariant 203): not a run, so it doesn't count today.
     if (!r.ok && (r.reason === "ceiling" || r.reason === "usage")) {
-      const error = r.heldUntil ? heldLine({ why: r.error, until: r.heldUntil }, this.now(), clock.timeZone) : r.error;
+      const error = r.heldUntil ? heldLine({ why: r.error, until: r.heldUntil, retry: r.heldRetry }, this.now(), clock.timeZone) : r.error;
       await save({ last: last({ ok: false, skipped: "ceiling", error, heldUntil: r.heldUntil ?? null }) });
       return base({ skipped: "ceiling", health, healthLine: healthLine(health), error });
     }
