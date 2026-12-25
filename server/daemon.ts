@@ -511,6 +511,7 @@ export class PaseoGateway implements Gateway {
       rows = await this.directory.read({ fresh: "agents", force: true });
     }
     const { workspaces, projects } = rows;
+    const settleContributors = this.directory.contributorsBy(rows.agents);
     const agents = opening && !rows.agents.some(({ agent }) => agent.id === opening.id) ? [...rows.agents, { agent: openingAgent(opening) }] : rows.agents;
     if (this.unknownParentsFor !== rows) { this.unknownParents.clear(); this.unknownParentsFor = rows; }
     const parents = new Map<string, WorkspaceAgent | null>(agents.map(({ agent }) => [agent.id, agent]));
@@ -542,7 +543,7 @@ export class PaseoGateway implements Gateway {
       const main = successor ?? chooseMainAgent(roots, existing?.mainAgentId);
       if (!main && !existing) continue;
       const owner = successor?.id ?? existing?.mainAgentId ?? main!.id;
-      const row: DiscoveredWorkspace = { id: workspace.id, title: workspace.name || main?.title || existing!.title, mainAgentId: owner, ...(successor ? { replacesMainAgentId: existing!.mainAgentId, ...(handBack ? { handBack: true } : {}) } : {}), mainClosed: !!recorded && recorded.status === "closed", projectId: workspace.projectId, messageAt: main?.lastUserMessageAt ?? null, enable_default_tracking: byDefault(workspace), contributorAgentIds: roots.filter(a => a.id !== owner).map(a => a.id) };
+      const row: DiscoveredWorkspace = { id: workspace.id, title: workspace.name || main?.title || existing!.title, mainAgentId: owner, ...(successor ? { replacesMainAgentId: existing!.mainAgentId, ...(handBack ? { handBack: true } : {}) } : {}), mainClosed: !!recorded && recorded.status === "closed", projectId: workspace.projectId, messageAt: main?.lastUserMessageAt ?? null, enable_default_tracking: byDefault(workspace), contributorAgentIds: roots.filter(a => a.id !== owner).map(a => a.id), settleContributors };
       // Preserve the designated owner even when it is no longer indexed. Other root
       // sessions can still contribute their PRs without acquiring completion authority.
       const project = projects.find(p => p.projectId === workspace.projectId);

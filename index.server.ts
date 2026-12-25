@@ -5428,7 +5428,7 @@ export default function contribute(host: PluginServerContext) {
       if (!w && root) {
         w = await store.mutate(state => {
           const workspace = state.workspaces.find(w => w.id === request.workspaceId && w.enable_tracking && !w.archived);
-          if (workspace) workspace.contributorAgentIds = [...new Set([...(workspace.contributorAgentIds ?? []), request.agentId])];
+          if (workspace) { workspace.contributorAgentIds = [...new Set([...(workspace.contributorAgentIds ?? []), request.agentId])]; gateway.directory.contributorJoined(request.agentId, workspace.id); }
           return workspace;
         });
       }
