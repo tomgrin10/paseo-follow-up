@@ -1,0 +1,1 @@
+- When an account's limit gives no reset time, the Activity page's note that background AI work is waiting no longer disappears for a while when Follow-up's hourly AI budget is used up.

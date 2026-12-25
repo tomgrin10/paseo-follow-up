@@ -55,8 +55,8 @@ export class DayHolds {
       const hold = await this.d.hold(job), now = this.now();
       // The same limit, whatever model asks. One whose time has passed let work run, so a hold after it is a new one.
       const was = before.find(k => k.provider === job.provider && (k.retry || Date.parse(k.until) > now) && (k.models.includes(job.model) || k.until === hold?.until));
-      // The hour's own budget answers first, so it says nothing about the account: what was known stands.
-      const is = hold?.reason === "usage" ? { provider: job.provider, models: [job.model], since: was?.since ?? now, why: hold.why, until: hold.until, retry: !!hold.retry, told: was?.told ?? false } : hold && was ? { ...was, models: [job.model] } : null;
+      // The hour's own budget answers first, so it says nothing about the account: what was known stands; with no reset known, it asks again when the budget is back.
+      const is = hold?.reason === "usage" ? { provider: job.provider, models: [job.model], since: was?.since ?? now, why: hold.why, until: hold.until, retry: !!hold.retry, told: was?.told ?? false } : hold && was ? { ...was, models: [job.model], ...(was.retry ? { until: hold.until } : {}) } : null;
       const same = is && next.find(k => k.provider === is.provider && (k.until === is.until || k.retry && is.retry && k.why === is.why));
       if (same) { same.jobs = [...new Set([...same.jobs, ...jobs])]; same.models = [...new Set([...same.models, ...is!.models])]; } else if (is) next.push({ ...is, jobs });
     }
