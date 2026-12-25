@@ -89,26 +89,32 @@ export function GithubSignIn({ theme, compact, place, children }: { theme: Theme
     if (v.login === "refused") return row("refused", { title: tr("githubSignIn.refused"), hint: tr("githubSignIn.refusedHint") }, signIn);
     return row("signed-out", { hint: tr("githubSignIn.signedOutHint") }, signIn);
   };
-  return <View testID="github-signin" accessibilityLiveRegion="polite">{body()}{v.putBack && <Added {...look} v={v} call={call} press={act} />}</View>;
+  return <View testID="github-signin" accessibilityLiveRegion="polite">{body()}<PutBack {...look} v={v} press={act} /></View>;
 }
 
 type Act = { mutate(action: "cancel" | "add" | "restore"): void; isPending: boolean; variables?: string };
+/** The computer's own gh, still to be put back: the command, under the row that signs in as well as inside the one that works. */
+function PutBack({ v, press, ...look }: { theme: Theme; compact: boolean; v: GithubSignInView; press: Act }) {
+  const tr = useText(), command = v.putBack;
+  if (!command) return null;
+  return <SubRow {...look} unlisted testID="github-put-back" label={tr("githubSignIn.putBack")} hint={tr("githubSignIn.putBackHint", { computer: v.computer ?? tr("githubSignIn.thisComputer"), command })} below={<View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+    <Button {...look} title={tr("githubSignIn.copyCommand")} onPress={() => copy(tr, command)} />
+    <Button {...look} title={tr("githubSignIn.again")} loading={press.isPending && press.variables === "restore"} onPress={() => press.mutate("restore")} />
+  </View>} />;
+}
+
 /**
  * Inside the GitHub row (docs/prs.md#another-account): the accounts only Follow-up uses, each with Remove, and the row that adds one with
- * the same one-time code. While the computer's own gh is still to be put back, that comes first, with the command; so it stands under the
- * row that signs in too, where it is all there is.
+ * the same one-time code. While the computer's own gh is still to be put back, that comes first, with the command (PutBack).
  */
 function Added({ theme, compact, v, call, press }: { theme: Theme; compact: boolean; v: GithubSignInView; call: ReturnType<typeof useSignIn>["call"]; press: Act }) {
   const tr = useText(); const look = { theme, compact }, cache = useQueryClient();
   const remove = useMutation({ mutationFn: (login: string) => call({ action: "remove", login }), onSuccess: x => cache.setQueryData(KEY, x), onError: e => notice(errorText(e)) });
-  const computer = v.computer ?? tr("githubSignIn.thisComputer"), step = v.step?.add ? v.step : null, command = v.putBack;
+  const computer = v.computer ?? tr("githubSignIn.thisComputer"), step = v.step?.add ? v.step : null;
   const starting = step?.state === "starting" || press.isPending && press.variables === "add", old = v.canAdd === "old" || step?.state === "old";
   const said = old ? tr("githubSignIn.addOld", { computer }) : step?.state === "code" ? tr("githubSignIn.enter") : starting ? tr("githubSignIn.starting") : addEnded(tr, step, computer);
   return <>
-    {command && <SubRow {...look} unlisted testID="github-put-back" label={tr("githubSignIn.putBack")} hint={tr("githubSignIn.putBackHint", { computer, command })} below={<View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-      <Button {...look} title={tr("githubSignIn.copyCommand")} onPress={() => copy(tr, command)} />
-      <Button {...look} title={tr("githubSignIn.again")} loading={press.isPending && press.variables === "restore"} onPress={() => press.mutate("restore")} />
-    </View>} />}
+    <PutBack {...look} v={v} press={press} />
     {v.added.map(a => <SubRow key={a.login} {...look} unlisted testID={`github-added-${a.login}`} label={a.login} hint={tr(a.lost ? "githubSignIn.lost" : "githubSignIn.onlyFollowUp")}>
       <Button {...look} title={tr("githubSignIn.remove")} accessibilityLabel={tr("githubSignIn.removeLabel", { login: a.login })} loading={remove.isPending && remove.variables === a.login} disabled={remove.isPending} onPress={() => remove.mutate(a.login)} />
     </SubRow>)}
