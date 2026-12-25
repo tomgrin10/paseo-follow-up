@@ -32,7 +32,7 @@ function Search({ theme, compact, repos, typed, projects = false, pick }: Omit<P
       <Field accessibilityLabel={search} value={q} onChangeText={setQ} placeholder={search} placeholderTextColor={c.foregroundMuted} autoCapitalize="none" autoCorrect={false}
         style={{ minHeight: compact ? 44 : 32, paddingHorizontal: 10, borderRadius: 6, borderWidth: 1, borderColor: c.border, color: c.foreground, fontSize: compact ? 15 : 13, backgroundColor: c.surface0 }} />
     </SubmitScope>
-    {!rows.length && <Text style={t.meta}>{problem ?? (q.trim() ? tr("settings.repos.noMatch") : tr(projects ? "settings.repos.noProjects" : "settings.repos.none"))}</Text>}
+    {(problem || !rows.length) && <Text style={t.meta}>{problem ?? (q.trim() ? tr("settings.repos.noMatch") : tr(projects ? "settings.repos.noProjects" : "settings.repos.none"))}</Text>}
     {rows.length > 0 && <View style={{ borderRadius: 6, borderWidth: 1, borderColor: c.border, overflow: "hidden" }}>
       {page.shown.map((repo, i) => <Pressable key={repo} accessibilityRole="button" accessibilityLabel={tr("settings.repos.pick", { repo })} onPress={() => pick(repo)}
         style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => ({ minHeight: compact ? 44 : 32, justifyContent: "center", paddingHorizontal: 10, borderTopWidth: i ? 1 : 0, borderTopColor: c.border, backgroundColor: pressed || hovered ? c.surface2 : "transparent" })}>

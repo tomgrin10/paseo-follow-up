@@ -4454,7 +4454,11 @@ export default function contribute(host: PluginServerContext) {
       documentAdapter("display", displayBridge, displayPreferences.schema.parse({}) as Record<string, unknown>),
       documentAdapter("questions", questionsBridge, questionPreferences.schema.parse({}) as Record<string, unknown>),
       followAdapter(store as never, projectRepos, async () => { void engine.nudge(); await archiveReview.synced().catch(e => console.warn(`[follow-up] archive review: ${e instanceof Error ? e.message : String(e)}`)); }),
-      agentsAdapter(agentSettings as never),
+      agentsAdapter(agentSettings as never, async () => {
+        // As setting them here does: the dry runs first, then every switch, whose listeners rewrite scopes.json.
+        dispositionsDry = (await agentSettings.turnDispositionSettings()).dryRun; updatesDry = (await agentSettings.taskUpdateSettings()).dryRun;
+        await features.reread("agents");
+      }),
       mapStoreAdapter("prWorkflow", { read: () => prWorkflow.read() as never, mutate: fn => prWorkflow.mutate(fn as never), defaults: emptyPrWorkflowConfig() as never, maps: ["repos"] }),
       mapStoreAdapter("reviewers", { read: () => reviewerStore.read() as never, mutate: fn => reviewerStore.mutate(fn as never), defaults: { defaults: [] }, maps: ["repos"] }),
       dispatchAdapter(dispatchStore as never, projectRepos),

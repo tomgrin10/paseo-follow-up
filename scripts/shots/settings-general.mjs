@@ -37,6 +37,9 @@ async function generalShots({ shoot, call, out, home, seeded }) {
       }, { noWide: true });
     }
   };
+  // Its own starting values: a scene run before it on the same daemon may have left others (report-local: a workspace gone).
+  await call("follow.set-report-destination", { workspaceId: null });
+  await call("follow.set-updates", { channel: "stable", enable_whats_new: true }).catch(() => null);
   await state("default", ["When a new version is out", "What Follow-up reads and changes"]);
   await call("follow.set-updates", { channel: "beta" }).catch(() => null);
   await state("open", ["Versions", "Release notes and past updates", "Send Follow-up reports to"], async page => {
@@ -57,6 +60,7 @@ async function generalShots({ shoot, call, out, home, seeded }) {
   await fs.rm(join(home, "plugin-data/follow-up/updates-demo.json"), { force: true });
   // The workspace reports went to is no longer followed.
   const picked = seeded.workspaces[0].workspaceId;
+  await call("follow.set-follow-settings", { workspace: { workspaceId: picked, follow: true } });
   await call("follow.set-report-destination", { workspaceId: picked });
   await call("follow.set-follow-settings", { workspace: { workspaceId: picked, follow: false } });
   await state("reports-gone", [/isn't followed any more/], page => openSettingsFold(page, /isn't followed any more/));

@@ -5,6 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { register } from "node:module";
 import { readFile } from "node:fs/promises";
+import { tempDir, testStore } from "./support/store-temp-dir";
 
 register("./support/native/hooks.mjs", import.meta.url);
 
@@ -16,6 +17,8 @@ const { contributeChat } = await import("../client/chat");
 const { withButtonVisibility } = await import("../client/button-visibility");
 const { FEATURES, featureOn, featureStates, featureToolsOff, featureOfGate } = await import("../shared/features.mjs");
 const { FeatureSwitches } = await import("../server/features");
+const { AgentSettingsStore } = await import("../server/agent-settings");
+const { agentsAdapter } = await import("../server/settings-sync");
 const { DispatchService } = await import("../server/dispatch");
 const { PARITY, RPC_TOOLS } = await import("../server/agent-parity");
 const { actionTools } = await import("../server/mcp.mjs");
@@ -233,6 +236,61 @@ test("a switch over parts turns them all off, and a part turned off stays off wh
   heard.clear(); await features.set("tasks", true);
   assert.deepEqual(await gates(), mine, "on brings back what was on, and the part turned off stays off");
   assert.equal(heard.get("task-nudges"), false); assert.equal(heard.get("task-wakes"), true);
+});
+
+test("overlapping changes: a listener ends on what each switch really is", async () => {
+  let agents: Record<string, unknown> = {}; let hold: Promise<void> | null = null;
+  const features = new FeatureSwitches({
+    display: async () => ({}), agents: async () => agents, install: async () => "existing",
+    writeDisplay: async () => {}, writeAgents: async (field, value) => { if (field === "enable_task_links") await hold; agents = { ...agents, [field]: value }; },
+  });
+  const heard = new Map<string, boolean>(); features.onSet((id, on) => heard.set(id, on));
+  // The part's write passes its check while the switch over it is on, then waits; that switch is turned off meanwhile.
+  let release!: () => void; hold = new Promise(res => { release = res; });
+  const part = features.set("task-links", true); const over = features.set("tasks", false);
+  await new Promise(res => setImmediate(res)); release();
+  await Promise.all([part, over]);
+  assert.equal(await features.on("task-links"), false);
+  assert.equal(heard.get("task-links"), false, "the listener agrees with the switch");
+  // A refused change never holds up the next one.
+  await assert.rejects(features.set("task-links", true), /which is off/);
+  await features.set("tasks", true);
+  assert.equal(heard.get("task-links"), true);
+});
+
+test("what a listener hears is the switch as it reads back, not what was asked", async () => {
+  // The switch over it goes off (another host's change, by settings sync) while the part's own write is under way.
+  let agents: Record<string, unknown> = {};
+  const features = new FeatureSwitches({
+    display: async () => ({}), agents: async () => agents, install: async () => "existing",
+    writeDisplay: async () => {}, writeAgents: async (field, value) => { agents = { ...agents, [field]: value, enable_keep_tasks: false }; },
+  });
+  const heard = new Map<string, boolean>(); features.onSet((id, on) => heard.set(id, on));
+  const states = await features.set("task-links", true);
+  assert.equal(states.find(s => s.id === "task-links")!.on, false);
+  assert.equal(heard.get("task-links"), false);
+});
+
+test("Keep tasks moving changed on another host: each part's listener hears it here, and saved parts stay as they were", async t => {
+  const store = testStore(AgentSettingsStore, await tempDir(t, "features-sync-"));
+  const features = new FeatureSwitches({
+    display: async () => ({}), agents: async () => (await store.load()).file as unknown as Record<string, unknown>, install: async () => "existing",
+    writeDisplay: async () => {}, writeAgents: async () => {},
+  });
+  await store.setTaskNudges(false);
+  const parts = FEATURES.filter(f => f.part === "tasks").map(f => f.id);
+  const heard = new Map<string, boolean>(); features.onSet((id, on) => heard.set(id, on));
+  const adapter = agentsAdapter(store as never, () => features.reread("agents"));
+  await adapter.write({ "agents.enable_keep_tasks": false });
+  assert.deepEqual(parts.map(id => heard.get(id)), parts.map(() => false), "off reaches every part");
+  assert.equal((await store.load()).file.enable_task_nudges, false);
+  assert.equal("enable_task_links" in (await store.load()).file, false, "a part nobody set stays unset");
+  heard.clear();
+  await adapter.write({ "agents.enable_keep_tasks": undefined });
+  assert.deepEqual(parts.map(id => heard.get(id)), parts.map(id => id !== "task-nudges"), "back on, less the part turned off");
+  // The worker passes that to the real adapter, so its flags and scopes.json follow.
+  const after = /agentsAdapter\(agentSettings as never, async \(\) => \{([\s\S]*?)\n {6}\}\)/.exec(await src("index.server.ts"))?.[1] ?? "";
+  assert.match(after, /dispositionsDry = [\s\S]*updatesDry = [\s\S]*features\.reread\("agents"\)/, "the dry runs travel too, and are read before scopes.json is rewritten");
 });
 
 test("off takes the feature's tools from agents: never offered, refused on call; on gives them back", () => {
