@@ -326,8 +326,8 @@ async function newShots({ shoot, call, out, home, billing }) {
   };
   const sideRow = page => page.getByRole("button", { name: "Dispatch", exact: true }).filter({ visible: true });
   const tip = page => page.getByText(/Paseo's own New workspace row starts an empty workspace/).filter({ visible: true });
-  /** The section's help holds the tip: open it. */
-  const about = page => page.getByRole("button", { name: "About Sidebar", exact: true }).filter({ visible: true }).first().click();
+  /** The section's help holds the tip: a hover opens it on a computer, a tap on a phone. */
+  const about = async page => { page.keepPointer = true; const b = page.getByRole("button", { name: "About Sidebar", exact: true }).filter({ visible: true }).first(); await (page.viewportSize().width < 768 ? b.click() : b.hover()); };
   for (const theme of ["light", "dark"]) {
     for (const [device, vp] of [["desktop", DESKTOP], ["phone", PHONE]]) {
       await shoot(`new-row-settings-${device}-${theme}`, vp, theme, async page => {
