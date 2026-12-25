@@ -86,6 +86,7 @@ export default texts(() => ({
         completed: ["Done", "Setting: show the Done button (closes as completed)."],
         agent: ["To an agent", "Setting: show the To an agent button (hands the issue to a new workspace)."],
       },
+      options: ["Repositories, issues, labels and buttons", "The closed row that holds Issue triage's settings while it is off: names what is inside."],
       repos: ["Repositories", "Setting: which repositories the Issues tab offers."],
       reposHint: ["Owner/name, separated by commas. Empty: every GitHub repository the Pull requests page or a workspace follows.", "Hint under the Repositories field."],
       reposPlaceholder: ["example/app, example/web", "Placeholder of the Repositories field: invented owner/name pairs."],
