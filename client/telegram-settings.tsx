@@ -84,8 +84,10 @@ function TelegramCard({ theme, compact, place, host, lead, others }: { theme: Th
   if (lead && !s?.connected) return null;
   // Under Add until it answers someone: the steps never move away while they are followed.
   const works = !!lead || !!s?.connected && (!!s.paired.length || refused);
-  if (works !== (place === "connected")) return null;
-  const name = tr("telegram.section"), offline = !!host && !host.rpc, id = lead ? `brief.telegram:${host!.hostId}` : "brief.telegram";
+  const offline = !!host && !host.rpc;
+  // Before its first read it is in neither, so it never stands under Add and then moves away from under a press.
+  if (works !== (place === "connected") || !works && !offline && status.isPending) return null;
+  const name = tr("telegram.section"), id = lead ? `brief.telegram:${host!.hostId}` : "brief.telegram";
   const look = { theme, compact };
   return <OpenRow {...look} id={id} testID="telegram-row" title={lead ? tr("telegram.host.title", { app: name, host: host!.label }) : name} mark={<Icon name="Send" size={15} color={c.foreground} />}
     line={offline ? tr("telegram.host.offline", { app: name, host: host!.label }) : s?.connected ? telegramStatusLine(s, tr, rival?.label) : status.error ? `${tr("telegram.readFailed")} ${errorText(status.error)}` : tr("telegram.startHint")} tone={offline || trouble || status.error ? "warn" : s?.connected ? "ok" : null}

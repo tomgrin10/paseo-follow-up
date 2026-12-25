@@ -108,7 +108,8 @@ function SlackCard({ theme, compact, place, host, lead, reads }: { theme: Theme;
   const name = tr("slack.section"), offline = !!host && !host.rpc;
   // Under Add until it answers someone, or its messages are read: the steps never move away while they are followed.
   const works = !!lead || !!reads?.on || !!s?.connected && (!!s.user || refused);
-  if (works !== (place === "connected")) return null;
+  // Before its first read it is in neither, so it never stands under Add and then moves away from under a press.
+  if (works !== (place === "connected") || !works && !offline && on && status.isPending) return null;
   const id = lead ? `brief.slack:${host!.hostId}` : "brief.slack";
   const said = [on && s?.connected ? slackStatusLine(s, tr) : null, reads?.line].filter(Boolean).join(" · ");
   const spinning = !!s?.connected && !refused && !s.transport.failures && s.transport.state !== "connected";

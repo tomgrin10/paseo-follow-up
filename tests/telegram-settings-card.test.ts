@@ -58,3 +58,18 @@ test("telegram card: Remove sends the pairing it stands beside, not the name two
     assert.deepEqual(sent(), [{ action: "unpair", who: "1700000000002" }]);
   } finally { await c.unmount(); }
 });
+
+test("telegram card: until its status is read the row is in neither list, so it never offers Set up for a line that works", async () => {
+  let answer!: () => void; const read = new Promise<void>(res => { answer = res; });
+  const connected: TelegramStatus = { ...off, connected: true, bot: "@acme_assistant_bot", paired: [{ name: "Alice", at: 1_700_000_000_001 }], transport: { ...off.transport, state: "polling" } };
+  rpc.reply = async () => { await read; return connected; };
+  let r!: Rendered;
+  await act(() => { r = create(createElement(QueryClientProvider, { client: testQueryClient() }, createElement(serviceRow(TelegramSettings), { theme, compact: false }))); });
+  const rows = () => r.root.findAll(n => typeof n.type === "string" && n.props.testID === "telegram-row").length;
+  try {
+    assert.equal(rows(), 0, "nothing to press before the answer");
+    answer();
+    await until(async () => { await act(async () => { await new Promise(res => setImmediate(res)); }); return rows() > 0; }, "the row");
+    assert.equal(r.root.findAll(n => n.props.testID === "telegram-set-up").length, 0, "it comes up connected");
+  } finally { await act(() => r.unmount()); }
+});
