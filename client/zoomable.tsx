@@ -33,10 +33,10 @@ export function Zoomable({ top, bottom, onTap, onHold, label, children }: Layer 
 }
 
 type Size = { width: number; height: number };
-type Touch = { x: Animated.Value; y: Animated.Value; scale: Animated.Value; view: Zoom; layer: Size; size: Size; start: { view: Zoom; touches: Point[] } | null; tap: Point | null; holding: boolean; timer?: ReturnType<typeof setTimeout> };
+type Touch = { x: Animated.Value; y: Animated.Value; scale: Animated.Value; view: Zoom; layer: Size; size: Size; start: { view: Zoom; touches: Point[] } | null; tap: Point | null; holding: boolean; hold?: (held: boolean) => void; timer?: ReturnType<typeof setTimeout> };
 
 function TouchZoom({ top, bottom, onTap, onHold, named, children }: Layer & { named: object }) {
-  /** The touch in progress. `start`: the fingers and the zoom the move began from, anew whenever a finger joins or lifts. `tap`: where one finger went down, while it can still be a tap. */
+  /** The touch in progress. `start`: the fingers and the zoom the move began from, anew whenever a finger joins or lifts. `tap`: where one finger went down, while it can still be a tap. `hold`: the callback the touch began with, so a hold ends where it began. */
   const g = useRef<Touch>({ x: new Animated.Value(0), y: new Animated.Value(0), scale: new Animated.Value(1), view: NO_ZOOM, layer: { width: 0, height: 0 }, size: { width: 0, height: 0 }, start: null, tap: null, holding: false }).current;
   const place = () => {
     const room = { width: g.layer.width, height: Math.max(1, g.layer.height - top - bottom) };
@@ -44,7 +44,7 @@ function TouchZoom({ top, bottom, onTap, onHold, named, children }: Layer & { na
   };
   const letGo = () => {
     clearTimeout(g.timer);
-    if (g.holding) { g.holding = false; onHold?.(false); }
+    if (g.holding) { g.holding = false; g.hold?.(false); }
   };
   useEffect(() => () => clearTimeout(g.timer), []);
   const fingers = (e: GestureResponderEvent): Point[] => {
@@ -56,31 +56,38 @@ function TouchZoom({ top, bottom, onTap, onHold, named, children }: Layer & { na
     return Math.abs(p.x - center.x - v.x) <= size.width * v.scale / 2 && Math.abs(p.y - center.y - v.y) <= size.height * v.scale / 2;
   };
   const end = () => { letGo(); g.start = null; };
+  const show = (v: Zoom) => { g.x.setValue(v.x); g.y.setValue(v.y); g.scale.setValue(v.scale); };
+  /** The room or the image has another size (a turned phone, a pair's other side): the image stays in its room. A hold only borrows the place, and a finger that is down goes on from here. */
+  const resized = () => {
+    const at = place(); const v = moveZoom({ view: g.view, touches: [at.center] }, [at.center], at);
+    if (!g.holding) g.view = v;
+    if (g.start) g.start = { view: g.view, touches: [] };
+    show(v);
+  };
+  const move = (e: GestureResponderEvent) => {
+    const touches = fingers(e); const { start, tap } = g;
+    if (!start) return;
+    if (tap && (touches.length > 1 || Math.hypot(touches[0]!.x - tap.x, touches[0]!.y - tap.y) > TAP_SLOP)) { g.tap = null; letGo(); }
+    if (touches.length !== start.touches.length) g.start = { view: g.view, touches };
+    else if (!g.tap) show(g.view = moveZoom(start, touches, place()));
+  };
   return <View {...named} style={{ ...FILL, alignItems: "center", justifyContent: "center", paddingTop: top, paddingBottom: bottom }}
-    onLayout={e => { g.layer = e.nativeEvent.layout; }}
+    onLayout={e => { g.layer = e.nativeEvent.layout; resized(); }}
     onStartShouldSetResponder={() => true} onMoveShouldSetResponder={() => true} onResponderTerminationRequest={() => false}
     onResponderGrant={e => {
       const touches = fingers(e);
-      g.start = { view: g.view, touches }; g.tap = touches.length === 1 ? touches[0]! : null;
+      g.start = { view: g.view, touches }; g.tap = touches.length === 1 ? touches[0]! : null; g.hold = onHold;
       if (onHold && g.tap) g.timer = setTimeout(() => { g.holding = true; onHold(true); }, HOLD_MS);
     }}
-    onResponderMove={e => {
-      const touches = fingers(e); const { start, tap } = g;
-      if (!start) return;
-      if (tap && (touches.length > 1 || Math.hypot(touches[0]!.x - tap.x, touches[0]!.y - tap.y) > TAP_SLOP)) { g.tap = null; letGo(); }
-      if (touches.length !== start.touches.length) g.start = { view: g.view, touches };
-      else if (!g.tap) {
-        const v = g.view = moveZoom(start, touches, place());
-        g.x.setValue(v.x); g.y.setValue(v.y); g.scale.setValue(v.scale);
-      }
-    }}
+    // A finger that lands may rest there without a move, and may stand in for one that lifted: the move starts over.
+    onResponderStart={e => { if (g.start) g.start.touches = []; move(e); }} onResponderMove={move}
     onResponderRelease={() => {
       const tap = g.holding ? null : g.tap;
       end();
       if (tap) onTap(onImage(tap));
     }}
     onResponderTerminate={end}>
-    <Animated.View pointerEvents="none" onLayout={e => { g.size = e.nativeEvent.layout; }}
+    <Animated.View pointerEvents="none" onLayout={e => { g.size = e.nativeEvent.layout; resized(); }}
       style={{ transform: [{ translateX: g.x }, { translateY: g.y }, { scale: g.scale }] }}>{children}</Animated.View>
   </View>;
 }

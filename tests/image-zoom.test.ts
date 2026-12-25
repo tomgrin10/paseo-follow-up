@@ -11,6 +11,7 @@ import { MAX_ZOOM, moveZoom, NO_ZOOM, type Point } from "../shared/image-zoom";
 const { Dimensions, Platform, StatusBar } = await import("./support/native/react-native.mjs" as string) as { Dimensions: { get(of: string): { width: number; height: number } }; Platform: { OS: string }; StatusBar: { currentHeight?: number } };
 const { MediaViewer } = await import("../client/card-viewer");
 const { ImageViewer } = await import("../client/image-viewer");
+const { Zoomable } = await import("../client/zoomable");
 
 // ---------- the maths ----------
 const phone = Dimensions.get("window");
@@ -120,6 +121,67 @@ test("Android: holding a pair still shows the other side, and a pinch never flip
   assert.equal(tag(), "After", "two fingers zoom, they don't hold");
 });
 
+// The four below: a review of this change, 2026-12-25.
+test("Android: a second finger that lands and rests ends the hold at once, and one still waiting", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const was = Platform.OS; Platform.OS = "android"; t.after(() => { Platform.OS = was; });
+  const held: boolean[] = [];
+  let r!: Rendered;
+  await act(() => { r = create(createElement(Zoomable, { top: 0, bottom: 0, onTap() {}, onHold: (h: boolean) => { held.push(h); }, children: null })); });
+  t.after(() => r.unmount());
+  // React Native tells of every finger that lands as a start, the first one too, right after the grant.
+  const land = (...at: [number, number][]) => layerOf(r).props.onResponderStart?.(ev(...at));
+  await act(() => { layerOf(r).props.onResponderGrant(ev([200, 400])); land([200, 400]); t.mock.timers.tick(100); land([200, 400], [250, 400]); t.mock.timers.tick(400); });
+  assert.deepEqual(held, [], "two fingers down before the hold began");
+  await act(() => { layerOf(r).props.onResponderRelease(up(200, 400)); layerOf(r).props.onResponderGrant(ev([200, 400])); land([200, 400]); t.mock.timers.tick(200); });
+  assert.deepEqual(held, [true], "one finger still holds");
+  await act(() => { land([200, 400], [250, 400]); });
+  assert.deepEqual(held, [true, false]);
+});
+
+test("Android: a finger that lifts and lands elsewhere starts anew, and a pinch counts from where its finger landed", async t => {
+  const r = await render(t, "android", () => createElement(MediaViewer, { viewed: two, workspaceId: "ws-1", theme, onClose() {} }));
+  const l = () => layerOf(r).props;
+  await act(() => { l().onResponderGrant(ev([150, 400])); l().onResponderStart(ev([150, 400])); l().onResponderStart(ev([150, 400], [250, 400])); l().onResponderMove(ev([100, 400], [300, 400])); });
+  assert.equal(zoomOf(r).scale, 2, "the first move counts");
+  const was = zoomOf(r);
+  // No move comes between the lift and the landing: there are two fingers before and after, but not the same two.
+  await act(() => { l().onResponderStart(ev([100, 400], [119, 400])); });
+  assert.deepEqual(zoomOf(r), was);
+  await act(() => { l().onResponderMove(ev([100, 400], [119, 400])); });
+  assert.deepEqual(zoomOf(r), was);
+});
+
+test("Android: a hold ends with the callback it began with, though the viewer stopped taking holds meanwhile", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const was = Platform.OS; Platform.OS = "android"; t.after(() => { Platform.OS = was; });
+  const held: boolean[] = []; const layer = (onHold?: (h: boolean) => void) => createElement(Zoomable, { top: 0, bottom: 0, onTap() {}, onHold, children: null });
+  let r!: Rendered;
+  await act(() => { r = create(layer(h => { held.push(h); })); });
+  t.after(() => r.unmount());
+  await act(() => { layerOf(r).props.onResponderGrant(ev([200, 400])); t.mock.timers.tick(200); });
+  await act(() => { r.update(layer()); }); // a tablet turned to where the pair shows side by side
+  await act(() => { layerOf(r).props.onResponderRelease(up(200, 400)); });
+  assert.deepEqual(held, [true, false]);
+});
+
+test("Android: a zoomed image stays in its room when its size changes, and a hold gives the place back", async t => {
+  const r = await render(t, "android", () => createElement(MediaViewer, { viewed: pair, workspaceId: "ws-1", theme, onClose() {} }));
+  const sized = (width: number, height: number) => act(() => { moved(r).props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width, height } } }); });
+  await pinch(r);
+  await act(() => { const l = layerOf(r).props; l.onResponderMove(ev([300, 400])); l.onResponderMove(ev([5000, 400])); l.onResponderRelease(up(5000, 400)); });
+  const corner = zoomOf(r); assert.ok(corner.x > 0);
+  await sized(300, 600); assert.deepEqual(zoomOf(r), corner, "the same size changes nothing");
+  // Held: the other side is narrower, and letting go shows this one where it was.
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  await act(() => { layerOf(r).props.onResponderGrant(ev([200, 400])); t.mock.timers.tick(200); });
+  await sized(90, 600); assert.equal(zoomOf(r).x, 0, "narrower than the room: back in the middle");
+  await act(() => { layerOf(r).props.onResponderRelease(up(200, 400)); });
+  await sized(300, 600); assert.deepEqual(zoomOf(r), corner, "given back");
+  // Switched for good: a drag then starts from what is on the screen.
+  await sized(90, 600); await sized(300, 600); assert.equal(zoomOf(r).x, 0);
+});
+
 test("iOS: every viewer zooms with the platform's own zoom", async t => {
   for (const el of [createElement(ImageViewer, { image, onClose() {} }), createElement(MediaViewer, { viewed: two, workspaceId: "ws-1", theme, onClose() {} })]) {
     const r = await render(t, "ios", () => el);
@@ -138,7 +200,7 @@ test("the X and the moves stay above a zoomed image", async t => {
 // The guard for the next one: ScrollView's zoom does nothing on Android, so only the shared layer may use it.
 test("no client file zooms with ScrollView's own zoom but the shared layer", async () => {
   const dir = join(import.meta.dirname, "..", "client"); const found: string[] = [];
-  for (const f of (await readdir(dir)).filter(f => /\.tsx$/.test(f) && f !== "zoomable.tsx")) if (/maximumZoomScale/.test(await readFile(join(dir, f), "utf8"))) found.push(f);
+  for (const f of (await readdir(dir, { recursive: true })).filter(f => /\.tsx$/.test(f) && f !== "zoomable.tsx")) if (/maximumZoomScale/.test(await readFile(join(dir, f), "utf8"))) found.push(f);
   assert.deepEqual(found, [], "maximumZoomScale works on iOS only: draw the image in Zoomable (client/zoomable.tsx)");
 });
 
