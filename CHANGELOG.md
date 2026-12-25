@@ -30,13 +30,13 @@ You can now set up Slack and Telegram from Settings, and everything you write th
 ### Agents
 
 - Ask any agent for a separate workspace. It starts one in a single step, with its own agent and your exact words, and you can undo it for 10 minutes.
-- With Auto-send on, repairs for a pull request go to the agent that opened it for its task, wherever it runs.
+- With Auto-send on, repairs for a pull request go to the agent whose task it is, wherever it runs.
 - Your main agent hears of every merged pull request once, without being woken for it.
 - Background AI work no longer waits because another account is near its limit. When its own is, it says which limit.
 
 ### Pull requests
 
-- Merge queues that use a label: add a stack from the Pull requests page, see where it stands, and take it out again. Set its **Needs a person** label in Settings, and an agent gets the reason when it can't merge a pull request.
+- Merge queues that use a label: add a stack from the Pull requests page, see where it stands, and take it out again. Set the queue's **Needs a person** label in Settings, and an agent hears why when a pull request can't merge.
 - A failed check is no longer hidden when another workflow has a passing one with the same name.
 - A deploy check that can't work says what is missing.
 - The page can hide Paseo's sidebar while it's open (**Display**), and ⌘F (Ctrl+F) opens its search.
@@ -105,11 +105,11 @@ You can now set up Slack and Telegram from Settings, and everything you write th
 - You can now sign in to GitHub from Settings → Pull requests: press Sign in, enter the one-time code on GitHub, and your pull requests are read right away. It also tells you when a login ran out.
 - Repositories that merge by a label: add a stack to the merge queue from the Pull requests page, see where it stands, and take it out again. Follow-up finds the label from what landed before, or you set it in Settings.
 - PRs in a label merge queue update within about 15 seconds while you look or an agent waits. `wait_for_checks` tells the agent when its PR merged, left the queue, can't merge or only needs an approval.
-- When a merge queue can't merge a PR, its agent gets the queue's reason and next step. If that doesn't fix it, the PR comes back to you in red. You can also fast-track a stack by label.
+- Set the merge queue's Needs a person label in Settings, and an agent gets the reason and next step when a PR can't merge. If that doesn't fix it, the PR comes back to you in red. You can also fast-track a stack by label.
 - More merge queues work: one where every PR of a stack needs the label, and one you join another way, where a ready PR shows what the queue's check says. Set either in Settings, Pull requests.
 - With Auto-send on, repairs for a PR go to the agent that opened it for its task, wherever it runs. The main agent gets only what that agent's one try left open.
-- You can now set up Slack without leaving Settings: one button creates your app with your name on it, two boxes check its tokens as you paste them, and a one-time code connects you.
-- You can now set up Telegram without leaving Settings: one button opens BotFather, one box checks your bot's token as you paste it, and pressing Start in its chat connects you.
+- You can now set up Slack from Settings: one button opens Slack with your own app filled in, two boxes check its tokens as you paste them, and a one-time code connects you.
+- You can now set up Telegram from Settings: one button opens BotFather, one box checks your bot's token as you paste it, and pressing Start in its chat connects you.
 - The weekly archive review now notices a new file inside a folder git ignores, and keeps that workspace. A folder too big to check is named on its row, so you decide.
 - If Follow-up restarts while the weekly archive review is archiving a workspace you picked, that workspace now stays, as its row says, instead of sometimes being archived anyway.
 - Your main agent now hears about every merged PR in its next turn, without being woken for it. An agent that already heard a PR's checks passed isn't told again when it waits once more.
@@ -134,7 +134,7 @@ You can now set up Slack and Telegram from Settings, and everything you write th
 ### Agents and tools
 
 - Coordination tips now give a main agent one short how-to when it runs a second agent, instead of tips sized by its task count, and the busy-hour line names the agents that write most.
-- Background AI work waits only when the account it runs on is near its limit, not when any of your Claude accounts is. While it waits, it says which limit.
+- Background AI work no longer waits because another account is near its limit. When its own is, it says which limit.
 
 ### Setup, Settings and updates
 
