@@ -189,7 +189,7 @@ I built it for myself, to keep up with my own agents, and it made me a lot more 
 - Answer a question for you.
 - Wake a resting agent just to read it. It reads the transcript on disk instead.
 
-Everything it adds can be turned off, and off means off: Settings → General → What Follow-up changes lists it all;
+Everything it adds can be turned off, and off means off: Settings → General → Help → What Follow-up reads and changes lists it all;
 Settings → Display has what it adds to your chats (the pill, its cards in chats, agent cards, questions you ask
 in chat) and where it shows; Settings → Agents has what Follow-up does by itself: sending fixes to agents, keeping tasks moving, the nudge to
 say what an agent needs, and prompt approvals for agents in Bypass or Full access (off on a new install). Under it are

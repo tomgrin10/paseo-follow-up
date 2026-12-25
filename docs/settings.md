@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | Display (header button, the sidebar rows: Follow-up, Catch up, Dispatch and Pull requests, composer pill, cards in chats, inbox, closed-PR flags, brief nudge, Summaries, Assistant, ranker, trust bypass, Home's order) | Paseo host settings document `display` (`displayPreferences`). It's host-scoped and keeps older saved sidebar values. | `shared/display.ts`, `client/display.tsx`, `client/display-store.ts` |
 | Question mode | host settings `questionPreferences` | `shared/questions.ts` |
-| General → Developer: where Follow-up's reports go (`reportWorkspaceId`) | `state.json` | `server/report-local.ts`; RPCs `follow.report-destination`, `follow.set-report-destination` ([report-issue.md](../docs/report-issue.md#reports-to-a-workspace)) |
+| General → Help: where Follow-up's reports go (`reportWorkspaceId`) | `state.json` | `server/report-local.ts`; RPCs `follow.report-destination`, `follow.set-report-destination` ([report-issue.md](../docs/report-issue.md#reports-to-a-workspace)) |
 | Following, projects, per-workspace exceptions; its Advanced section: the active window (`activeWindowDays`) and repairs at once (`maxAutoSends`); Finished workspaces: the weekly archive review (`archive_review`, absent is Off) | `state.json` | `shared/settings.ts`; RPCs `follow.follow-settings`, `follow.set-follow-settings`, `follow.project-settings`, `follow.set-project-tracking` |
 | Agents (incl. Dispatch, role `dispatch`) and Wait | `agents.json` | [ai-roles.md](ai-roles.md), [wait.md](wait.md) |
 | How PRs ship | `pr-workflow.json` | [prs.md](prs.md) |
@@ -91,7 +91,7 @@
   `{ values: { view_choices: { stats_period: "30d", prs_repo: null } } }`.
 - **Language** is the Display field `language` (invariant 199, [translations](translations.md)): `app`, Same as Paseo
   (the default when absent), or a language Follow-up ships, each listed in its own name. It changes only Follow-up's
-  screens. Settings → General → Language picks it, a row shown only once Follow-up ships a second language (with
+  screens. Settings → General → Language and keys picks it, a row shown only once Follow-up ships a second language (with
   English alone a picker has one real choice; `languageRowShown`); `display_settings` lists the choices as `languages` and
   `set_display` sets it with `{ values: { language: "en" } }`, refusing a language Follow-up doesn't ship.
 - **New workspace overview** is the Display field `enable_workspace_view_beta` (default off): the workspace view as
@@ -129,13 +129,13 @@
   changing. The header button is one choice: what it opens, or no button.
   A refused save is said in a toast (`useDisplaySettings`): the page is longer than a phone's screen.
 - **Search from anywhere** is the Display field `search_shortcut`: `mod-shift-k` (⌘⇧K on a Mac, Ctrl+Shift+K elsewhere; the
-  default when absent or saved as the retired `mod-slash`), `mod-shift-h` or `none`. Settings → General → Keyboard picks it (web
+  default when absent or saved as the retired `mod-slash`), `mod-shift-h` or `none`. Settings → General → Language and keys picks it (web
   and desktop only); `set_display` sets it with `{ values: { search_shortcut: "none" } }`. No choice is a key Paseo
   binds (`PASEO_BOUND`, `shared/search-key.ts`; invariant `every-shortcut-is-configurable-and-never-paseo-s`).
-- **Dispatch from anywhere** is the Display field `new_shortcut`: `mod-shift-n`, `mod-shift-o` or `none`. Unset means the
+- **Start work from anywhere** is the Display field `new_shortcut`: `mod-shift-n`, `mod-shift-o` or `none`. Unset means the
   host's default: ⌘⇧N (Ctrl+Shift+N) in Paseo's desktop app, ⌘⇧O (Ctrl+Shift+O) in a browser tab, where Chrome keeps
   Ctrl/Cmd+Shift+N for a new incognito window. A pick wins everywhere. It opens Dispatch ([dispatch.md](dispatch.md#the-dialog)).
-- **On Paseo 0.20+** both keys are Paseo actions: Settings → General → Keyboard shows each key as Paseo's badge
+- **On Paseo 0.20+** both keys are Paseo actions: Settings → General → Language and keys shows each key as Paseo's badge
   and says to change it in Paseo's Settings → Shortcuts; a key set to None keeps the picker, since Paseo lists an
   action there only once it has a key. The two Display fields stay (agents still set
   them) and are each action's default key; a key changed in Paseo wins (AGENTS.md invariant 33,
@@ -164,7 +164,7 @@
   - **0.15.** `useSettings` is missing there, so nothing syncs and view state stays in localStorage, else memory.
   - **Manual check (the harness can't drive the phone):** on the phone app, pick a settings category and fold a
     section, close the app fully, reopen it: the same category and folds come back.
-- **Six pages (2.11):** General (setup, language, the two keys, updates, What Follow-up changes), Connections (one
+- **Six pages (2.11):** General (below), Connections (one
   list, below), Agents (below), Pull
   requests (the page, issue triage, how they ship, reviewer lists, stats), Dispatch, Display. Ids stay where a page only
   changed its name, so saved pages and links land there: Connections is `brief`, Pull requests `reviewers`, Dispatch
@@ -190,6 +190,10 @@
   computer, moves with the arrow keys on it, and opens to Move up, Move down, Reset and Delete; the ones switched off sit
   in one fold), where work goes (rules and what it learned in one list, and a row that adds a Linear team) and where new
   branches start from (only the projects with a branch of their own).
+- **General** (`client/settings.tsx`, `client/updates.tsx`, `LanguageAndKeys` in `client/display.tsx`): setup first while it
+  isn't finished; Updates (the version and Check now, when a new one installs, and one fold for Stable or Beta, What's
+  new, the notes and past updates); Language and keys; Help (setup again, Report a problem, what Follow-up reads and
+  changes, and one fold for where reports go).
 - **Rows** (`client/settings-rows.tsx`): `RowsCard` (`none`: what it says while no row draws anything), `Row`, `OpenRow` (opens in place, kept per device by its `id`),
   `SubRow` (one option of it) and `MoreRow` (the fold that names what is inside and counts what was changed). Settings
   search reads them as folds and settings (`scripts/settings-index.mjs`): a row whose title is data goes in `UNREAD_OK`,

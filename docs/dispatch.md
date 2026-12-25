@@ -163,7 +163,7 @@ developer's words; `brief`, `title`, `project`, `host`, `model` (an id, or `prov
 ## The dialog
 
 Every entry point goes through one path, `openNew` (`client/new.tsx`): Home's **+ Dispatch** (first in Home's header), the
-sidebar's **Dispatch** row, ⌘K **Follow-up: Dispatch…** (its title names the key) and **Dispatch from anywhere**, the Display setting
+sidebar's **Dispatch** row, ⌘K **Follow-up: Dispatch…** (its title names the key) and **Start work from anywhere**, the Display setting
 `new_shortcut` (⌘⇧N, ⌘⇧O or None). Unset, the key is ⌘⇧N in Paseo's desktop app and ⌘⇧O in a browser tab, because
 Chrome keeps Ctrl/Cmd+Shift+N for a new incognito window and never hands it to a page (`newShortcutPreset`,
 `shared/search-key.ts`); a pick wins everywhere. The key shares Search from anywhere's one capture listener
@@ -266,7 +266,7 @@ RPCs the agent tools `set_dispatch_actions` and `set_dispatch_settings` run.
 
 The agent Dispatch starts for an action without its own is **Settings → Agents → Dispatch** (role `dispatch`). Its default
 is "Same as the Assistant": the Assistant's provider, model, mode and effort. A pick of its own is a normal row (provider,
-model, effort, permissions). The Dispatch-from-anywhere key is in Settings → General → Keyboard ([settings.md](settings.md)).
+model, effort, permissions). The Dispatch-from-anywhere key is in Settings → General → Language and keys ([settings.md](settings.md)).
 
 ### The sidebar row is optional
 

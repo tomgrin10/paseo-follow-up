@@ -5047,9 +5047,10 @@ async function shootAll({ shoot, seeded, plugin, home, cli, call }) {
         // The phone lists Follow-up's settings tabs first: open General, whose card holds Release notes.
         const seeAll = page.getByRole("button", { name: "See all" }).filter({ visible: true }).first();
         const general = page.getByText("General", { exact: true }).filter({ visible: true }).last();
-        await seeAll.or(general).first().waitFor({ state: "visible" });
-        if (phone && !(await seeAll.isVisible())) await general.click();
-        await seeAll.click();
+        const fold = page.getByRole("button", { name: / versions · / }).filter({ visible: true }).first();
+        await fold.or(general).first().waitFor({ state: "visible" });
+        if (phone && !(await fold.isVisible())) await general.click();
+        await openSettingsFold(page, / versions · /); await seeAll.click();
         await header(PENDING)(page).waitFor();
         if (/installed/.test(await header(PENDING)(page).getAttribute("aria-label") ?? "")) throw new Error(`${PENDING} is pending, not installed`);
         if (!/, installed,/.test(await header(WHATS_NEW_TO)(page).getAttribute("aria-label") ?? "")) throw new Error(`${WHATS_NEW_TO} lost its Installed pill`);
@@ -5081,9 +5082,10 @@ async function shootAll({ shoot, seeded, plugin, home, cli, call }) {
           await page.goto(`${ORIGIN}/settings/hosts/${SERVER_ID}/plugins/follow-up/projects`);
           const more = page.getByRole("button", { name: "See all" }).filter({ visible: true }).first();
           const general = page.getByText("General", { exact: true }).filter({ visible: true }).last();
-          await more.or(general).first().waitFor({ state: "visible" });
-          if (!(await more.isVisible())) await general.click();
-          await more.click();
+          const fold = page.getByRole("button", { name: / versions · / }).filter({ visible: true }).first();
+          await fold.or(general).first().waitFor({ state: "visible" });
+          if (!(await fold.isVisible())) await general.click();
+          await openSettingsFold(page, / versions · /); await more.click();
           await header(WHATS_NEW_TO)(page).waitFor();
           await page.waitForFunction(() => [...document.images].every(i => i.complete), null, { timeout: 30000 });
         };
@@ -5174,7 +5176,7 @@ async function shootAll({ shoot, seeded, plugin, home, cli, call }) {
         const releaseNotesAt = vp => async page => {
           await page.setViewportSize(vp);
           await page.goto(`${ORIGIN}/settings/hosts/${SERVER_ID}/plugins/follow-up/projects`);
-          await page.getByRole("button", { name: "See all" }).first().click();
+          await openSettingsFold(page, / versions · /); await page.getByRole("button", { name: "See all" }).first().click();
           await page.getByText("What's new in Follow-up", { exact: true }).last().waitFor();
           await images(page);
         };
@@ -8283,7 +8285,7 @@ A made-up patch.
     if (result.homeOpened) await closeSheet();
     // Settings → General through the app (Home's version line), never a page load, then Release notes' See all.
     await page.getByText(/^v9\.1\.0/).first().click();
-    await page.getByText("Release notes", { exact: true }).first().waitFor();
+    await openSettingsFold(page, / versions · /);
     await page.getByText("See all", { exact: true }).first().click();
     await sheetTitle().waitFor();
     await page.waitForTimeout(500);

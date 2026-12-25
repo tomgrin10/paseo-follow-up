@@ -256,7 +256,7 @@ async function newShots({ shoot, call, out, home, billing }) {
     }, { init: () => { const ua = navigator.userAgent; Object.defineProperty(navigator, "userAgent", { get: () => `${ua} Electron/38.0.0` }); } });
     await shoot(`new-settings-${theme}`, DESKTOP, theme, async page => {
       await openSettingsAt(page, "general", DESKTOP);
-      const r = page.getByText("Dispatch from anywhere", { exact: true }).filter({ visible: true }).first(); await r.waitFor(); await r.evaluate(el => el.scrollIntoView({ block: "center" }));
+      const r = page.getByText("Start work from anywhere", { exact: true }).filter({ visible: true }).first(); await r.waitFor(); await r.evaluate(el => el.scrollIntoView({ block: "center" }));
     });
     // Settings → New work, whole (a tall window, so every section is in one frame), and Agents → New work.
     for (const [device, vp] of [["desktop", { width: 1440, height: 1700 }], ["phone", { width: 390, height: 2300 }]]) {

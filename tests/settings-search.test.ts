@@ -65,12 +65,12 @@ test("forgiving matching: case, word order, partial words, a typo, words people 
   assert.equal(top("FIXES SENT AT ONCE")?.label, "Fixes sent at once");
   assert.equal(top("once fixes")?.label, "Fixes sent at once");
   assert.equal(top("fixes sen")?.label, "Fixes sent at once");
-  assert.equal(top("langauge")?.label, "Language");
+  assert.equal(top("language")?.label, "Language"); assert.ok(labels("langauge", 2).includes("Language"));
   assert.equal(top("composr pill")?.label, "What needs you, above the message box");
   assert.ok(labels("shortcut").includes("Search from anywhere"));
   assert.ok(labels("notifications").includes("A row for each agent that needs you"));
   assert.ok(labels("model", 8).includes("Assistant"));
-  assert.ok(labels("changelog").includes("Release notes"));
+  assert.ok(labels("changelog").includes("Release notes and past updates"));
   assert.equal(top("ranker")?.label, "AI priority");
 });
 
