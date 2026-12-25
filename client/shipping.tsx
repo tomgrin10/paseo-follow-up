@@ -162,9 +162,9 @@ function WorkflowFields({ w, view, theme, compact, busy, change }: { w: Workflow
       options={REVIEW_MODES.map(m => ({ value: m, label: REVIEW_MODE_LABELS[m].label }))}
       onValueChange={v => edit({ review: v }, REVIEW_MODE_LABELS[v].label.toLowerCase())} /></Lined>
     <Lined {...sub}><ReviewCommentsSelect value={w.reviewComments}
-        onChange={v => { if (v) edit({ reviewComments: v }, `review comments: ${REVIEW_COMMENTS_LABELS[v].label}`); }} />
-      {w.reviewComments !== "off" && <ReviewFixSelect label="Fix with" value={w.reviewFix} theme={theme} compact={compact}
-        onSave={fix => { if (fix) edit({ reviewFix: fix }, `fix review comments with ${reviewFixLabel(fix)}`); }} />}</Lined>
+        onChange={v => { if (v) edit({ reviewComments: v }, `review comments: ${REVIEW_COMMENTS_LABELS[v].label}`); }} /></Lined>
+    {w.reviewComments !== "off" && <Lined {...sub}><ReviewFixSelect label="Fix with" value={w.reviewFix} theme={theme} compact={compact}
+      onSave={fix => { if (fix) edit({ reviewFix: fix }, `fix review comments with ${reviewFixLabel(fix)}`); }} /></Lined>}
     <Lined {...sub}>
     {naming ? <SubmitScope enabled={nameOk} onSubmit={() => { edit({ name: name.trim() }, `renamed to ${name.trim()}`); setNaming(false); }}
       style={compact ? { gap: 8, paddingHorizontal: 16, paddingVertical: 12 } : { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14, paddingVertical: 10 }}>

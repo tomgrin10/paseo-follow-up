@@ -64,7 +64,7 @@ export function IssueTriageSettings({ theme, compact }: { theme: Theme; compact:
       <SubRow {...look} label={tr("issues.settings.lookalikes")} hint={tr("issues.settings.lookalikesHint")}>
         <Switch {...look} label="" accessibilityLabel={tr("issues.settings.lookalikes")} value={s.lookalikes} onChange={v => save({ lookalikes: v })} />
       </SubRow>
-      <MoreRow {...look} id="issues.buttons" title={`${tr("issues.settings.buttons")} · ${s.decisions.map(d => NAMES[d]).join(", ")}`} changed={DECISION_ORDER.length - s.decisions.length}>
+      <MoreRow {...look} sub id="issues.buttons" title={`${tr("issues.settings.buttons")} · ${s.decisions.map(d => NAMES[d]).join(", ")}`} changed={DECISION_ORDER.length - s.decisions.length}>
         {/* One row each, with static labels, so Settings search reads every button's name (invariant 268). */}
         <SubRow {...look} label={tr("issues.settings.button.mine")} hint={tr("issues.tip.mine")}>{button("mine")}</SubRow>
         <SubRow {...look} label={tr("issues.settings.button.duplicate")} hint={tr("issues.tip.duplicate")}>{button("duplicate")}</SubRow>

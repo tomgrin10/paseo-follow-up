@@ -94,13 +94,13 @@ export function SubBody({ theme, compact, children, testID, plain = false }: Loo
 }
 
 /** What few people change: `title` names what is inside, `changed` how many of them aren't as they came. */
-export function MoreRow({ theme, compact, id, title, changed = 0, children }: Look & { id: string; title: string; changed?: number; children: ReactNode }) {
+export function MoreRow({ theme, compact, id, title, changed = 0, sub = false, children }: Look & { id: string; title: string; changed?: number; /** Under another row, at its options' indent. */ sub?: boolean; children: ReactNode }) {
   const c = theme.colors; const t = text(c, compact); const tr = useText();
   const { open, toggle } = useFold(id, false);
   const news = changed ? tr("settings.rows.changed", { count: changed }) : null;
   return <View style={{ borderTopWidth: 1, borderTopColor: c.border }}>
     <FoldButton open={open} onToggle={toggle} label={news ? `${title}, ${news}` : title} theme={theme} chevron="end"
-      style={(hovered, pressed) => [pad(compact), { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 44, backgroundColor: pressed || hovered ? c.surface2 : "transparent" }]}>
+      style={(hovered, pressed) => [pad(compact), { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 44, backgroundColor: pressed || hovered ? c.surface2 : "transparent" }, sub && { paddingLeft: compact ? 22 : 56 }]}>
       <Text style={[t.meta, { flex: 1, minWidth: 0 }]}>{title}</Text>
       {news && <Text style={[t.meta, { color: c.foreground, fontWeight: "600" }]}>{news}</Text>}
     </FoldButton>
