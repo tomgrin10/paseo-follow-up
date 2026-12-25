@@ -25,7 +25,7 @@ async function dispatchSettingsShots({ shoot, call, out }) {
         await openSettingsAt(page, "new", vp);
         for (const words of ["Create PR", "Where work goes"]) await vis(page.getByText(words, { exact: true })).waitFor({ timeout: 60_000 });
         await drive?.(page);
-        for (const words of says) await vis(page.getByText(words)).waitFor({ timeout: 30_000 });
+        for (const words of says) await vis(page.getByText(words).or(page.getByPlaceholder(words))).waitFor({ timeout: 30_000 });
         await page.waitForTimeout(800);
         // As tall as the page's own scroller, so nothing is below the frame.
         const tall = await page.evaluate(() => Math.max(...[...document.querySelectorAll("*")].filter(el => el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY)).map(el => el.scrollHeight - el.clientHeight), 0));
