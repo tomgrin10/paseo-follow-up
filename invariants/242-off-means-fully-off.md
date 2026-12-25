@@ -10,8 +10,8 @@
    and the pill still show everything. The composer pill (`enable_composer_pill`) registers nothing with Paseo, and a
    Display value read before the button layer subscribed decides from the first registration (2026-12-03: it started
    on, so a kept document saying off could flash the pill). The switches live where what they touch lives: Settings →
-   Display → Chats (the pill, Cards in chats, Ask agents to state what they need, Agent cards,
-   Questions you ask in chat), Opening and Sidebar (sidebar item, header button, Needs-you inbox), and Settings → Agents for
+   Display → Chats (the pill, Cards in the chat, Ask agents to say what they need, Screenshots and reports from agents,
+   Keep the questions you ask), Sidebar (sidebar rows), Opening (header button) and Home and the sidebar list (Needs you), and Settings → Agents for
    jobs that spend model usage on their own, each with its cost in plain words (`ROLE_COST`; under the job's model). Every one is a Display
    field, so agents set it with `set_display`, and every field defaults on, so upgrades keep today's behaviour.
    - **One switch per big feature** (`one-switch-per-big-feature`): how off is reached for a big feature. Each big

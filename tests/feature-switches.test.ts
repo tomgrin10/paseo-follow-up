@@ -80,7 +80,7 @@ test("the worker, the hook and the bridge each pass the switches on", async () =
   assert.match(await src("server/mcp.mjs"), /bridgeInstructions\(\{ role, brief, acting, overseeing, workflow, off \}\)/);
 });
 
-test("Show Follow-up beside the chat off opens the chat alone; unset docks", () => {
+test("Show Follow-up beside a chat off opens the chat alone; unset docks", () => {
   const row = { agentId: "a1", workspaceId: "w1" };
   assert.deepEqual(rowOpenSteps(row, "chat", false, false, false), [{ kind: "agent", agentId: "a1" }]);
   assert.deepEqual(rowOpenSteps(row, "chat", false, false, undefined), [{ kind: "agent", agentId: "a1" }, { kind: "side", workspaceId: "w1" }]);

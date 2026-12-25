@@ -38,6 +38,19 @@ test("display: with Follow-up's row off and no choice saved, ticking it keeps th
   } finally { await d.unmount(); }
 });
 
+test("display: with one row saved and Follow-up's row off, ticking another row keeps the saved one row", async () => {
+  const before = displayPreferences.schema.parse({ enable_follow_up_sidebar_row: false, sidebar_rows: "one" });
+  paseo(before); saves.length = 0;
+  const d = await drawn(SidebarSetup);
+  try {
+    await act(async () => { d.chip("Catch up").props.onPress(); });
+    const after = saves[0]!;
+    assert.equal(after.enable_catch_up_sidebar_row, false);
+    assert.equal(after.sidebar_rows, "one");
+    assert.equal(oneRowOn({ ...after, enable_follow_up_sidebar_row: true }), true, "one row again once Follow-up's row is back");
+  } finally { await d.unmount(); }
+});
+
 test("display: a button of the one row leaves the choice alone", async () => {
   paseo(displayPreferences.schema.parse({})); saves.length = 0;
   const d = await drawn(SidebarSetup);
