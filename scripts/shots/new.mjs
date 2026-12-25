@@ -311,7 +311,7 @@ async function newShots({ shoot, call, out, home, billing }) {
   // The sidebar row is optional (new-row-is-optional, docs/dispatch.md#the-sidebar-row-is-optional): its switch and
   // the Paseo tip in Settings → Display, the sidebar with the row off (Home's + Dispatch still opens
   // it), and on again. `--shot '^new-row'` runs only these.
-  const rowSwitch = page => page.getByRole("switch", { name: "Dispatch", exact: true }).filter({ visible: true }).first();
+  const rowSwitch = page => page.getByRole("checkbox", { name: "Dispatch", exact: true }).filter({ visible: true }).first();
   // Sets the switch rather than flipping it, so the wide re-drive of a shot leaves it where the shot wants it. The
   // switch draws before its setting loads (a fresh page can read off, then show on), so it must hold the state twice.
   const setRowSwitch = async (page, on) => {
@@ -325,19 +325,22 @@ async function newShots({ shoot, call, out, home, billing }) {
   };
   const sideRow = page => page.getByRole("button", { name: "Dispatch", exact: true }).filter({ visible: true });
   const tip = page => page.getByText(/Paseo's own New workspace row starts an empty workspace/).filter({ visible: true });
+  /** The section's help holds the tip: open it. */
+  const about = page => page.getByRole("button", { name: "About Sidebar", exact: true }).filter({ visible: true }).first().click();
   for (const theme of ["light", "dark"]) {
     for (const [device, vp] of [["desktop", DESKTOP], ["phone", PHONE]]) {
       await shoot(`new-row-settings-${device}-${theme}`, vp, theme, async page => {
         await page.setViewportSize(vp); await openSettingsAt(page, "display", vp);
         await rowSwitch(page).waitFor();
         check(`${theme} ${device}: Settings → Display shows the row's switch, on`, await rowSwitch(page).getAttribute("aria-checked") === "true");
+        await rowSwitch(page).scrollIntoViewIfNeeded(); await about(page); await tip(page).first().waitFor();
         check(`${theme} ${device}: the tip names where to hide Paseo's New workspace`, await tip(page).count() > 0 && await page.getByText(/Paseo Settings → Sidebar → Header/).filter({ visible: true }).count() > 0);
-        await rowSwitch(page).scrollIntoViewIfNeeded();
       });
     }
     await shoot(`new-row-off-${theme}`, DESKTOP, theme, async page => {
       await openSettingsAt(page, "display", DESKTOP);
       await setRowSwitch(page, false);
+      await about(page); await page.getByText(/^Follow-up's rows at the top of Paseo's sidebar/).filter({ visible: true }).first().waitFor();
       check(`${theme}: off, the tip goes too`, await tip(page).count() === 0);
       await openHome(page); await openChat(page, billing.title, billing.prompt); await page.waitForTimeout(800);
       check(`${theme}: off, the sidebar has no Dispatch row`, await sideRow(page).count() === 0);

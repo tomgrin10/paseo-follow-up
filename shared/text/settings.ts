@@ -77,7 +77,7 @@ export default texts(() => ({
           issue_triage: ["Issue triage's settings", "Name of the Pull requests settings for the Issues tab (repositories, which issues, buttons, look-alikes), as listed on the settings-sync card's list of what differs."],
           view_choices: ["Choices on Follow-up's pages", "Name of the Display setting that keeps the view choices made on Follow-up's pages (the Pull requests page's tab, PR statistics' period and sort), as listed on the settings-sync card's list of what differs."],
           prs_files_view: ["How a PR's files are listed", "Name of the Display setting, as listed on the settings-sync card's list of what differs."],
-          enable_dock_beside_chat: ["Show Follow-up beside the chat", "Name of the Display setting, as listed on the settings-sync card's list of what differs."],
+          enable_dock_beside_chat: ["Show Follow-up beside a chat", "Name of the Display setting, as listed on the settings-sync card's list of what differs."],
           enable_chat_questions: ["Keep the questions you ask", "Name of the Display setting, as listed on the settings-sync card's list of what differs."],
           enable_workspace_view_beta: ["New workspace overview", "Name of the Display setting, as listed on the settings-sync card's list of what differs."],
           home_sort: ["Home's order", "Name of the Display setting, as listed on the settings-sync card's list of what differs."],
