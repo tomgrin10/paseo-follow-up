@@ -1,1 +1,0 @@
-- What an agent changes, such as a task's status or a new question, no longer waits for a running refresh to finish before it shows. That could take 10 seconds or more.

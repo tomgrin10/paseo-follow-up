@@ -1,1 +1,0 @@
-- A pull request's image that stops loading halfway now gives up after 15 seconds, and an answer from npm that stops halfway no longer holds up the update check.

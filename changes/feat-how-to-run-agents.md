@@ -1,1 +1,0 @@
-- Coordination tips now give a main agent one short how-to when it runs a second agent, instead of tips sized by its task count, and the busy-hour line names the agents that write most.

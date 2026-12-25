@@ -1,1 +1,0 @@
-- Follow-up uses a little less memory while it starts.

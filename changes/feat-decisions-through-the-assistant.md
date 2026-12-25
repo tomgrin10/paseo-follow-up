@@ -1,1 +1,0 @@
-- When an agent needs you to decide something you asked for on Slack or Telegram, your Assistant tells you in its own words instead of the agent posting there. Several at once come together, and what you settled in Paseo is left out.
