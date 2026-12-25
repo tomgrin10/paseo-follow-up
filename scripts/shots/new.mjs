@@ -267,7 +267,8 @@ async function newShots({ shoot, call, out, home, billing }) {
         await openSettingsAt(page, "new", vp);
         await page.getByText("Where work goes", { exact: true }).filter({ visible: true }).first().waitFor();
         await page.getByText("Create PR", { exact: true }).filter({ visible: true }).first().waitFor();
-        check(`${theme} ${device}: Settings → New work lists the actions with their keys`, await page.getByText("⌥↵", { exact: true }).filter({ visible: true }).count() > 0);
+        // The keys are a computer's, written its way; a phone's rows show none.
+        if (device === "desktop") check(`${theme} ${device}: Settings → New work lists the actions with their keys`, await page.getByText("Alt ↵", { exact: true }).filter({ visible: true }).count() > 0);
         check(`${theme} ${device}: an added action says so`, await page.getByText("Try elsewhere", { exact: true }).filter({ visible: true }).count() > 0 && await page.getByText(/(^| · )Added$/).filter({ visible: true }).count() > 0);
         await kit.openSettingsFold(page, /^A Linear team$/);
         // A name is never cut: Add a rule's "Pick a project" shows whole (it once rendered "Pi…" squeezed beside the key).
