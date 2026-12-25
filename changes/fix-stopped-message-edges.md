@@ -1,2 +1,0 @@
-- Compact and continue no longer gets stuck when a waiting message is very long.
-- An agent you stopped stays stopped when an older turn's error arrives late, and a resent /command still runs as one.

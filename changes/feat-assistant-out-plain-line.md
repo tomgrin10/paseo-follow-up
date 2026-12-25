@@ -1,1 +1,0 @@
-- When your Assistant can't answer on Slack or Telegram (out of usage, stopped, busy or off), Follow-up tells you there why and until when, keeps your message, and it gets answered once the Assistant is back.

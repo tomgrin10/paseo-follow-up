@@ -1,1 +1,0 @@
-- Slack setup now offers Follow-up's icon for the app you make, with links to the image and to the page in Slack that takes it.
