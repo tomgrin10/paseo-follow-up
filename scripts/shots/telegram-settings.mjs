@@ -84,6 +84,8 @@ async function telegramSettingsShots({ shoot, call, out }) {
   };
   /** The row, opened by its button, whatever is inside. */
   const row = page => visible(page.getByRole("button", { name: "Set up: Telegram", exact: true })).click();
+  /** The row of a bot that already answers someone, opened. */
+  const opened = page => openSettingsRow(page, "Telegram");
   const paste = (token, then) => async page => {
     await steps(page);
     await visible(page.getByLabel("Bot token")).fill(token);
@@ -120,10 +122,10 @@ async function telegramSettingsShots({ shoot, call, out }) {
     await state("expired", "That code ran out", [words("That code ran out"), id("telegram-new-code")], { act: row });
     say(ALICE, (await call("follow.telegram-act", { action: "pair" })).pairing.code);
     await until(async () => (await status()).paired.length === 1, "Alice paired");
-    await state("connected", "answers only Alice", [id("telegram-row"), id("telegram-open-chat")], { act: page => openSettingsRow(page, "Telegram") });
+    await state("connected", "answers only Alice", [id("telegram-row"), id("telegram-open-chat")], { act: opened });
     await state("details", "Answers only", [id("telegram-more")], { act: details });
     await call("follow.telegram-act", { action: "pair" });
-    await state("someone", "Add someone", [id("telegram-code"), id("telegram-pair-open")]);
+    await state("someone", "Add someone", [id("telegram-code"), id("telegram-pair-open")], { act: opened });
     say(BOB, (await status()).pairing.code);
     await until(async () => (await status()).paired.length === 2, "Bob paired");
     fake.fail("getUpdates", 502, "Bad Gateway", 1000);
@@ -137,7 +139,7 @@ async function telegramSettingsShots({ shoot, call, out }) {
     fake.fail("getUpdates", 401, "Unauthorized", 1000);
     await call("follow.telegram-token", { text: fake.token }); // wakes the poller at once instead of after the conflict's wait
     await until(async () => (await status()).transport.state === "unauthorized", "revoked");
-    await state("revoked", "Telegram refused the token", [id("telegram-row"), id("telegram-box")]);
+    await state("revoked", "Telegram refused the token", [id("telegram-row"), id("telegram-box")], { act: opened });
   } finally {
     await fake.close();
     await fs.writeFile(join(out, "telegram-settings.json"), JSON.stringify(results, null, 2));
