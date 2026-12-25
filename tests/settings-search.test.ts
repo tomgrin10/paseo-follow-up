@@ -66,9 +66,9 @@ test("forgiving matching: case, word order, partial words, a typo, words people 
   assert.equal(top("once fixes")?.label, "Fixes sent at once");
   assert.equal(top("fixes sen")?.label, "Fixes sent at once");
   assert.equal(top("langauge")?.label, "Language");
-  assert.equal(top("composr pill")?.label, "Pill above the message box");
+  assert.equal(top("composr pill")?.label, "What needs you, above the message box");
   assert.ok(labels("shortcut").includes("Search from anywhere"));
-  assert.ok(labels("notifications").includes("Flag agents that need you"));
+  assert.ok(labels("notifications").includes("A row for each agent that needs you"));
   assert.ok(labels("model", 8).includes("Assistant"));
   assert.ok(labels("changelog").includes("Release notes"));
   assert.equal(top("ranker")?.label, "AI priority");
@@ -86,7 +86,7 @@ test("How they ship's workflows: 'workflow' and 'review' land on the workflow ro
 });
 
 test("action words are optional and lift switches: 'turn off the pill' finds the switch", () => {
-  assert.equal(top("turn off the composer pill")?.label, "Pill above the message box");
+  assert.equal(top("turn off the composer pill")?.label, "What needs you, above the message box");
   assert.equal(top("disable trust bypass")?.label, "Approve prompts for agents with full access");
   assert.equal(top("enable auto-send")?.kind, "switch");
   // A query of only such words still searches them.

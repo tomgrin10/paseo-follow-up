@@ -4,7 +4,7 @@ import { ActivityLink } from "./activity-link";
 import { SourceMark } from "./source-strip";
 import { sourceFace } from "../shared/source-display";
 import { openFold } from "./fold";
-import { Lined, MoreRow, OpenRow, Row, SubBody, SubRow } from "./settings-rows";
+import { Lined, MoreRow, OpenRow, Row, SubBody, SubRow, ChipGroup } from "./settings-rows";
 import type { Tr } from "../shared/i18n";
 import { useEffect, useRef, useState } from "react";
 import { openLinkQuietly } from "./open-link";
@@ -370,24 +370,6 @@ export function WhenRows({ view, theme, compact }: Look & { view: BriefSettingsV
   </>;
 }
 const sameDays = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every(d => b.includes(d));
-
-/** A labelled row of on/off chips (checkboxes): at least one stays on. 44 px on a phone. */
-function ChipGroup({ label, options, value, onChange, theme, compact }: { label: string; options: { value: string; label: string }[]; value: readonly string[]; onChange: (v: string[]) => void; theme: Theme; compact: boolean }) {
-  const c = theme.colors;
-  return <View role="group" aria-label={label} style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-      {options.map(choice => {
-        const on = value.includes(choice.value);
-        const last = on && value.length === 1;
-        return <Pressable key={choice.value} accessibilityRole="checkbox" accessibilityState={{ checked: on, disabled: last }} aria-checked={on} accessibilityLabel={choice.label} disabled={last}
-          onPress={() => onChange(on ? value.filter(x => x !== choice.value) : options.map(x => x.value).filter(x => x === choice.value || value.includes(x)))}
-          style={state => ({ minWidth: compact ? 44 : 40, minHeight: compact ? 44 : 30, paddingHorizontal: 10, borderRadius: 6, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5, borderWidth: 1,
-            borderColor: on ? withAlpha(c.accent, 0.55) : c.border, backgroundColor: on ? withAlpha(c.accent, 0.1) : (state as { hovered?: boolean }).hovered ? c.surface1 : "transparent" })}>
-          {on && <Icon name="Check" size={12} color={c.foreground} />}
-          <Text style={{ color: on ? c.foreground : c.foregroundMuted, fontSize: 13, fontWeight: "500" }}>{choice.label}</Text>
-        </Pressable>;
-      })}
-    </View>;
-}
 
 function ZoneField({ view, busy, onChange, theme, compact }: { view: BriefSettingsView; busy: boolean; onChange: (z: string | null) => void; theme: Theme; compact: boolean }) {
   const c = theme.colors; const t = text(c, compact);

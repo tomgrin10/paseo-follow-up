@@ -6878,7 +6878,7 @@ async function sidebarRowsShots({ shoot: shootAny, call, seeded, empty }) {
   const catchUp = async page => { await openHome(page); await page.waitForTimeout(1500); await clickTop(page.getByText("Catch up", { exact: true })); await page.waitForTimeout(2500); };
   const settingsCard = async (page, vp) => {
     await page.setViewportSize(vp); await openSettingsAt(page, "display", vp);
-    const head = visible(page.getByText("In the sidebar", { exact: true })); await head.waitFor({ timeout: 60_000 });
+    const head = visible(page.getByText("Follow-up shows as", { exact: true })); await head.waitFor({ timeout: 60_000 });
     await head.evaluate(el => el.scrollIntoView({ block: "start" })); await page.evaluate(() => { for (const el of document.querySelectorAll("*")) if (el.scrollTop > 0) el.scrollTop -= 24; });
     await page.waitForTimeout(800);
   };

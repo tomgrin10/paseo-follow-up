@@ -5,7 +5,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { bundleStores, fakeHost, settle } from "./client-stores";
 import { displayPreferences } from "../shared/display";
-import { NEW_NAME, NEW_ROW } from "../shared/new-name";
+import { NEW_NAME } from "../shared/new-name";
+import { english } from "../shared/i18n";
 import { ownedTitle } from "../shared/sidebar-rows";
 
 /**
@@ -68,15 +69,13 @@ test("off still leaves Dispatch reachable: Home's + New, ⌘K and the key open i
   assert.ok(!/enable_new_sidebar_row/.test(index), "nothing in the entry gates ⌘K or the key on the row's switch");
   const home = await readFile(join(root, "client/home.tsx"), "utf8");
   assert.ok(!/enable_new_sidebar_row/.test(home), "Home's + New never reads the row's switch");
-  // One switch, in Display's In the sidebar, with the tip about Paseo's own row beside it; Dispatch's page points there.
+  // One switch, in Display's Sidebar, with the tip about Paseo's own row in the section's info; Dispatch's page points there.
   const display = await readFile(join(root, "client/display.tsx"), "utf8"), page = await readFile(join(root, "client/new-settings.tsx"), "utf8");
-  // Never while Dispatch is off (it would recommend what isn't there), and right under the rows, above the whole-sidebar offer.
+  // Never while Dispatch is off (it would recommend what isn't there). The tip also says where the order is set.
   assert.match(display, /const dispatchOn = useFeatureOn\("dispatch"\)/);
-  assert.match(display, /<SidebarSetup [^\n]*tip=\{dispatchOn && settings\.values\.enable_new_sidebar_row !== false \? NEW_ROW\.paseo : undefined\}/);
-  const rows = await readFile(join(root, "client/sidebar-rows.tsx"), "utf8");
-  const at = ["<SidebarRowsCard theme", "{tip && ", "orMakeFollowUpTheWholeSidebar"].map(x => rows.lastIndexOf(x));
-  assert.ok(at.every((x, i) => x > (at[i - 1] ?? 0)), "rows, tip, then Or make Follow-up the whole sidebar");
-  assert.match(NEW_ROW.paseo, /Paseo Settings → Sidebar → Header/);
+  assert.match(display, /inTheSidebar"\)\} info=\{\[tr\("app\.sidebarRows\.info"\), tr\("app\.sidebarRows\.paseoOrder"\), dispatchOn && values\.enable_new_sidebar_row !== false && tr\("app\.sidebarRows\.paseoNewRow"/);
+  assert.match(english("app.sidebarRows.paseoOrder"), /To reorder these rows.*Paseo Settings → Sidebar/);
+  assert.match(english("app.sidebarRows.paseoNewRow", { dispatch: NEW_NAME }), /Paseo Settings → Sidebar → Header/);
   assert.match(page, /ROW_POINTER/); assert.doesNotMatch(page, /enable_new_sidebar_row|useNewRowSetting/);
 });
 

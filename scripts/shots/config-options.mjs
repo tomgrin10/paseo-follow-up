@@ -59,8 +59,8 @@ async function configOptionShots({ shoot, call, seeded }) {
       await set(values);
       await shoot(`cfg-settings-chats-${state}-${device}-${theme}`, size, theme, async page => {
         await page.setViewportSize(size); await openSettingsAt(page, "display", size);
-        await vis(page, "Cards in chats").waitFor({ timeout: 60_000 });
-        await vis(page, "In your chats").evaluate(el => el.scrollIntoView({ block: "start" }));
+        await vis(page, "Cards in the chat").waitFor({ timeout: 60_000 });
+        await vis(page, "Chats").evaluate(el => el.scrollIntoView({ block: "start" }));
         await page.waitForTimeout(600); await noSideways(page, "cfg-settings-chats");
       });
       await shoot(`cfg-settings-agents-${state}-${device}-${theme}`, size, theme, async page => {

@@ -19,7 +19,7 @@ with the evidence for the feature PRs.
 | `client/card-link.tsx`, `client/spec-card-chip.tsx`, `client/before-after.tsx` | `CardLinkRow` (a question's "below" row) and `CardOpenContext`, the header's `SpecCardChip`, and the Before / After switch the blocks and the viewer share. Modules of their own so questions and the viewer don't import the cards (invariant 357). |
 | `shared/card-prs.ts`, `client/card-prs.tsx` | A `prs` block (PR keys, not copies) as the chat draws it, live from the Pull requests page's read, its buttons' words from the reviewer preset and its click the page's `follow.pr-batch` ([assistant-cards.md](assistant-cards.md), design round 1). |
 
-**Off switch.** Settings → Display → In your chats → Agent cards (Display `enable_cards`, default on).
+**Off switch.** Settings → Display → Chats → Agent cards (Display `enable_cards`, default on).
 Off: `show_card` is never offered to or callable by an agent and the workspace text says nothing about it, and the view
 draws no card, no link to one and no spec card. Saved cards stay in `cards.json` and show again when it's on
 ([settings.md](settings.md)).

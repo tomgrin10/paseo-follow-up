@@ -105,7 +105,7 @@ async function settingsSearchShots({ shoot, out }) {
   await shoot("ss-escape-check", DESKTOP, "dark", async page => {
     await search(page, "display", DESKTOP, "pill");
     await page.keyboard.press("Escape"); await page.waitForTimeout(300);
-    check("Escape clears and the category shows again", await field(page).inputValue() === "" && await page.getByText("Pill above the message box", { exact: true }).filter({ visible: true }).count() > 0);
+    check("Escape clears and the category shows again", await field(page).inputValue() === "" && await page.getByText("What needs you, above the message box", { exact: true }).filter({ visible: true }).count() > 0);
     return clip(page, DESKTOP);
   });
   await fs.writeFile(join(out, "settings-search.json"), JSON.stringify(checks, null, 2));

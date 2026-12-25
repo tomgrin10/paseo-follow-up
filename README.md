@@ -50,8 +50,8 @@ sidebar, with your pinned workspaces on top and status counts you tap to filter.
 idle for longer than a day, week or month, unless they need you. Filter to one project, or with several hosts to one
 host, and every list, count and Catch up shows only its work, with one quiet line saying how many need you elsewhere.
 Mark a workspace important and its rows lead Needs you. Follow-up takes one sidebar row, with buttons for Catch up,
-Dispatch, Pull requests and Settings (turn One row off in Settings → Display for four rows), and on Paseo 0.21
-Use Follow-up's view makes it the whole sidebar in one click.
+Dispatch, Pull requests and Settings (choose A row each under Settings → Display → Sidebar for four rows), and on
+Paseo 0.21 Use it, in the same place, makes it the whole sidebar in one click.
 
 Running Paseo on more than one machine? Follow-up acts as one across them. Home, Catch up, the sidebar and every count
 are one list across your hosts, and each row acts on its own host. There's one Assistant, on one host (its header says
@@ -67,7 +67,7 @@ naming any host it couldn't count and why. Agents get the same through their too
 
 Each workspace's Follow-up panel, beside its chat, shows what needs you, its PRs and tasks, and the repairs it sent.
 A new workspace view is in beta: one list of everything in the workspace, what needs you first, and the item you pick
-open whole beside it; on a phone, Needs you sits under a row of tiles. Turn on New workspace view (beta) in
+open whole beside it; on a phone, Needs you sits under a row of tiles. Turn on New workspace overview in
 Settings → Display.
 
 Dispatch starts new work from a Linear issue, a link or a sentence: Follow-up makes the workspace, starts the agent and

@@ -682,7 +682,7 @@ Agents call `rerun_checks` (tracked PRs) or `pr_batch` `rerun_checks` (the page)
 ## The Pull requests page
 
 Since 2.8 Follow-up has a page of its own for pull requests: screen `prs`, opened from its sidebar row ("Follow-up: Pull requests",
-`enable_prs_sidebar_row`, switched in Settings → Display → In the sidebar), Home's header icon, ⌘K "Follow-up: Pull requests" and agents'
+`enable_prs_sidebar_row`, switched in Settings → Display → Sidebar), Home's header icon, ⌘K "Follow-up: Pull requests" and agents'
 `pr_inbox`. One switch turns it off (`prs`, Settings → Pull requests; invariant 242): then the row, the icon
 and the ⌘K item go, ⌘K offers "Follow-up: PR stats" again and the worker reads nothing for it. It says "merge requests"
 where every repository is GitLab's (`changeNoun`, `shared/forge.ts`).
