@@ -37,6 +37,11 @@ async function agentsShots({ shoot, call, out }) {
       }, { noWide: true });
     }
   };
+  // Its own starting values: a scene run before it on the same daemon may have left others (sending: one at once).
+  await call("follow.set-follow-settings", { activeWindowDays: 3, maxAutoSends: 2, archive_review: null });
+  const { features } = await call("follow.features", {});
+  // Keep tasks moving is listed before its parts, which can only go on once it is.
+  for (const f of features.filter(x => x.category === "agents")) await call("follow.set-feature", { id: f.id, on: true });
   await state("default", ["Fixes pause after 3 days, 2 at once · old tasks after 2 weeks · secrets kept 30 days"]);
   for (const id of ["task-nudges", "turn-dispositions"]) await call("follow.set-feature", { id, on: false });
   const { workspaces } = await call("follow.follow-settings", {}).catch(() => ({ workspaces: [] }));

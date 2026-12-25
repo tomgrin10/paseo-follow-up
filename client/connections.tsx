@@ -8,10 +8,10 @@ import { FeatureSwitch, useFeature } from "./features";
 import { openFold } from "./fold";
 import { GithubSignIn } from "./github-signin";
 import { useText } from "./i18n";
-import { Button, Switch, type Theme } from "./kit";
+import { Button, type Theme } from "./kit";
 import { EndpointRow, InputRows, InputsFoot, PlanRow, ReadTimeRow, SlackReadRows, WhenRows, briefChanged, briefSourcesKey, inputBad, listedInputs, slackInput, slackReadLine, useBriefSettings, useSourcesView } from "./morning-brief-settings";
 import { SendToPaseoRow } from "./send-to-paseo";
-import { MoreRow, OpenRow, RowsCard, SubBody, SubRow } from "./settings-rows";
+import { MoreRow, OpenRow, RowsCard, SubBody, SwitchRow } from "./settings-rows";
 import { SlackSettings } from "./slack-settings";
 import { openOverseerPanel, useStartSetup } from "./source-setup";
 import { TelegramSettings } from "./telegram-settings";
@@ -51,9 +51,8 @@ export function ConnectionsCategory({ theme, compact }: { theme: Theme; compact:
     <SettingsSection title={tr("settings.connections.connected")} info={tr("settings.hints.connections")}>
       <RowsCard theme={theme} none={unread ? null : tr("settings.connections.none")}>
         <GithubSignIn {...look} place="connected">
-          {reviews && <SubRow {...look} fold="brief.github" label={tr("settings.connections.reviews")} hint={reviews.on && reviews.detail ? reviews.detail : tr("settings.connections.reviewsHint")}>
-            <Switch {...look} label="" accessibilityLabel={tr("settings.connections.reviews")} value={reviews.on} onChange={v => sources.change.mutate({ on: { [reviews.id]: v } })} />
-          </SubRow>}
+          {reviews && <SwitchRow {...look} fold="brief.github" label={tr("settings.connections.reviews")} hint={reviews.on && reviews.detail ? reviews.detail : tr("settings.connections.reviewsHint")}
+            value={reviews.on} onChange={v => sources.change.mutate({ on: { [reviews.id]: v } })} />}
         </GithubSignIn>
         <SlackSettings {...look} place="connected" reads={reads} />
         <TelegramSettings {...look} place="connected" />
