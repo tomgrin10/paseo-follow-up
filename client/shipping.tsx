@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { SettingsSkeleton } from "./settings-skeleton";
 import { PagedRows } from "./paged-list";
 import { View } from "react-native";
@@ -77,7 +77,10 @@ export function ShippingSettings({ theme, compact }: { theme: Theme; compact: bo
   const [added, setAdded] = useState<readonly string[]>([]);
   const look = { theme, compact };
   const listed = (r: RepoWorkflowView) => r.workflowFrom === "repo" || queueLineShown(r) || !!r.deploy || added.includes(r.repo);
-  const shown = data?.repos.filter(listed) ?? [];
+  // One known only from its pick leaves the answer once it is back on the rule: its row stays, on the rule.
+  const seen = useRef<Record<string, RepoWorkflowView>>({}).current;
+  for (const r of data?.repos ?? []) seen[r.repo] = r;
+  const shown = Object.values(seen).flatMap(r => data!.repos.includes(r) ? listed(r) ? r : [] : added.includes(r.repo) ? shippingShown({ ...data!, repos: [r] }, { repo: r.repo, workflow: null }).repos : []);
   return <SettingsSection title={tr("settings.shipping.title")} info={shippingInfo(data)}>
     {query.isPending && <SettingsSkeleton rows={2} control="select" c={c} label="Loading how PRs ship" />}
     {query.error && <SettingsCard><SettingsAction label="Couldn't load how PRs ship" hint={errorText(query.error)} actionLabel="Retry" onPress={() => void query.refetch()} /></SettingsCard>}

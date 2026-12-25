@@ -61,7 +61,7 @@ export function PrStatsSettings({ theme, compact, onPage = false }: { theme: The
     {query.error && <SettingsCard><SettingsAction label={tr("settings.stats.couldnTLoadPRStatistics")} hint={errorText(query.error)} actionLabel={tr("settings.stats.retry")} onPress={() => void query.refetch()} /></SettingsCard>}
     {data && g && <RowsCard theme={theme}>
       <PagedRows items={withStats} theme={theme} compact={compact} noun="repositories" row={row => { const wait = repoWait(row, tr); return <View key={row.repo}>
-        <OpenRow {...look} id={`stats.repo.${row.repo}`} title={row.repo} line={wait?.words ?? [row.settings && row.state === "on" ? repoOptionsSummary(row, tr) : null, statsRepoLine(row, data.timeZone)].filter(Boolean).join(" · ")} tone={wait?.tone ?? null} closed={row.state !== "on"}
+        <OpenRow {...look} id={`stats.repo.${row.repo}`} title={row.repo} line={wait?.words ?? [row.settings ? repoOptionsSummary(row, tr) : null, statsRepoLine(row, data.timeZone)].filter(Boolean).join(" · ")} tone={wait?.tone ?? null}
           controls={<Switch {...look} label="" accessibilityLabel={row.repo} value={row.state === "on"}
             onChange={on => { if (on) change.mutate({ repo: row.repo, enable: true, toast: tr("settings.stats.pRStatisticsOn", { repo: row.repo }) }); else setConfirmOff(row.repo); }} />}>
           <RepoOptions row={row} theme={theme} compact={compact} busy={change.isPending} set={(input, label) => change.mutate({ repo: row.repo, ...input, toast: `${row.repo}: ${label}` })} />

@@ -40,7 +40,7 @@ const ROWS = {
   // client/kit.tsx's compact switch, where a settings screen uses it with a static label.
   Switch: "switch",
   // client/settings-rows.tsx: one option of a row. `unlisted`: one thing's own, not a setting.
-  SubRow: "row",
+  SubRow: "row", SwitchRow: "switch",
 };
 /** Blocks with a heading; Disclosure and OpenRow are folds, opened by their `id`. */
 const SECTIONS = new Set(["SettingsSection", "Disclosure", "OpenRow"]);
@@ -52,9 +52,9 @@ const STATE_ROW = /^(Couldn't|Could not|Try loading|Replace invalid|Use the defa
  */
 export const UNREAD_OK = {
   "client/shipping.tsx:row.repo": "a repository's own PR workflow; the section above it is the setting",
-  // Each workflow is a fold named by the developer under the "Workflows" heading: its rows are indexed in a section of
+  // Each workflow is a fold named by the developer under the "Ways to ship" heading: its rows are indexed in a section of
   // that name (a pick can't open a fold whose id is data, so it lands on the heading).
-  "client/shipping.tsx:w.name": { section: "Workflows", hintKey: "settings.hints.workflows" },
+  "client/shipping.tsx:w.name": { section: "Ways to ship", hintKey: "settings.hints.workflows" },
   "client/pr-stats-settings.tsx:row.repo": "a repository's PR statistics switch; PR statistics is the setting",
   "client/agents-page.tsx:row.project.name": "a project's switch; Follow every workspace is the setting",
   'client/agents-page.tsx:tr("settings.questions.stillNeededHidden", { date })': "only while the Still needed? row is hidden; Ask about tasks nobody touched for is the setting",

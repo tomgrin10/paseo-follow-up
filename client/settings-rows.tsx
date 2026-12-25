@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { View } from "react-native";
 import { useText } from "./i18n";
 import { FoldButton, useFold } from "./fold";
-import { IconButton, text, type Theme } from "./kit";
+import { IconButton, Switch, text, type Theme } from "./kit";
 import { Pressable, Text } from "./text";
 import { raised, readable } from "./theme";
 
@@ -82,6 +82,10 @@ export function SubRow({ theme, compact, label, hint, children, below, testID, l
     {below}
   </View>;
 }
+
+/** An option that is on or off. */
+export const SwitchRow = ({ value, onChange, disabled, ...p }: Omit<Parameters<typeof SubRow>[0], "children"> & { value: boolean; onChange: (on: boolean) => void; disabled?: boolean }) =>
+  <SubRow {...p}><Switch theme={p.theme} compact={p.compact} label="" accessibilityLabel={p.label} value={value} disabled={disabled} onChange={onChange} /></SubRow>;
 
 /** One of Paseo's own setting rows in the card, with the line every row draws. */
 export function Lined({ theme, sub = false, compact, children }: Look & { sub?: boolean; children: ReactNode; /** As SubRow's. */ fold?: string }) {

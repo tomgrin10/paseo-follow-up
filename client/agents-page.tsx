@@ -27,7 +27,7 @@ import { useOnboarding } from "./onboarding-read";
 import { openLink } from "./open-link";
 import { useOptimisticSetting } from "./optimistic-setting";
 import { usePagedList } from "./paged-list";
-import { Lined, MoreRow, OpenRow, RowsCard, SubBody, SubRow } from "./settings-rows";
+import { Lined, MoreRow, OpenRow, RowsCard, SubBody, SubRow, SwitchRow } from "./settings-rows";
 import { SettingsSkeleton } from "./settings-skeleton";
 import { Text } from "./text";
 import { outsideRunsKey } from "./updates";
@@ -74,22 +74,19 @@ function DoesSection({ theme, compact }: Look) {
     {!follow.query.isPending && <RowsCard theme={theme}>
       {follow.query.error && !data && <Lined {...look}><SettingsAction label={tr("settings.following.couldnTLoadFollowingSettings")} hint={errorText(follow.query.error)} actionLabel={tr("settings.following.retry")} onPress={() => void follow.query.refetch()} /></Lined>}
       {data && <FollowRow {...look} data={data} change={follow.change} />}
-      {data && <SubRow {...look} lead slot label={tr("settings.following.sendFixesToAgentsOnTheirOwn")} hint={tr("settings.following.reviewCommentsConflictsAndFailedChecksGo")}>
-        <Switch {...look} label="" accessibilityLabel={tr("settings.following.sendFixesToAgentsOnTheirOwn")} value={data.enable_auto_sends_default}
-          onChange={value => { follow.change.mutate({ enable_auto_sends_default: value }); setAsk(value); }} />
-      </SubRow>}
+      {data && <SwitchRow {...look} lead slot label={tr("settings.following.sendFixesToAgentsOnTheirOwn")} hint={tr("settings.following.reviewCommentsConflictsAndFailedChecksGo")}
+        value={data.enable_auto_sends_default}
+        onChange={value => { follow.change.mutate({ enable_auto_sends_default: value }); setAsk(value); }} />}
       {data && ask !== null && <AlsoForFollowed {...look} value={ask} workspaces={data.workspaces} done={() => setAsk(null)}
         apply={inputs => { follow.change.mutate(mergeFollowWrites(inputs)); setAsk(null); }} />}
       <TasksRow {...look} />
       {display.status === "ready" && <>
-        <SubRow {...look} lead slot label={tr("settings.agents.askAgentsToSayWhatTheyNeed")} hint={tr("settings.hints.briefNudge")}>
-          <Switch {...look} label="" accessibilityLabel={tr("settings.agents.askAgentsToSayWhatTheyNeed")} value={display.values.enable_brief_nudge} disabled={display.saving || !display.values.enable_inbox}
-            onChange={enable_brief_nudge => void display.save({ ...display.values, enable_brief_nudge }, display.revision)} />
-        </SubRow>
-        <SubRow {...look} lead slot label={tr("settings.agents.approvePromptsForAgentsInBypassOr")} hint={tr("settings.agents.claudeCodeInBypassAndCodexIn")}>
-          <Switch {...look} label="" accessibilityLabel={tr("settings.agents.approvePromptsForAgentsInBypassOr")} value={trustBypassEnabled(display.values, install)} disabled={display.saving}
-            onChange={enable_trust_bypass => void display.save({ ...display.values, enable_trust_bypass }, display.revision)} />
-        </SubRow>
+        <SwitchRow {...look} lead slot label={tr("settings.agents.askAgentsToSayWhatTheyNeed")} hint={tr("settings.hints.briefNudge")}
+          value={display.values.enable_brief_nudge} disabled={display.saving}
+          onChange={enable_brief_nudge => void display.save({ ...display.values, enable_brief_nudge }, display.revision)} />
+        <SwitchRow {...look} lead slot label={tr("settings.agents.approvePromptsForAgentsInBypassOr")} hint={tr("settings.agents.claudeCodeInBypassAndCodexIn")}
+          value={trustBypassEnabled(display.values, install)} disabled={display.saving}
+          onChange={enable_trust_bypass => void display.save({ ...display.values, enable_trust_bypass }, display.revision)} />
       </>}
       <QuestionRow {...look} settings={questions} />
       {data && <MoreRows {...look} data={data} change={follow.change} questions={questions} />}
@@ -283,9 +280,8 @@ export function WaitRow({ theme, compact }: Look) {
   const wait = query.data?.wait;
   if (!wait) return null;
   const copy = waitSwitchCopy(wait), host = !!wait.host, note = host ? WAIT_HOST_NOTE : waitNote(wait);
-  return <SubRow {...look} label={copy.title} hint={copy.hint} below={host ? <Text style={t.meta}>{note}</Text> : note && wait.enable_wait ? <Text accessibilityRole="alert" style={[t.meta, { color: c.statusWarning }]}>{`${WAIT_NOT_ATTACHED} ${note}`}</Text> : null}>
-    <Switch {...look} label="" accessibilityLabel={copy.title} value={wait.enable_wait} onChange={value => change.mutate(value)} />
-  </SubRow>;
+  return <SwitchRow {...look} label={copy.title} hint={copy.hint} below={host ? <Text style={t.meta}>{note}</Text> : note && wait.enable_wait ? <Text accessibilityRole="alert" style={[t.meta, { color: c.statusWarning }]}>{`${WAIT_NOT_ATTACHED} ${note}`}</Text> : null}
+    value={wait.enable_wait} onChange={value => change.mutate(value)} />;
 }
 
 /**
@@ -309,10 +305,9 @@ export function OutsideRunsRow({ theme, compact }: Look) {
   const status = query.data?.outsideRuns;
   if (!status?.seen) return null;
   const copy = runsSettingsCopy(status);
-  return <SubRow {...look} label={copy.label} hint={copy.hint} below={<View style={{ gap: 4, alignItems: "flex-start" }}>
+  return <SwitchRow {...look} label={copy.label} hint={copy.hint} below={<View style={{ gap: 4, alignItems: "flex-start" }}>
     {copy.questionLine && <Text style={t.meta}>{copy.questionLine}</Text>}
     <Button {...look} kind="ghost" title={copy.guide} onPress={() => void openLink(OUTSIDE_RUNS_GUIDE).catch(() => toast.error("Couldn't open the link here"))} />
-  </View>}>
-    <Switch {...look} label="" accessibilityLabel={copy.label} value={status.enabled && !status.unknownFormat} disabled={!!status.unknownFormat} onChange={value => change.mutate(value)} />
-  </SubRow>;
+  </View>}
+    value={status.enabled && !status.unknownFormat} disabled={!!status.unknownFormat} onChange={value => change.mutate(value)} />;
 }
