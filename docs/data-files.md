@@ -98,7 +98,7 @@ Everything lives in `$PASEO_HOME/plugin-data/follow-up/`.
 | `pr-sections.json` | `server/pr-inbox.ts` | The Pull requests page's sections: each one's sort, fold and hide, and up to 6 custom sections (name and filter). Saved behind the reply. |
 | `stats.json` | `server/pr-stats.ts` | PR statistics settings: per repository whether it's on (or paused with data kept), its window, team filter, hidden people, the estimate seen when it was turned on and the last sync's summary; the clock, working hours, time zone, week start and GitHub share. Saved behind the reply. |
 | `stats/<owner>/<repo>.json` | `server/pr-stats-store.ts` | PR statistics for a repository the developer turned on: one compact record per PR updated in the window (numbers, times, logins, branch names, a title; no text, invariant 69, `stats-records-hold-no-text`) and the sync's cursors, coverage, last cost and why it last waited ([pr-stats.md](pr-stats.md)). Loaded only for a read. |
-| `wait/` | `server/wait-jobs.ts` | `run-job.sh`, plus `jobs/<agentId>/<jobId>/` with `job.json`, the `started` marker, and `result.json` (the exit receipt, written by the runner in the agent's shell). |
+| `wait/` | `server/wait-jobs.ts` | `run-job.sh`, plus `jobs/<agentId>/<jobId>/` with `job.json`, the `started` marker, `exit` (the command's own exit code, for a stopped job) and `result.json` (the exit receipt, written by the runner in the agent's shell). |
 
 Outside this folder, Follow-up reads (never writes):
 
