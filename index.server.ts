@@ -1207,6 +1207,9 @@ export default function contribute(host: PluginServerContext) {
     },
     joined: ids => { const { items, recent } = queue.list(); return [...items, ...recent].some(i => isTurnEndItem(i.id) && i.sentIds.some(id => ids.includes(id))); },
     print: async agentId => {
+      // The turn's start is recorded before anything is awaited, but the store is read only once this worker holds its lock.
+      await ready;
+      if (stopped || loadError) return null;
       const w = agentTrackedWorkspace(await store.snapshot(), agentId);
       // Also before a run starts (the file's would-be path), so the turn that starts it is told apart.
       const file = w ? outsideRuns.file(w.id) : null;
@@ -5305,9 +5308,24 @@ export default function contribute(host: PluginServerContext) {
     questionSettings.subscribe(() => { feeds.home(); settingsTouched(); }),
     // The shared directory learns from events instead of polling Paseo (see DaemonDirectory). Registered first so the
     // handlers below read the patched rows.
-    server.on("agent.turn_started", async event => { gateway.directory.turnStarted(event.agent, event.turnId); taskWakes.turnStarted(event.agent.id); await ready; if (!stopped && !loadError) await howTo.turnStarted(event.agent.id).catch(() => undefined); }),
+    // a-turn-start-is-recorded-before-anything-is-awaited: Paseo runs an event's handlers one after another, each awaited,
+    // but a turn's start and end apart, so an end can overtake a later start handler. All a turn's end reads is set here.
+    server.on("agent.turn_started", async (event, { paseo }) => {
+      const id = event.agent.id, now = Date.now();
+      gateway.directory.turnStarted(event.agent, event.turnId); taskWakes.turnStarted(id);
+      turnsSeen.started(id, event.turnId ?? null);
+      turnStartedAt.set(id, now); turnStarts.set(id, now); turnCostAtStart.delete(id);
+      stoppedPrompts.turnStarted(id, event.turnId ?? null);
+      taskUpdates.turnStarted(id, now);
+      if (event.turnId) startedTurns.set(id, event.turnId);
+      engine.outsideTurnStarted(id);
+      turnEnd.turnStarted(id, event.agent.provider);
+      seen(paseo); inboxHook(() => inbox.turnStarted(event.agent, event.turnId));
+      await ready;
+      if (!stopped && !loadError) await howTo.turnStarted(id).catch(() => undefined);
+    }),
     server.on("agent.turn_ended", async event => { if (!stopped && !loadError) await howTo.turnEnded(event.agent.id).catch(() => undefined); }),
-    server.on("agent.turn_started", async event => { turnEnd.turnStarted(event.agent.id, event.agent.provider); if (baseProvider(event.agent.provider) === "codex") void codexHomeFor().then(home => codexHooks.refresh(home, codexUserHome)).catch(() => undefined); }),
+    server.on("agent.turn_started", async event => { if (baseProvider(event.agent.provider) === "codex") void codexHomeFor().then(home => codexHooks.refresh(home, codexUserHome)).catch(() => undefined); }),
     server.on("agent.turn_ended", async event => gateway.directory.turnEnded(event.agent, event.outcome)),
     // A report workspace whose report ended is archived once its agent's turn ends (server/report-send.ts).
     // The sweep (in memory) also catches one a worker start couldn't archive before Paseo's handle was known.
@@ -5317,9 +5335,9 @@ export default function contribute(host: PluginServerContext) {
     // Invariant 391: the agent's running cost total at the start of a turn Follow-up started, so the row prices the
     // turn's own change. One snapshot read, only for such a turn (a batch just sent to it, or the Assistant).
     server.on("agent.turn_started", async (event, { paseo }) => {
-      const now = Date.now(); turnStarts.set(event.agent.id, now); turnCostAtStart.delete(event.agent.id);
+      const now = turnStarts.get(event.agent.id);
       await ready;
-      if (stopped || loadError || !aiJobs.record) return;
+      if (now === undefined || stopped || loadError || !aiJobs.record) return; // undefined: it ended already
       const overseerAgentId = overseer ? (await overseer.state().catch(() => null))?.agentId ?? null : null;
       if (!turnCause(await store.snapshot(), event.agent.id, { overseerAgentId, startedAt: now, now })) return;
       const snap = await (paseo as unknown as { agents: { ref(id: string): { refresh(): Promise<{ agent?: { lastUsage?: Record<string, number> | null } } | null> } } }).agents.ref(event.agent.id).refresh().catch(() => null);
@@ -5353,7 +5371,6 @@ export default function contribute(host: PluginServerContext) {
     server.on("workspace.archived", async event => gateway.directory.workspaceArchived(event.workspace.id)),
     server.on("agent.turn_started", async () => updater.activity()),
     server.on("agent.turn_ended", async () => { updater.activity(); void evaluateMove(); }),
-    server.on("agent.turn_started", async (event, { paseo }) => { seen(paseo); inboxHook(() => inbox.turnStarted(event.agent, event.turnId)); }),
     // a-derived-view-is-built-when-read: the Overseer's digest, built for the turn its prompt hook is about to read.
     server.on("agent.turn_started", async event => { await ready; if (stopped || loadError || !overseer) return; await overseer.turnStarted(event.agent.id).catch(() => undefined); }),
     // A newer main-agent turn supersedes the failed turn's automatic hold (shared/status.ts holdSuperseded).
@@ -5361,12 +5378,6 @@ export default function contribute(host: PluginServerContext) {
     // superseded hold lifts, the owned workspace's Done ends, the main agent's archived workspace reopens (invariant
     // 111), and a dormant workspace becomes active again.
     server.on("agent.turn_started", async event => {
-      turnStartedAt.set(event.agent.id, Date.now());
-      turnsSeen.started(event.agent.id, event.turnId ?? null);
-      stoppedPrompts.turnStarted(event.agent.id, event.turnId ?? null);
-      taskUpdates.turnStarted(event.agent.id, Date.now());
-      if (event.turnId) startedTurns.set(event.agent.id, event.turnId);
-      engine.outsideTurnStarted(event.agent.id);
       await ready;
       if (stopped || loadError) return;
       const { lifted, owned, woken, reopened } = await turnStarted(store, event.agent, event.turnId ?? null);
