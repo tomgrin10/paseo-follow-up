@@ -19,7 +19,7 @@ import { Lined, MoreRow, RowsCard, SubRow } from "./settings-rows";
 import { Switch } from "./kit";
 import { AgentsPillSetup } from "./agent-tree";
 import { appVisible, onVisible } from "./visibility";
-import { NEW_NAME, NEW_ROW } from "../shared/new-name";
+import { NEW_NAME } from "../shared/new-name";
 import { useFeatureOn } from "./features";
 import { isLanguageChoice, languageOptions, languageRowShown, localesNow, SAME_AS_PASEO } from "../shared/i18n";
 import { useAppLocale, useText } from "./i18n";
@@ -118,7 +118,7 @@ export function DisplaySections({ theme, compact = false }: Pick<PluginSurfacePr
   return <>
     {settings.saveError && <Text accessibilityRole="alert" style={{ color: theme.colors.statusDanger }}>{settings.saveError}</Text>}
     <SettingsSection title={tr("settings.display.inTheSidebar")} info={tr("app.sidebarRows.info")}>
-      <SidebarSetup theme={theme} compact={compact} tip={dispatchOn && values.enable_new_sidebar_row !== false ? NEW_ROW.paseo : undefined} />
+      <SidebarSetup theme={theme} compact={compact} tip={dispatchOn && values.enable_new_sidebar_row !== false ? tr("app.sidebarRows.paseoNewRow", { dispatch: NEW_NAME }) : undefined} />
     </SettingsSection>
     <SettingsSection title={tr("settings.display.inYourChats")} info={tr("settings.display.whatFollowUpAddsToYourAgents")}><RowsCard theme={theme}>
       <SubRow {...look} lead label={tr("settings.display.pillAboveTheMessageBox")} hint={tr("settings.display.showsOnlyWhileThatAgentOrIts")}>

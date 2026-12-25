@@ -164,6 +164,8 @@ export default texts(() => ({
         "Gear beside Follow-up in the sidebar and its Settings preview; opens Follow-up settings."],
       needYourReview: ["{{count}} need your review",
         "Screen-reader name of the Pull requests count in the sidebar; gives how many pull requests wait for the developer's review."],
+      // Paseo keeps which sidebar rows show per device and gives plugins no way to change them (docs/dispatch.md#paseos-new-workspace), so this names the place.
+      paseoNewRow: ["Paseo's own New workspace row starts an empty workspace; {{dispatch}} starts one from an issue, a PR or your words. To hide Paseo's row, switch off New workspace in Paseo Settings → Sidebar → Header, on each device.", "Settings → Display → Sidebar, under the rows' name while Dispatch has a row or a button. {{dispatch}} is Dispatch's name."],
       showsAs: ["Follow-up shows as", "Settings → Display → Sidebar and setup: one row with buttons, or a row each."],
       aRowEach: ["A row each", "The other choice: Catch up, Dispatch and Pull requests get rows of their own."],
       itsButtons: ["Its buttons", "Which buttons Follow-up's one row has."],

@@ -5,7 +5,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { bundleStores, fakeHost, settle } from "./client-stores";
 import { displayPreferences } from "../shared/display";
-import { NEW_NAME, NEW_ROW } from "../shared/new-name";
+import { NEW_NAME } from "../shared/new-name";
+import { english } from "../shared/i18n";
 import { ownedTitle } from "../shared/sidebar-rows";
 
 /**
@@ -72,11 +73,11 @@ test("off still leaves Dispatch reachable: Home's + New, ⌘K and the key open i
   const display = await readFile(join(root, "client/display.tsx"), "utf8"), page = await readFile(join(root, "client/new-settings.tsx"), "utf8");
   // Never while Dispatch is off (it would recommend what isn't there), and right under the rows, above the whole-sidebar offer.
   assert.match(display, /const dispatchOn = useFeatureOn\("dispatch"\)/);
-  assert.match(display, /<SidebarSetup [^\n]*tip=\{dispatchOn && values\.enable_new_sidebar_row !== false \? NEW_ROW\.paseo : undefined\}/);
+  assert.match(display, /<SidebarSetup [^\n]*tip=\{dispatchOn && values\.enable_new_sidebar_row !== false \? tr\("app\.sidebarRows\.paseoNewRow"[^\n]*\) : undefined\}/);
   const rows = await readFile(join(root, "client/sidebar-rows.tsx"), "utf8");
   const at = ["sidebarRows.showsAs", "hint={tip}", "orMakeFollowUpTheWholeSidebar"].map(x => rows.lastIndexOf(x));
   assert.ok(at.every((x, i) => x > (at[i - 1] ?? 0)), "rows, tip, then Or make Follow-up the whole sidebar");
-  assert.match(NEW_ROW.paseo, /Paseo Settings → Sidebar → Header/);
+  assert.match(english("app.sidebarRows.paseoNewRow", { dispatch: NEW_NAME }), /Paseo Settings → Sidebar → Header/);
   assert.match(page, /ROW_POINTER/); assert.doesNotMatch(page, /enable_new_sidebar_row|useNewRowSetting/);
 });
 
