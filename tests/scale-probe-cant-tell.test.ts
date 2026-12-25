@@ -90,10 +90,40 @@ test("looks come at 4, 8 and 12 pairs only: pairs read in between wait, and neve
   assert.deepEqual([b.probeVerdict(noFloor).state, b.probeVerdict(noFloor).read], ["inconclusive", 0], "a pair without a forced floor is no pair");
 });
 
+const aged = (p: b.ProbePair, base?: number, head?: number): b.ProbePair => ({ ...p, base: { ...p.base, ...(base === undefined ? {} : { floorAgeS: base }) }, head: { ...p.head, ...(head === undefined ? {} : { floorAgeS: head }) } });
+const steps = (ps: b.ProbePair[]) => ps.map(p => p.head.forcedFloorMb! - p.base.forcedFloorMb!);
+
+test("a-probe-reads-both-trees-at-one-age: pairs read the old way and at age never count together", () => {
+  const X = "c".repeat(64), old = b.PROBE_FLOOR_AGE_S, young = old - 1;
+  const leg = (id: number, floor: number, base?: number, head?: number) => ({ id, at: id, pair: aged(pair(floor, 0, X), base, head) });
+  const others = [leg(1, 11), leg(2, 12, young, old), leg(3, 13, old, young), leg(4, 14, old), leg(5, 15, old, old + 300)];
+  assert.deepEqual(steps(b.pooledPairs([leg(8, 1, old, old)], others)), [15, 1], "another probe's pair needs both ages, each at least the least");
+  assert.deepEqual(steps(b.pooledPairs([leg(7, 2), leg(8, 1, old, old)], others)), [15, 1], "a commit's own old pair drops out once it has one read at age");
+  assert.deepEqual(steps(b.pooledPairs([leg(7, 2), leg(8, 3)], others)), [2, 3], "a commit read only the old way keeps its own pairs and borrows none");
+});
+
+test("a-probe-reads-both-trees-at-one-age: scale-check waits for the age, both trees get the flag, and the ages are printed", async () => {
+  const workerAt = 1_000_000, minAgeS = b.PROBE_FLOOR_AGE_S;
+  assert.equal(b.floorWaitMs({ workerAt, now: workerAt + 430_000, minAgeS }), 290_000);
+  assert.equal(b.floorWaitMs({ workerAt, now: workerAt + 900_000, minAgeS }), 0, "old enough: no wait");
+  assert.equal(b.floorWaitMs({ workerAt, now: workerAt + 430_000, minAgeS: 0 }), 0, "a run that doesn't ask never waits");
+  const src = await readFile("scripts/scale-check.mjs", "utf8");
+  assert.match(src, /arg\("floor-min-age", "0"\)/, "no wait by default");
+  assert.ok(src.indexOf("await sleep(youngMs)") > 0 && src.indexOf("await sleep(youngMs)") < src.indexOf("worker.forcedFloor = await readForcedFloor(pid)"), "the wait comes before the collection");
+  const runs = async (f: string) => (await readFile(f, "utf8")).split("\n").filter(l => l.includes("--floor-min-age "));
+  const probe = (await runs(".github/workflows/scale-probe.yml")).filter(l => l.includes("npm run test:scale"));
+  assert.equal(probe.length, 1, "one command reads both trees"); assert.ok(probe[0]!.includes(`-- $from --floor-min-age ${minAgeS} `), probe[0]);
+  for (const f of [".github/workflows/ci.yml", ".github/workflows/scale-live.yml", "package.json", "scripts/scale-paired.mjs"]) assert.deepEqual(await runs(f), [], `${f} keeps its timing`);
+  const line = (floorAgeS?: number) => `scale-diag ${JSON.stringify({ judgedPeakMb: 230, idleMedianMb: 225, idleInPhase: true, idleWaitS: 0, forcedFloorMb: 200, forcedFloorAgeS: floorAgeS })}`;
+  const log = (base?: number, head?: number) => b.probePair(["PROBE-TREE base", line(base), "PROBE-TREE head", line(head)].join("\n"))!;
+  assert.equal(b.readAtAge(log(minAgeS, minAgeS)), true); assert.equal(b.readAtAge(log(minAgeS)), false);
+  assert.match(b.probeNumbers(b.probeVerdict([log(720, 725), log(722, 731), log(1100, 720), log(721, 724)])), /forced collection at worker age 720-1100 s \(base\), 720-731 s \(head\)$/);
+  assert.doesNotMatch(b.probeNumbers(b.probeVerdict([log(), log(), log(), log()])), /worker age/);
+});
+
 test("pool-only-the-same-server: every pair with the same fingerprint counts, whatever it read, oldest first; nothing else does", () => {
   const [X, Y] = ["a".repeat(64), "b".repeat(64)];
-  const leg = (id: number, at: number, floor: number, server: string | null) => ({ id, at, pair: pair(floor, 0, server) });
-  const steps = (ps: b.ProbePair[]) => ps.map(p => p.head.forcedFloorMb! - p.base.forcedFloorMb!);
+  const leg = (id: number, at: number, floor: number, server: string | null) => ({ id, at, pair: aged(pair(floor, 0, server), b.PROBE_FLOOR_AGE_S, b.PROBE_FLOOR_AGE_S + 90) });
   const own = [leg(3, 30, 1, X), leg(4, 40, 2, X)];
   assert.deepEqual(steps(b.pooledPairs(own, [leg(1, 10, 50, X), leg(2, 20, -50, X), leg(5, 50, 9, Y), leg(6, 60, 9, null)])), [50, -50, 1, 2]);
   assert.deepEqual(steps(b.pooledPairs([leg(3, 30, 1, null), leg(4, 40, 2, null)], [leg(1, 10, 50, null)])), [1, 2], "no fingerprint proves nothing");
@@ -135,8 +165,8 @@ test("beta, rc and stable on every answer: only a confirmed step stops a beta; n
 
 const [OLD, HEAD, NEXT] = [1, 2, 3].map(n => `c0ffee${"0".repeat(33)}${n}`) as [string, string, string];
 const FP = "f".repeat(64);
-const log = (floor: number, server: string | null = FP) => {
-  const line = (f: number) => `scale-diag ${JSON.stringify({ judgedPeakMb: 230, idleMedianMb: f + 25, idleInPhase: true, forcedFloorMb: f, idleWaitS: 0 })}`;
+const log = (floor: number, server: string | null = FP, ageS: number | null = b.PROBE_FLOOR_AGE_S) => {
+  const line = (f: number) => `scale-diag ${JSON.stringify({ judgedPeakMb: 230, idleMedianMb: f + 25, idleInPhase: true, forcedFloorMb: f, idleWaitS: 0, ...(ageS ? { forcedFloorAgeS: ageS } : {}) })}`;
   return `${server ? `PROBE-FINGERPRINT ${server}\n` : ""}PROBE-TREE base\n${line(200)}\nPROBE-TREE head\n${line(200 + floor)}`;
 };
 type Run = { id: number; head: string; by?: string; base?: string; status?: string; conclusion?: string | null; logs: string[] };
@@ -172,7 +202,7 @@ else { process.stderr.write("fake gh: unexpected " + a.join(" ")); process.exit(
   const lines = async (f: string) => (await readFile(f, "utf8")).trim().split("\n").filter(Boolean);
   return { run, written: () => lines(writes), output: () => lines(output) };
 }
-const four = (floor: number, server: string | null = FP) => Array.from({ length: 4 }, () => log(floor, server));
+const four = (floor: number, server: string | null = FP, ageS?: number | null) => Array.from({ length: 4 }, () => log(floor, server, ageS));
 
 test("the judge: can't tell is green, says so and asks for the next round; the last round puts the numbers on the alert", async () => {
   const g = await fakeGh([{ id: 1, head: HEAD, by: "ensure", logs: four(3) }]);
@@ -223,7 +253,7 @@ test("a release on can't tell: more pairs start; a beta goes on, an rc or a stab
     const g = await fakeGh([{ id: 1, head: HEAD, by: "ensure", logs: four(3) }]);
     const r = g.run("--release-check", "--wait-min", "5", "--version", version);
     assert.equal(r.status, status, version + r.stdout + r.stderr); assert.match(r.stdout, line);
-    assert.match(r.stdout, /over 4 pairs[\s\S]*Started 4 more pairs, round 2 of 3: .*runs\/2; a round takes about 60 min/);
+    assert.match(r.stdout, /over 4 pairs[\s\S]*Started 4 more pairs, round 2 of 3: .*runs\/2; a round takes about 70 min/);
     assert.deepEqual(await g.written(), [`dispatch ${HEAD} round2`]);
     const again = g.run("--release-check", "--wait-min", "5", "--version", version);
     assert.equal(again.status, status); assert.match(again.stdout, /runs\/2 is still running/);
@@ -332,7 +362,8 @@ test("a release pools other probes of the same server, and only those", async ()
   assert.match(await check([{ id: 1, head: OLD, by: "ensure", conclusion: "cancelled", logs: four(12) }]), /confirms[\s\S]*over 8 pairs/);
   // One job that printed no fingerprint hides none of the others, and stays out itself.
   assert.match(await check([{ id: 1, head: OLD, by: "ensure", logs: [log(12, null), ...four(-8)] }]), /rules out \+5 MB[\s\S]*over 8 pairs(?! \()/);
-  for (const other of [{ logs: four(12, "e".repeat(64)) }, { logs: four(12, null) }, { base: "v0.0.1", logs: four(12) }]) assert.match(await check([{ id: 1, head: OLD, by: "ensure", ...other }]), /not cleared[\s\S]*over 4 pairs/);
+  // ... and one read before the worker was old enough, or without saying (a-probe-reads-both-trees-at-one-age).
+  for (const other of [{ logs: four(12, FP, null) }, { logs: four(12, FP, b.PROBE_FLOOR_AGE_S - 1) }, { logs: four(12, "e".repeat(64)) }, { logs: four(12, null) }, { base: "v0.0.1", logs: four(12) }]) assert.match(await check([{ id: 1, head: OLD, by: "ensure", ...other }]), /not cleared[\s\S]*over 4 pairs/);
 });
 
 test("the workflows: each probe job prints its head's fingerprint; one job, with nothing else to write, starts the next round", async () => {

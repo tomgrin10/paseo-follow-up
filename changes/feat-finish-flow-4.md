@@ -1,1 +1,0 @@
-- Weekly archive review, off by default (Settings → Following): AI reads your finished workspaces, and one card shows which are safe to archive, which have loose ends and which it can't prove. Only what you pick is archived.

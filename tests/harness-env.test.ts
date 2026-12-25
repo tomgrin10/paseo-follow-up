@@ -125,7 +125,10 @@ test("harnessEnv resolves no external tool to a real binary outside the harness 
     // Only the live-model checks opt out, and only of claude. check-job-tools runs the real claude and codex against
     // model servers of its own, without a login (a-codex-job-is-offered-no-tools).
     const live = harnessEnv(root, { base: process.env, real: ["claude"] });
-    assert.ok(!(await which("claude", live.PATH))?.startsWith(root), "real: claude stays the host's");
+    // It starts through the harness's own `claude`, which only adds the harness login's token (a-harness-login-lasts).
+    const hosts = await which("claude", process.env.PATH ?? "");
+    if (hosts) assert.ok((await readFile((await which("claude", live.PATH))!, "utf8")).endsWith(`exec '${hosts}' "$@"\n`), "real: claude stays the host's");
+    else assert.ok(!(await which("claude", live.PATH)), "real: claude is no stub");
     assert.ok((await which("mcpproxy", live.PATH))?.startsWith(root), "everything else stays stubbed");
     const optOuts: string[] = [];
     for (const name of (await readdir("scripts")).filter(n => n.endsWith(".mjs") && n !== "harness-env.mjs")) if (/\breal:\s*(\[|REAL\b)/.test(await readFile(join("scripts", name), "utf8"))) optOuts.push(name);

@@ -337,6 +337,20 @@ test("telegram pairing: pair's result says what to do, word for word; Paired exp
   assert.equal((await said(2))[1], "Paired. Write or send a voice note here and it goes to your Assistant; its answers come back here. /to sends to a workspace instead.");
 });
 
+test("telegram pairing: replies to one chat keep their order when the first has to be sent again; another chat doesn't wait", async t => {
+  const { channel, fake, said } = await byHand(t);
+  const { pairing } = await channel.pair();
+  fake.fail("sendMessage", 502, "Bad Gateway");
+  await channel.handle(update(961, "ZZZZZZ"));
+  await until(() => fake.calls.some(c => c.method === "sendMessage"), "the first try, refused");
+  await channel.handle(update(962, "YYYYYY", MALLORY)); // someone else, in their own chat
+  await channel.handle(update(963, pairing!.code));
+  const texts = await said(3);
+  assert.match(texts[0]!, /3 tries left/, "the other chat has its answer while the first waits for its retry");
+  assert.match(texts[1]!, /4 tries left/, "then the wrong code's answer, sent again");
+  assert.match(texts[2]!, /^Paired\./, "and what came after it");
+});
+
 test("telegram pairing: the pairing reply goes again when Telegram can't be reached the first time", async t => {
   const { channel, fake, said } = await byHand(t);
   const { pairing } = await channel.pair();
@@ -394,13 +408,14 @@ test("telegram pairing: a pairing answer still retrying never goes out through a
   fake.fail("sendMessage", 502, "Bad Gateway");
   await channel.handle(update(1301, pairing!.code));
   await until(() => fake.calls.some(c => c.method === "sendMessage"), "the first, failed answer");
+  await channel.handle(update(1302, pairing!.code)); // its answer waits behind that one
   await writeFile(join(secrets, "s1", "OTHER"), other + "\n", { mode: 0o600 });
   await channel.connect(join(secrets, "s1", "OTHER"));
   await until(() => fake.calls.filter(c => c.token === other).length > 0, "the new bot connected");
   await channel.handle(update(1, "/start", MALLORY)); // the new bot answers this one
   await until(() => fake.sent.length >= 1, "the new bot's answer");
   await until(() => fake.calls.filter(c => c.method === "sendMessage").length >= 3, "the old answer's retry ran", 4_000).catch(() => {});
-  assert.deepEqual(fake.sent.map(m => m.text), [ASK], "Paired. never goes through the other bot");
+  assert.deepEqual(fake.sent.map(m => m.text), [ASK], "neither answer goes through the other bot");
 });
 
 test("telegram pairing: the code shown changes only once its write landed", async t => {

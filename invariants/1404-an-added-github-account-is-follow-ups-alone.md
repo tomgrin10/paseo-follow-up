@@ -4,6 +4,7 @@
    sign-in or sign-out in ours changes, so right after each `gh auth switch` to the account active on the computer then
    runs in the computer's own folder. A note on disk from before the change until that worked makes the next start do it,
    and a switch that fails is said with the exact command. Nothing starts with a gh before 2.75.0, a token set for Paseo,
-   or an active account gh has no token for. An account the computer has is not added, and removing ours never signs it
+   or an active account gh has no token for. An added account comes after all of the
+   computer's, also for an owner of its name, so nothing is written as it that one of those could write. An account the computer has is not added, and removing ours never signs it
    out there. 2026-12-25, Tom: add another account without touching the computer's own gh. Guarded by
    `tests/github-add-account.test.ts` (the real gh on a keyring of its own, tokens compared as hashes).

@@ -1,1 +1,0 @@
-- With Follow-up on several hosts, a project's tracking, base branch and team rule are no longer cleared on your other hosts when one host can't read its projects. Settings sync also no longer waits for a slow Paseo.

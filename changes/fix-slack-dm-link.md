@@ -1,1 +1,0 @@
-- Put your Slack chat with the Assistant on your Android phone's home screen: Settings → Agents → Slack → Details has the steps and the line to copy. The DM link there now opens the chat, not only Slack.

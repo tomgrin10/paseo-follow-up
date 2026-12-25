@@ -181,24 +181,42 @@ test("add another: removing signs out only what is Follow-up's alone, and not at
   await a.remove("../computer"); assert.equal(a.folder("alice"), null, "never the computer's own");
 });
 
-test("add another: a write on a repository only the added account can see is made as that account, any other as the computer's", async () => {
-  const sees: Record<string, string> = { "acme/app": "t-alice", "globex/site": "t-carol" };
+/** GitHub with `sees` (the tokens that can see each repository), a computer signed in as `computer`, and carol added. */
+function twoAccounts(sees: Record<string, string[]>, computer = ["alice"]) {
   const api = httpApi({
-    setup: null, env: {}, base: "http://github.test", status: async () => "Logged in to github.com account alice (keyring)", added: () => ({ list: () => ["carol"], folder: () => null }),
+    setup: null, env: {}, base: "http://github.test", status: async () => computer.map(a => `Logged in to github.com account ${a} (keyring)`).join("\n"), added: () => ({ list: () => ["carol"], folder: () => null }),
     tokens: Object.assign(async () => "t-alice", { unmapped: async () => true }), accountToken: async account => `t-${account}`, log: () => {},
     request: (async (url: string, init: { headers: Record<string, string> }) => {
-      const may = init.headers.authorization === `bearer ${sees[new URL(url).pathname.split("/").slice(2, 4).join("/")]}`;
-      return new Response(may ? "{}" : JSON.stringify({ message: "Not Found" }), { status: may ? 200 : 404 });
+      const who = init.headers.authorization!.replace("bearer t-", ""), may = sees[new URL(url).pathname.split("/").slice(2, 4).join("/")]!.includes(who);
+      return new Response(JSON.stringify(may ? { by: who } : { message: "Not Found" }), { status: may ? 200 : 404 });
     }) as unknown as typeof fetch,
   });
-  for (const repo of Object.keys(sees)) await api.rest(repo, `repos/${repo}/pulls/1`);
-  // What `gh pr comment`, `gh pr review` and `gh pr merge` run with (ghWriteEnvironment).
-  for (const [repo, token] of Object.entries(sees)) assert.equal((await ghWriteEnvironment(repo, r => api.tokenFor(r), {})).GH_TOKEN, token);
+  const read = async (repo: string) => (await api.rest(repo, `repos/${repo}/pulls/1`) as { by: string }).by;
+  /** Who `gh pr comment`, `gh pr review` and `gh pr merge` run as (ghWriteEnvironment). */
+  const writes = async (repo: string) => (await ghWriteEnvironment(repo, r => api.tokenFor(r), {})).GH_TOKEN!.replace("t-", "");
+  return { read, writes };
+}
+
+test("add another: a write on a repository only the added account can see is made as that account, any other as the computer's", async () => {
+  const g = twoAccounts({ "acme/app": ["alice"], "globex/site": ["carol"] });
+  for (const [repo, who] of [["acme/app", "alice"], ["globex/site", "carol"]] as const) { assert.equal(await g.read(repo), who); assert.equal(await g.writes(repo), who); }
+});
+
+test("add another: an added account comes last also for an owner of its own name", async () => {
+  const sees = { "carol/site": ["alice", "carol"], "carol/notes": ["carol"] };
+  const g = twoAccounts(sees);
+  assert.equal(await g.read("carol/site"), "alice"); assert.equal(await g.writes("carol/site"), "alice");
+  // Read as carol first, since her other repository was: written as alice all the same.
+  const h = twoAccounts(sees);
+  assert.equal(await h.read("carol/notes"), "carol"); assert.equal(await h.read("carol/site"), "carol");
+  assert.equal(await h.writes("carol/site"), "alice"); assert.equal(await h.writes("carol/notes"), "carol");
+  // Signed in on the computer as well, she is one of the computer's accounts: her own repositories are hers.
+  assert.equal(await twoAccounts(sees, ["alice", "carol"]).writes("carol/site"), "carol");
 });
 
 test("add another: Follow-up's accounts read last, their token from their own folder first; a folder of another name is no account", async t => {
   assert.deepEqual(ownerOrder("acme", ["zoe", "alice", "bob"], ["alice"]), ["bob", "zoe", "alice"]);
-  assert.deepEqual(ownerOrder("alice", ["zoe", "alice"], ["alice"]), ["alice", "zoe"]);
+  assert.deepEqual(ownerOrder("alice", ["zoe", "alice"], ["alice"]), ["zoe", "alice"], "also for an owner of the same name");
   const asked: string[] = [], added = { list: () => ["carol"], folder: (l: string) => l === "carol" ? "/ours/carol" : null };
   const token = ghAccountToken({ GH_CONFIG_DIR: "/computer" }, async (_b, args, env) => { asked.push(`${env.GH_CONFIG_DIR} ${args.at(-1)}`); if (env.GH_CONFIG_DIR === "/ours/carol") throw new Error("gone"); return args.at(-1) === "nobody" ? "" : "t"; }, () => added);
   await token("carol"); await token("alice"); await token(null);

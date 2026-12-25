@@ -13,6 +13,7 @@ import { labelQueue, needsCheck, NO_QUEUE, prQueueState, requeue, resolveQueue, 
 import { mergeUsageStats, seenParts, type UsageHostInput, type UsageSeen } from "./shared/usage-fleet";
 import { githubUsage, ingestCommands, withGithub } from "./server/github-usage";
 import { jobRuns } from "./server/job-runs";
+import { agentsUsed, DayHolds, DayHoldStore } from "./server/day-hold";
 import { activityTone, followUpActivity, type JobId } from "./shared/activity-page";
 import { autoTurnsPerHour } from "./shared/send-decision";
 import { meters as usageMeters } from "./shared/usage";
@@ -107,6 +108,7 @@ import { quotaHintOf } from "./shared/quota-stop";
 import { Engine, FOLLOW_TURNED_OFF, agentWorkspace, findWorkspace } from "./server/engine";
 import { applyFollowChoices } from "./server/follow-choices";
 import { turnStarted, turnEnded, agentTrackedWorkspace, settleFromChat } from "./server/turn-events";
+import { noteOpened } from "./server/submissions";
 import { TurnTimeline } from "./server/turn-timeline";
 import { nextMessageInfo } from "./shared/task-rows";
 import { sendingOf } from "./shared/sending";
@@ -182,7 +184,7 @@ import { sinceBlock } from "./shared/brief-since";
 import { zoned } from "./shared/linear-queue";
 import { daemonDirectory, guardPath } from "./server/inbox-directory";
 import { fileSources } from "./server/inbox-classifier";
-import { daemonReopenGap, onBeforeSend, onDaemonConnect, onDaemonReconnect, openConnection, REOPEN_GAP_MS, type OpeningAgent } from "./server/daemon";
+import { daemonReopenGap, onBeforeSend, onDaemonConnect, onDaemonReconnect, openConnection, REOPEN_GAP_MS, sharedConnect, type OpeningAgent } from "./server/daemon";
 import { MissedOpens } from "./server/missed-opens";
 import { MessageQueue, undeliveredEntry } from "./server/message-queue";
 import { queueView } from "./shared/queue";
@@ -711,7 +713,7 @@ export default function contribute(host: PluginServerContext) {
   engine.autoSendsHeld = () => onboarding.holdsAutoSends();
   const archive = batchArchive(directory);
   engine.archive = archive;
-  engine.statusCheck = statusCheck(join(directory, "status-diagnostics.jsonl"));
+  engine.statusCheck = statusCheck(join(directory, "status-diagnostics.jsonl"), undefined, startedAt);
   const usage = new UsageReader(paseoHome);
   // Unknown is not off: an unreadable document keeps the inbox on with its defaults.
   const inboxSettings = async () => { try { const state = await displaySettings.read(); if (state.status === "ready") return state.values; } catch {} return displayPreferences.schema.parse({}); };
@@ -1208,6 +1210,9 @@ export default function contribute(host: PluginServerContext) {
     },
     joined: ids => { const { items, recent } = queue.list(); return [...items, ...recent].some(i => isTurnEndItem(i.id) && i.sentIds.some(id => ids.includes(id))); },
     print: async agentId => {
+      // The turn's start is recorded before anything is awaited, but the store is read only once this worker holds its lock.
+      await ready;
+      if (stopped || loadError) return null;
       const w = agentTrackedWorkspace(await store.snapshot(), agentId);
       // Also before a run starts (the file's would-be path), so the turn that starts it is told apart.
       const file = w ? outsideRuns.file(w.id) : null;
@@ -1318,7 +1323,7 @@ export default function contribute(host: PluginServerContext) {
    * a-new-worker-starts-once-the-old-one-exits: set while the previous worker still holds the lock (Store.lock waits
    * for it). Not an error: RPCs answer with it at once instead of waiting, and the worker starts when the lock frees.
    */
-  let waiting: string | null = null;
+  let waiting: string | null = null, lockHeld = false;
   let hookError: string | null = null;
   /**
    * 1.3.0-beta.2: tracking is invisible. Once, back up state.json, then follow every known workspace with auto-send on.
@@ -1408,7 +1413,7 @@ export default function contribute(host: PluginServerContext) {
     await fleet.load();
     // The store releases its own claim (invariant 380); stop never reads a release start-up may not have handed back yet.
     await store.lock({ onWait: pid => { waiting = `Waiting for the previous Follow-up worker to exit${pid ? ` (pid ${pid})` : ""}.`; } });
-    waiting = null; toolsInstance.hold();
+    waiting = null; lockHeld = true; toolsInstance.hold();
     // Before anything ticks: which repositories are No review (agentMerges), so the first tick after a restart is already quiet.
     await prWorkflow.read();
     // And whose repositories are the developer's own (the default's "No review in your own repos"): gh's local
@@ -1493,7 +1498,7 @@ export default function contribute(host: PluginServerContext) {
     await store.mutate(state => applyDiscovery(state, rows.filter(row => followsByDefault(state, row)), Date.now()));
     return true;
   };
-  const missedOpens = new MissedOpens();
+  const missedOpens = new MissedOpens(sharedConnect.heldFor);
   const requireReady = async () => { if (waiting) throw new Error(waiting); await ready; if (loadError || stopped) throw new Error(loadError ?? "Follow-up is stopping"); };
   // 1.4.0-beta.2: Follow-up's tools per agent: natively through Paseo's MCP when the host serves plugin tools,
   // otherwise the stdio bridge for this launch only. FOLLOW_UP_TOOLS tells the hooks which names the agent has.
@@ -2460,7 +2465,7 @@ export default function contribute(host: PluginServerContext) {
     if (stopped) inbound.stop(); else void inbound.start();
     return inbound;
   });
-  const telegram = new TelegramChannel({ directory: join(directory, "telegram"), secretsDirectory: join(paseoHome, "secrets"), log: telegramLog,
+  const telegram = new TelegramChannel({ mine: () => lockHeld, directory: join(directory, "telegram"), secretsDirectory: join(paseoHome, "secrets"), log: telegramLog,
     onMessage: async m => (await telegramInbound()).message(m), onPress: async p => (await telegramInbound()).press(p) });
   /** Who says something on a line, for the Assistant when the developer replies to it (everything-goes-to-the-assistant). Null, or its own id: the Assistant. */
   const lineAuthor = async (agentId: string | null, title?: string | null): Promise<ChannelAuthor> => {
@@ -2552,7 +2557,9 @@ export default function contribute(host: PluginServerContext) {
     throw new Error(`The Assistant runs on ${fleet.record()?.assistantLabel || "another host"}. Set this up there, in Follow-up's settings under Connections. Nothing was read or saved here.`);
   };
   handle(rpc.telegramStatusRpc, async () => telegram.status());
+  // a-line-waits-for-the-lock: what changes or starts a line waits for this worker's lock; the status answers meanwhile.
   handle(rpc.telegramActRpc, async ({ action, secret_file, who, enable_redaction, enable_reactions, enable_questions, rules }) => {
+    await requireReady();
     if (action === "connect") { if (!secret_file) throw new Error("Connect needs secret_file: the file Attach Secrets wrote for the bot token."); await lineGoesHere(telegram); return telegram.connect(secret_file); }
     if (action === "redaction") return telegram.setRedaction({ enable_redaction, rules });
     if (action === "reactions") { if (enable_reactions === undefined) throw new Error("Reactions needs enable_reactions: true or false."); return telegram.setReactions(enable_reactions); }
@@ -2567,8 +2574,9 @@ export default function contribute(host: PluginServerContext) {
   };
   // telegram_send (docs/channels.md#outbound): to a paired person (by name, else the only one; several
   // and no name: refused, a-line-answers-the-person-who-asked), once per key. A reply to it goes to the Assistant, with what it answers.
-  handle(rpc.telegramTokenRpc, async ({ text }) => { await lineGoesHere(telegram); return { paste: await telegram.paste(text), status: await telegram.status() }; });
+  handle(rpc.telegramTokenRpc, async ({ text }) => { await requireReady(); await lineGoesHere(telegram); return { paste: await telegram.paste(text), status: await telegram.status() }; });
   handle(rpc.telegramSendRpc, async ({ text, key, to, images, decisions }, context) => {
+    await requireReady(); // it builds inbound, whose files are the previous worker's until this one has the lock
     const paired = await telegram.chats();
     const { chatId } = (await import("./server/telegram-people")).personFor(to, paired);
     const inbound = await telegramInbound(); // someone is paired, so a bot is connected: inbound loads now if it hasn't
@@ -2600,7 +2608,7 @@ export default function contribute(host: PluginServerContext) {
   let slackKept: import("./server/slack").SlackChannel | null = null;
   let slackMade: Promise<import("./server/slack").SlackChannel> | null = null;
   const slackChannel = (): Promise<import("./server/slack").SlackChannel> => slackMade ??= import("./server/slack").then(({ SlackChannel, gitFirstName }) => slackKept = new SlackChannel({
-    directory: join(directory, "slack"), secretsDirectory: join(paseoHome, "secrets"), log: telegramLog,
+    mine: () => lockHeld, directory: join(directory, "slack"), secretsDirectory: join(paseoHome, "secrets"), log: telegramLog,
     onMessage: async m => (await slackInbound()).message(m), onPress: async p => (await slackInbound()).press(p),
     ffmpeg: () => slackFfmpegReady(), suggestName: gitFirstName,
     onPaired: async m => (await slackInbound()).greet(m),
@@ -2761,6 +2769,7 @@ export default function contribute(host: PluginServerContext) {
   /** Start or stop the line to match its switch: at start (once this worker is the one) and on every switch change. */
   let slackSyncing: Promise<void> = Promise.resolve();
   const slackSync = () => slackSyncing = slackSyncing.then(async () => {
+    await ready; // the switch can turn on while the previous worker still has the line
     if (stopped || loadError) return;
     if (await gate("slack:run")) {
       (await slackChannel()).start();
@@ -2776,7 +2785,7 @@ export default function contribute(host: PluginServerContext) {
       await line.stop();
     }
   }).catch(error => telegramLog(`slack: ${String((error as Error)?.message ?? error).slice(0, 200)}`));
-  void ready.then(() => slackSync(), () => undefined);
+  void slackSync();
   /** The line, only while its switch is on: a call while off gets the switch's words and reads nothing. */
   const slackOn = async () => {
     if (!await gate("slack:run")) throw new Error(featureOffMessage("slack"));
@@ -2784,7 +2793,7 @@ export default function contribute(host: PluginServerContext) {
   };
   handle(rpc.slackStatusRpc, async () => (await slackOn()).status());
   handle(rpc.slackActRpc, async ({ action, app_token_file, bot_token_file, user, name }) => {
-    const line = await slackOn();
+    await requireReady(); const line = await slackOn();
     if (action === "connect") {
       if (!app_token_file || !bot_token_file) throw new Error("Connect needs app_token_file and bot_token_file: the files request_secrets wrote for SLACK_APP_TOKEN and SLACK_BOT_TOKEN.");
       await lineGoesHere(line);
@@ -2798,11 +2807,11 @@ export default function contribute(host: PluginServerContext) {
     return line.disconnect();
   });
   // Settings' two boxes: the text goes to the line for this one call and is never logged or answered back.
-  handle(rpc.slackTokenRpc, async ({ text, box }) => { const line = await slackOn(); if (text !== null) await lineGoesHere(line); const paste = text === null ? (await line.forget(box), null) : await line.paste(text, box); line.start(); return { paste, status: await line.status() }; });
+  handle(rpc.slackTokenRpc, async ({ text, box }) => { await requireReady(); const line = await slackOn(); if (text !== null) await lineGoesHere(line); const paste = text === null ? (await line.forget(box), null) : await line.paste(text, box); line.start(); return { paste, status: await line.status() }; });
   // slack_send (docs/channels.md#slack-conversation): in the thread of the developer's newest DM, or the one
   // `thread` names, once per key. A reply there goes to the Assistant, with what it answers.
   handle(rpc.slackSendRpc, async ({ text, key, thread, decisions }, context) => {
-    const line = await slackOn();
+    await requireReady(); const line = await slackOn(); // as telegram_send: it builds inbound
     if (!(await line.status()).connected) throw new Error("Slack isn't connected. slack_act { action: \"connect\" } sets it up.");
     const actor = actorOf(context), inbound = await slackInbound();
     if (thread && !await inbound.knows(thread)) throw new Error(`No Slack thread ${thread} on this line. thread is the id in the message's "Slack thread" line; leave it out for the thread of their newest message.`);
@@ -3083,7 +3092,7 @@ export default function contribute(host: PluginServerContext) {
   let prReviewsMade: Promise<import("./server/pr-review").PrReviews> | null = null;
   const prReviews = () => prReviewsMade ??= import("./server/pr-review").then(async ({ PrReviews }) => {
     const repoApi = githubApi();
-    return new PrReviews({ dir: directory, graphql: (repo, query, variables) => repoApi.graphql(repo, query, variables), reviewComments: repo => prWorkflow.reviewComments(repo),
+    return new PrReviews({ dir: directory, graphql: (repo, query, variables) => repoApi.graphql(repo, query, variables), settle: repo => repoApi.settle(repo), reviewComments: repo => prWorkflow.reviewComments(repo),
       kept: key => prInboxKept?.kept(key) ?? null, sent: (key, event) => prInboxKept?.reviewSent(key, event),
       // Invariant 410: a GitLab review goes through the same GitLab module as every other GitLab write (one pace per
       // host), loaded on the first GitLab review only (invariant 335).
@@ -3575,7 +3584,7 @@ export default function contribute(host: PluginServerContext) {
   const evaluateMove = () => stopped || loadError ? Promise.resolve() : pluginMove.evaluate().catch(() => undefined);
   // the-hosts-card-updates-every-host-to-one-version (invariant 493): what the app last saw of every host, for
   // updates_status's `hosts` and the card's "when last seen"; null with one host.
-  const hostsSeen = new HostsSeenStore(directory);
+  const hostsSeen = new HostsSeenStore(directory); hostsSeen.persist.health = writeHealth;
   void hostsSeen.load();
   const updatesView = async (): Promise<UpdatesView> => demoOverride(directory, "updates", updatesViewSchema, { ...await updater.view(), move: await pluginMove.view().catch(() => null), hosts: await hostsSeen.read().catch(() => null) });
   // The new worker reports in for the installer's probation once it is ready, with the reason if it couldn't start.
@@ -4246,11 +4255,22 @@ export default function contribute(host: PluginServerContext) {
     await store.mutate(state => { const w = state.workspaces.find(x => x.id === workspaceId); if (w) w.title = out.title; }).catch(() => undefined);
     return out;
   });
+  // A hold of background AI work that lasts a day is said (server/day-hold.ts), on the loop below: no timer of its own.
+  const dayHolds = new DayHolds({
+    store: new DayHoldStore(directory), hold: job => aiJobs.hold(job), timeZone: async () => (await briefClock()).timeZone, tell: (text, key) => tellAssistant(text, key, async () => null), onChange: () => feeds.home(),
+    used: async () => {
+      const [summaries, sources, ranker] = await Promise.all([summariesOn(), gate("compass:read"), rankerOn()]);
+      // Sources on isn't work for AI yet: a source has to be on that Compass takes notes from, or that is asked.
+      const [reads, asks] = sources ? await Promise.all([compass?.extracts(), briefSources?.asks()]) : [];
+      return agentsUsed({ summaries, compass: !!reads, asks: !!asks, ranker, oneHost: oneHost() }, role => agentSettings.role(role));
+    },
+  });
   // Pre-write overviews for what's in Needs you, so opening one there is instant. Every 10 minutes, capped per day.
   let aboutTimer: ReturnType<typeof setTimeout> | null = null;
   const aboutLoop = async () => {
     await ready;
     if (stopped || loadError) return;
+    await dayHolds.check().catch(error => console.warn(`[follow-up] background AI hold: ${String((error as Error)?.message ?? error).slice(0, 200)}`));
     try {
       // Summaries off: no pass at all, not even the list it would start from.
       if (!await summariesOn()) throw new Error("off");
@@ -4821,7 +4841,7 @@ export default function contribute(host: PluginServerContext) {
     const r = governor.current();
     return followUpActivity({ period, now, from, jobs: jobRuns().list(), on: Object.fromEntries(states.map(f => [f.id, f.on])), ai, github: githubUsage().view(),
       machine: { rssMb: r.worker?.rssMb ?? null, cpuPct: governor.ownCpuPct(), paseoMemoryPct: r.memoryPct, hostCpuPct: r.cpuPct, level: r.level, spans: governor.heldSpans() },
-      log: followUpLog(tracked, from), workspaces: tracked.length });
+      aiHolds: dayHolds.long(), log: followUpLog(tracked, from), workspaces: tracked.length });
   });
   // The Activity page's What it did rows (a-list-carries-live-work: the list carries no settled batches).
   handle(rpc.logRpc, async ({ since, workspaceIds }) => {
@@ -4853,7 +4873,7 @@ export default function contribute(host: PluginServerContext) {
   const activityDot = async () => {
     const on = Object.fromEntries((await features.states().catch(() => [])).map(f => [f.id, f.on]));
     const gh = githubUsage().view();
-    return activityTone(jobRuns().list(), on, governor.level() !== "ok" || gh.accounts.some(a => a.buckets.some(b => !!b.hold)));
+    return activityTone(jobRuns().list(), on, governor.level() !== "ok" || dayHolds.long().length > 0 || gh.accounts.some(a => a.buckets.some(b => !!b.hold)));
   };
   handle(rpc.usageRpc, async () => ({ ...(governor.allowsExtras() ? await withOwn(await usage.read()) : NO_USAGE), resources: governor.current(), activity: await activityDot() }));
   handle(rpc.agentActRpc, async ({ agentId, tool, args }, { paseo }) => {
@@ -5309,9 +5329,24 @@ export default function contribute(host: PluginServerContext) {
     questionSettings.subscribe(() => { feeds.home(); settingsTouched(); }),
     // The shared directory learns from events instead of polling Paseo (see DaemonDirectory). Registered first so the
     // handlers below read the patched rows.
-    server.on("agent.turn_started", async event => { gateway.directory.turnStarted(event.agent, event.turnId); taskWakes.turnStarted(event.agent.id); await ready; if (!stopped && !loadError) await howTo.turnStarted(event.agent.id).catch(() => undefined); }),
+    // a-turn-start-is-recorded-before-anything-is-awaited: Paseo runs an event's handlers one after another, each awaited,
+    // but a turn's start and end apart, so an end can overtake a later start handler. All a turn's end reads is set here.
+    server.on("agent.turn_started", async (event, { paseo }) => {
+      const id = event.agent.id, now = Date.now();
+      gateway.directory.turnStarted(event.agent, event.turnId); taskWakes.turnStarted(id);
+      turnsSeen.started(id, event.turnId ?? null);
+      turnStartedAt.set(id, now); turnStarts.set(id, now); turnCostAtStart.delete(id);
+      stoppedPrompts.turnStarted(id, event.turnId ?? null);
+      taskUpdates.turnStarted(id, now);
+      if (event.turnId) startedTurns.set(id, event.turnId);
+      engine.outsideTurnStarted(id);
+      turnEnd.turnStarted(id, event.agent.provider);
+      seen(paseo); inboxHook(() => inbox.turnStarted(event.agent, event.turnId));
+      await ready;
+      if (!stopped && !loadError) await howTo.turnStarted(id).catch(() => undefined);
+    }),
     server.on("agent.turn_ended", async event => { if (!stopped && !loadError) await howTo.turnEnded(event.agent.id).catch(() => undefined); }),
-    server.on("agent.turn_started", async event => { turnEnd.turnStarted(event.agent.id, event.agent.provider); if (baseProvider(event.agent.provider) === "codex") void codexHomeFor().then(home => codexHooks.refresh(home, codexUserHome)).catch(() => undefined); }),
+    server.on("agent.turn_started", async event => { if (baseProvider(event.agent.provider) === "codex") void codexHomeFor().then(home => codexHooks.refresh(home, codexUserHome)).catch(() => undefined); }),
     server.on("agent.turn_ended", async event => gateway.directory.turnEnded(event.agent, event.outcome)),
     // A report workspace whose report ended is archived once its agent's turn ends (server/report-send.ts).
     // The sweep (in memory) also catches one a worker start couldn't archive before Paseo's handle was known.
@@ -5321,9 +5356,9 @@ export default function contribute(host: PluginServerContext) {
     // Invariant 391: the agent's running cost total at the start of a turn Follow-up started, so the row prices the
     // turn's own change. One snapshot read, only for such a turn (a batch just sent to it, or the Assistant).
     server.on("agent.turn_started", async (event, { paseo }) => {
-      const now = Date.now(); turnStarts.set(event.agent.id, now); turnCostAtStart.delete(event.agent.id);
+      const now = turnStarts.get(event.agent.id);
       await ready;
-      if (stopped || loadError || !aiJobs.record) return;
+      if (now === undefined || stopped || loadError || !aiJobs.record) return; // undefined: it ended already
       const overseerAgentId = overseer ? (await overseer.state().catch(() => null))?.agentId ?? null : null;
       if (!turnCause(await store.snapshot(), event.agent.id, { overseerAgentId, startedAt: now, now })) return;
       const snap = await (paseo as unknown as { agents: { ref(id: string): { refresh(): Promise<{ agent?: { lastUsage?: Record<string, number> | null } } | null> } } }).agents.ref(event.agent.id).refresh().catch(() => null);
@@ -5357,7 +5392,6 @@ export default function contribute(host: PluginServerContext) {
     server.on("workspace.archived", async event => gateway.directory.workspaceArchived(event.workspace.id)),
     server.on("agent.turn_started", async () => updater.activity()),
     server.on("agent.turn_ended", async () => { updater.activity(); void evaluateMove(); }),
-    server.on("agent.turn_started", async (event, { paseo }) => { seen(paseo); inboxHook(() => inbox.turnStarted(event.agent, event.turnId)); }),
     // a-derived-view-is-built-when-read: the Overseer's digest, built for the turn its prompt hook is about to read.
     server.on("agent.turn_started", async event => { await ready; if (stopped || loadError || !overseer) return; await overseer.turnStarted(event.agent.id).catch(() => undefined); }),
     // A newer main-agent turn supersedes the failed turn's automatic hold (shared/status.ts holdSuperseded).
@@ -5365,12 +5399,6 @@ export default function contribute(host: PluginServerContext) {
     // superseded hold lifts, the owned workspace's Done ends, the main agent's archived workspace reopens (invariant
     // 111), and a dormant workspace becomes active again.
     server.on("agent.turn_started", async event => {
-      turnStartedAt.set(event.agent.id, Date.now());
-      turnsSeen.started(event.agent.id, event.turnId ?? null);
-      stoppedPrompts.turnStarted(event.agent.id, event.turnId ?? null);
-      taskUpdates.turnStarted(event.agent.id, Date.now());
-      if (event.turnId) startedTurns.set(event.agent.id, event.turnId);
-      engine.outsideTurnStarted(event.agent.id);
       await ready;
       if (stopped || loadError) return;
       const { lifted, owned, woken, reopened } = await turnStarted(store, event.agent, event.turnId ?? null);
@@ -5421,7 +5449,7 @@ export default function contribute(host: PluginServerContext) {
       if (!w && root) {
         w = await store.mutate(state => {
           const workspace = state.workspaces.find(w => w.id === request.workspaceId && w.enable_tracking && !w.archived);
-          if (workspace) workspace.contributorAgentIds = [...new Set([...(workspace.contributorAgentIds ?? []), request.agentId])];
+          if (workspace) { workspace.contributorAgentIds = [...new Set([...(workspace.contributorAgentIds ?? []), request.agentId])]; gateway.directory.contributorJoined(request.agentId, workspace.id); }
           return workspace;
         });
       }
@@ -5461,6 +5489,8 @@ export default function contribute(host: PluginServerContext) {
         if (["canceled", "failed"].includes(event.outcome.kind) && !guarded) await store.mutateWorkspace(assigned.id, w => { const b = w.batches.find(b => b.recipientAgentId === event.agent.id && ["sending", "sent", "uncertain"].includes(b.state)); if (b) { b.state = "blocked"; b.result = b.acknowledgmentError ? `Recovery acknowledgment was refused: ${b.acknowledgmentError.error}` : "Recovery stopped or failed. Check its agent before retrying."; } });
         void engine.nudge(assigned.id); await contextRequests.turnEnded(event.agent.id, null); return;
       }
+      // a-repair-goes-to-the-prs-agent: what a task's agent opened, from this turn's one read (a helper is in no workspace of ours).
+      await noteOpened(store, event.agent.id, () => inboxDirectory.turnItems!(event.agent.id, event.turnId ?? null)).catch(() => undefined);
       if (!agentTrackedWorkspace(await store.snapshot(), event.agent.id)) { await contextRequests.turnEnded(event.agent.id, null); return; }
       // Since Paseo 0.13 the lifecycle payload deliberately contains no history.
       // Read the ended turn through the plugin-owned API, outside the state lock: one read from the agent's cursor,
@@ -5512,7 +5542,7 @@ export default function contribute(host: PluginServerContext) {
     // outlives it can't write, because the store closes before the lock is released. Nothing is awaited before
     // stopWorker: a wait here has a deadline of its own on top (2026-12-22: 1.5 s for the secrets guard, past Paseo's 2 s).
     engineLink.close();
-    await stopWorker({ prs: prInboxKept ?? undefined, files: [contextRequests, checkWatches, reviewerStore, agentSettings, prWorkflow, labelQueues, queue, prStats, alerts, deviceZone, prInboxFile, githubUsage(), jobRuns()], ready, guard: () => secretsStarted.then(() => secretGuard.stop()), hooks: hooksStarted ? () => agentHooks.stop() : undefined, actions, closeConnections, engine, store, inbox: inbox.store, unlock: async () => store.releaseLock() });
+    await stopWorker({ prs: prInboxKept ?? undefined, files: [contextRequests, checkWatches, reviewerStore, agentSettings, prWorkflow, labelQueues, queue, prStats, alerts, deviceZone, hostsSeen, prInboxFile, githubUsage(), jobRuns()], ready, guard: () => secretsStarted.then(() => secretGuard.stop()), hooks: hooksStarted ? () => agentHooks.stop() : undefined, actions, closeConnections, engine, store, inbox: inbox.store, unlock: async () => store.releaseLock() });
   })();
   return stop;
 }

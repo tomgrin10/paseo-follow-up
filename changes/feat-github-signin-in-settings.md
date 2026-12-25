@@ -1,1 +1,0 @@
-- You can now sign in to GitHub from Settings → Pull requests: press Sign in, enter the one-time code on GitHub, and your pull requests are read right away. It also tells you when a login ran out.
