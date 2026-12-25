@@ -59,8 +59,8 @@ standalone check still apply. Everything below is Paseo 0.15. Delete Wait when F
   group, so deliberately killing its background task stops the command too, including without timeout on PATH.
   It installs those handlers before it spawns the runner, so a stop that lands the moment the job starts reaches
   it too (`a-stop-reaches-a-job-that-just-started`).
-  A stop interrupts the runner's wait on timeout; the runner waits again until a wait ends with no stop during it,
-  so the receipt carries the command's own exit even when the command ends at the same moment
+  A stop interrupts the runner's wait on timeout, so after one the receipt takes the exit that a small shell around the
+  command wrote to the job's `exit` file, even when the command ends at the same moment
   (`a-stopped-job-keeps-its-own-exit`, invariant 506).
   The runner handles HUP on that fallback path as well. SIGKILL cannot be forwarded: killing the launch group
   that way leaves the runner alive to write the command's receipt. Detached launchers return at once; their
