@@ -28,21 +28,21 @@ export function RowsCard({ theme, children, testID, none }: { theme: Theme; chil
 const rowTitle = (t: ReturnType<typeof text>) => [t.label, { fontSize: 14, fontWeight: "400" as const }];
 const pad = (compact: boolean) => ({ paddingHorizontal: compact ? 14 : 16, paddingVertical: compact ? 12 : 10 }) as const;
 
-export type RowTone = "ok" | "warn" | "bad" | null;
+export type RowTone = "ok" | "warn" | null;
 type RowProps = Look & { title: string; /** Its mark, 28 wide. */ mark?: ReactNode; /** What is so now, or what it gives. */ line?: ReactNode; /** A dot before the line: it works, or it needs you. */ tone?: RowTone;
   controls?: ReactNode; /** Two buttons: on a phone they get their own line. */ wide?: boolean; /** Keeps the chevron's room, so a list's switches line up. */ slot?: boolean; testID?: string };
 
 function RowHead({ theme, compact, title, mark, line, tone, controls, wide, slot, testID, open, onToggle, opener }: RowProps & { open?: boolean; onToggle?: () => void; opener?: ReactNode }) {
   const c = theme.colors; const t = text(c, compact); const tr = useText();
   const under = compact && wide && !!controls;
-  const color = tone === "warn" ? c.statusWarning : tone === "bad" ? c.statusDanger : c.statusSuccess;
+  const color = tone === "warn" ? c.statusWarning : c.statusSuccess;
   const words = <>
     {mark && <View style={{ width: 28, height: 28, borderRadius: 7, backgroundColor: c.surface2, alignItems: "center", justifyContent: "center" }}>{mark}</View>}
     <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
       <Text style={rowTitle(t)}>{title}</Text>
       {!!line && <View style={{ flexDirection: "row", gap: 6 }}>
         {tone && <View style={{ width: 7, height: 7, borderRadius: 4, marginTop: ((t.meta.lineHeight ?? 16) - 7) / 2, backgroundColor: color }} />}
-        <Text style={[t.meta, { flex: 1, minWidth: 0 }, tone === "warn" || tone === "bad" ? { color: readable(color, c) } : null]}>{line}</Text>
+        <Text style={[t.meta, { flex: 1, minWidth: 0 }, tone === "warn" ? { color: readable(color, c) } : null]}>{line}</Text>
       </View>}
     </View>
   </>;
