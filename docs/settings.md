@@ -76,8 +76,8 @@
   chat. A second press goes back to the tab that was in front, else the view's neighbour in its pane (`view`), or hides the side panel (`side`), as Paseo's own
   side panel button does (`pressHeader`, `shared/header-press.ts`, on Paseo 0.19's workspace layout; older Paseo opens
   on every press). Follow-up's list as Paseo's sidebar view isn't a choice: Paseo lets a plugin register a sidebar view
-  but not switch to it. Settings → Display → Opening, The button in a workspace's header opens (greyed out while
-  the button is off); `set_display` sets it with `{ values: { header_button_opens: "side" } }`.
+  but not switch to it. Settings → Display → Opening, The button in a workspace's header opens, whose last
+  choice is no button; `set_display` sets it with `{ values: { header_button_opens: "side" } }`.
 - **How the Pull requests pane lists files** is the Display field `prs_files_view` (invariant 434): `list` (the default
   when absent) or `tree`. The pane's List / Tree switch writes it; `set_display` sets it with
   `{ values: { prs_files_view: "tree" } }` ([prs](prs.md#the-pull-requests-page)).

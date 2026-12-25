@@ -162,31 +162,30 @@ function CountedPreview({ sources, ...rest }: { sources: HomeSources; theme: The
   return <SidebarPreview {...rest} needs={useHomeCounts(sources).needs} />;
 }
 
-type Rows = { on: Record<RowKey, boolean>; offered: { dispatch: boolean; prs: boolean }; saving: boolean; save: (patch: Partial<Display>) => void };
+type Rows = { /** What the sidebar shows now. */ on: Record<RowKey, boolean>; /** What is saved: a row whose feature is off keeps its choice. */ saved: Record<RowKey, boolean>; saving: boolean; save: (patch: Partial<Display>) => void };
 /** Which rows are on, and one write for them; null until Display is read. */
 function useSidebarRows(): Rows | null {
   const settings = useDisplaySettings();
   if (settings.status !== "ready") return null;
   const values = settings.values;
-  const offered = { dispatch: featureOnNow("dispatch"), prs: featureOnNow("prs") };
-  const on: Record<RowKey, boolean> = { home: followUpRowOn(values), catchUp: catchUpRowOn(values), dispatch: offered.dispatch && values.enable_new_sidebar_row !== false,
-    prs: offered.prs && values.enable_prs_sidebar_row !== false, oneRow: oneRowOn(values) };
-  return { on, offered, saving: settings.saving, save: patch => void settings.save({ ...values, ...patch }, settings.revision) };
+  const saved: Record<RowKey, boolean> = { home: followUpRowOn(values), catchUp: catchUpRowOn(values), dispatch: values.enable_new_sidebar_row !== false, prs: values.enable_prs_sidebar_row !== false, oneRow: oneRowOn(values) };
+  return { saved, on: { ...saved, dispatch: saved.dispatch && featureOnNow("dispatch"), prs: saved.prs && featureOnNow("prs") }, saving: settings.saving, save: patch => void settings.save({ ...values, ...patch }, settings.revision) };
 }
 
 const FIELDS = { home: "enable_follow_up_sidebar_row", catchUp: "enable_catch_up_sidebar_row", dispatch: "enable_new_sidebar_row", prs: "enable_prs_sidebar_row" } satisfies Record<string, (typeof SIDEBAR_CARD_ROWS)[number]["field"]>;
-/** One row with buttons or a row each, then which of them: the buttons of the one row, or the rows (Follow-up's own among them). A feature that is off isn't offered here; its page has its switch. */
+/** One row with buttons or a row each, then which of them: the buttons of the one row, or the rows (Follow-up's own among them). One whose feature is off keeps its choice, and the hint says why it isn't shown. */
 function SidebarRows({ theme, compact, rows }: { theme: Theme; compact: boolean; rows: Rows }) {
   const tr = useText(); const look = { theme, compact };
-  const { on, offered, save } = rows;
+  const { on, saved, save } = rows;
   const picks: { value: keyof typeof FIELDS; label: string }[] = [
     ...(on.oneRow ? [] : [{ value: "home" as const, label: tr("app.sidebarRows.followUp") }]), { value: "catchUp", label: MODE.name },
-    ...(offered.dispatch ? [{ value: "dispatch" as const, label: NEW_NAME }] : []), ...(offered.prs ? [{ value: "prs" as const, label: PRS_NAME }] : [])];
+    { value: "dispatch", label: NEW_NAME }, { value: "prs", label: PRS_NAME }];
+  const off = picks.filter(p => saved[p.value] && !on[p.value]).map(p => p.label).join(", ");
   const label = tr(on.oneRow ? "app.sidebarRows.itsButtons" : "app.sidebarRows.itsRows");
   return <>
     <Lined {...look}><SettingsSelect label={tr("app.sidebarRows.showsAs")} value={on.oneRow ? "one" : "four"} options={[{ value: "one", label: tr("app.sidebarRows.oneRow") }, { value: "four", label: tr("app.sidebarRows.aRowEach") }]}
       disabled={rows.saving} onValueChange={v => save(v === "one" ? { sidebar_rows: "one", enable_follow_up_sidebar_row: true } : { sidebar_rows: "four" })} /></Lined>
-    <SubRow {...look} lead label={on.oneRow ? tr("app.sidebarRows.itsButtons") : tr("app.sidebarRows.itsRows")} below={<ChipGroup {...look} none label={label} options={picks} value={picks.filter(p => on[p.value]).map(p => p.value)}
+    <SubRow {...look} lead label={on.oneRow ? tr("app.sidebarRows.itsButtons") : tr("app.sidebarRows.itsRows")} hint={off && tr("app.sidebarRows.offNow", { rows: off })} below={<ChipGroup {...look} none label={label} options={picks} value={picks.filter(p => saved[p.value]).map(p => p.value)}
       // Drawn as a row each, it is saved as that too: with Follow-up's own row off, one row is still the choice underneath (`oneRowOn`).
       onChange={next => !rows.saving && save({ ...(on.oneRow ? {} : { sidebar_rows: "four" }), ...Object.fromEntries(picks.map(p => [FIELDS[p.value], next.includes(p.value)])) })} />} />
   </>;
