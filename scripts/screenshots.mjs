@@ -3369,6 +3369,12 @@ async function openSettingsAt(page, category, vp = page.viewportSize()) {
   const title = SETTINGS_TITLES[category];
   await (vp.width >= 768 ? page.getByRole("tab", { name: new RegExp(`^${title}`) }) : page.getByRole("button", { name: title, exact: true })).filter({ visible: true }).first().click();
 }
+/** Opens a row of a settings page in place (client/settings-rows.tsx) by its chevron; left alone when it's open already. */
+async function openSettingsRow(page, name) {
+  const chevron = verb => page.getByRole("button", { name: `${verb} ${name}'s settings`, exact: true }).filter({ visible: true }).first();
+  await chevron("Show").or(chevron("Hide")).first().waitFor({ timeout: 60_000 });
+  if (await chevron("Show").count()) { await chevron("Show").click(); await chevron("Hide").waitFor(); }
+}
 /** The sidebar shot's window: every group of the fixture fits, down to Quiet, and the chat beside it lays out whole. */
 const SIDEBAR = { width: 960, height: 1060 };
 /** Setup's sizes (Tom's screens, up to 2560): a phone, the side panel's 860, 1440, 1920 and 2560. */
@@ -8452,6 +8458,7 @@ const kit = {
   openChat,
   openHome,
   openSettingsAt,
+  openSettingsRow,
   get ORIGIN() { return ORIGIN; }, set ORIGIN(v) { ORIGIN = v; },
   out,
   OV_ENGINE,

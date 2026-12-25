@@ -231,11 +231,15 @@ test("one RPC and one agent action for every switch: Settings, the usage page an
   const agents = await src("client/agents.tsx");
   assert.match(agents, /write\(\{ id: "wait", on \}\)/);
   assert.match(agents, /write\(\{ id: "progress", on \}\)/);
-  for (const [file, id] of [["client/new-settings.tsx", "dispatch"], ["client/morning-brief-settings.tsx", "compass"]] as const) {
+  for (const [file, id] of [["client/new-settings.tsx", "dispatch"]] as const) {
     const text = await src(file);
     assert.match(text, new RegExp(`<FeatureSwitch id="${id}" />`), `${file} leads with the switch`);
     assert.match(text, new RegExp(`<FeatureBody id="${id}">`), `${file} mutes the rest while off`);
   }
+  // Sources off is one row: nothing about them is drawn or read under it.
+  const connections = await src("client/connections.tsx");
+  assert.match(connections, /<FeatureSwitch id="compass" [^>]*\/>\s*\{on && settings && <>/);
+  assert.match(connections, /useBriefSettings\(on\)\.data, sources = useSourcesView\(on\), compass = useCompassView\(on\)\.data/);
 });
 
 type Rec = Record<string, { id: string; state: string; nextTryAt: string | null; attempts: number }>;

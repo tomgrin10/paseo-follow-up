@@ -9,7 +9,8 @@ import { featuresRpc, setFeatureRpc } from "../shared/contracts";
 import { featureById, featureOn, type FeatureId, type FeatureState } from "../shared/features.mjs";
 import { displayValues } from "./display-store";
 import { subscribeDisplay } from "./display-store";
-import { errorText } from "./kit";
+import { errorText, Switch, type Theme } from "./kit";
+import { SubRow } from "./settings-rows";
 import { LiveInside, useLiveCount } from "./live-inside";
 import { hoverWithinHandlers } from "../shared/hover-within";
 
@@ -75,9 +76,10 @@ export function useFeature(id: FeatureId, host: LineHost | null = null): { state
  * The feature's switch, first in its settings section: its name, one line (what it does while on, what off stops while
  * off) and the switch. `label` overrides the row's words where the section already names the feature.
  */
-export function FeatureSwitch({ id, label, host }: { id: FeatureId; label?: string; host?: LineHost | null }) {
+export function FeatureSwitch({ id, label, host, look }: { id: FeatureId; label?: string; host?: LineHost | null; /** One option of a row (client/settings-rows.tsx) instead of a card of its own. */ look?: { theme: Theme; compact: boolean; lead?: boolean } }) {
   const f = useFeature(id, host);
   const def = featureById(id)!;
+  if (look) return <SubRow {...look} testID={`feature-switch-${id}`} label={label ?? def.label} hint={f.on ? def.does : def.off}><Switch theme={look.theme} compact={look.compact} label="" accessibilityLabel={label ?? def.label} value={f.on} onChange={f.set} /></SubRow>;
   return <SettingsCard testID={`feature-switch-${id}`}>
     <SettingsSwitch label={label ?? def.label} hint={f.on ? def.does : def.off} value={f.on} disabled={f.busy} onValueChange={on => f.set(on)} />
   </SettingsCard>;

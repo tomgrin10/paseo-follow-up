@@ -88,9 +88,8 @@ async function signInShots({ shoot, call, out, seeded, billing }) {
     }
   };
   /** The section in one state: `shows` is its test id; `act`, what a person presses first. */
-  const state = (name, shows, { marks = [id("github-signin")], act, before } = {}) => each(name, marks, async (page, vp) => {
+  const state = (name, shows, { marks = [id(shows)], act, before } = {}) => each(name, marks, async (page, vp) => {
     await openSettingsAt(page, "connections", vp);
-    await id("github-signin")(page).waitFor({ timeout: 60_000 });
     if (act) await act(page);
     await id(shows)(page).waitFor({ timeout: 30_000 });
   }, before);
@@ -123,7 +122,7 @@ async function signInShots({ shoot, call, out, seeded, billing }) {
     const off = page => visible(page.getByText("GitHub isn't signed in on this computer", { exact: true }));
     await each("pull-requests-page", [off, page => visible(page.getByText("Open Connections", { exact: true }))], async (page, vp) => { await openSettingsAt(page, "prs", vp); await off(page).waitFor({ timeout: 60_000 }); });
     await gh.set("next", "silent");
-    const press = page => page.getByTestId("github-action").filter({ visible: true }).first().click();
+    const press = page => page.getByTestId("github-action").filter({ visible: true }).first().click({ timeout: 60_000 });
     await state("starting", "github-starting", { act: press, before: () => ask("cancel") });
     await ask("cancel"); await gh.set("next", "");
     await send("start"); await step("code");

@@ -1380,7 +1380,7 @@ task waits with "Deploy check not set up for owner/repo" without firing, errorin
 
 Send to Paseo is optional: a Paseo plugin (`send-to-paseo`, the local bridge) plus a Chrome extension. A developer who
 doesn't know it exists learns it in two places that draw the same card (`client/send-to-paseo.tsx`): setup's step ends
-with an optional "On the pull request" group, and Settings → Display has an "On pull requests" section. The card
+with an optional "On the pull request" group, and Settings → Connections has its row under Works well with, which opens for it (without the picture). The card
 says what it gives in one line, shows Follow-up's own README picture of it (synthetic data, the theme's variant), and
 then two steps, each with its detected state (invariant 260, `send-to-paseo-setup-says-what-is-true`):
 

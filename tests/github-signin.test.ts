@@ -54,7 +54,7 @@ test("github sign-in: nothing runs before the press; then gh's own sign-in, its 
   const looked = await r.known("check");
   assert.deepEqual([r.runs.length, looked.login, looked.step], [0, "signed-out", null]);
   const up = githubSignInSchema.parse(await r.press());
-  assert.deepEqual(up, { login: "signed-out", looking: false, computer: "dev-box", step: { state: "code", code: CODE, minutes: 15, login: null, why: null } });
+  assert.deepEqual(up, { login: "signed-out", looking: false, computer: "dev-box", accounts: [], step: { state: "code", code: CODE, minutes: 15, login: null, why: null } });
   const [run] = r.runs;
   // No scopes and no --git-protocol: gh asks for the least it takes, and leaves git's settings alone.
   assert.deepEqual([run!.bin, run!.args], ["/fake/gh", ["auth", "login", "--hostname", "github.com", "--web"]]);

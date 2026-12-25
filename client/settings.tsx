@@ -16,7 +16,7 @@ import { useRoutedRpc as useRpc } from "./fleet";
 import { Icon, SettingsAction, SettingsCard, SettingsRow, SettingsSection, SettingsSelect, SettingsSwitch, useToast } from "@getpaseo/plugin/client/ui";
 import { ADDS } from "./setup-dialog";
 import { openLink } from "./open-link";
-import { GithubSignIn, GithubSignInLink } from "./github-signin";
+import { GithubSignInLink } from "./github-signin";
 import { DATA_ACCESS_URL } from "../shared/github-setup";
 import { ScrollView } from "./keyboard";
 import { QUESTION_MODES, QUESTION_MODE_RULES, questionPreferences, type QuestionMode } from "../shared/questions";
@@ -31,18 +31,15 @@ import { Button, Switch, bottomInset, errorText, space, text, type Theme } from 
 import { applyFollowChange, autoSendWrites, mergeFollowWrites } from "../shared/onboarding";
 import { useOptimisticSetting } from "./optimistic-setting";
 import { AgentDisplaySwitches, DisplaySections, KeyboardSection, LanguageSection } from "./display";
-import { SendToPaseoCard } from "./send-to-paseo";
-import { WorksWellSection } from "./works-well";
+import { ConnectionsCategory } from "./connections";
 import { ReviewerSettings } from "./reviewers";
 import { AgentSettings, OutsideRunsSettings, OwnerQuestionLine, WaitSettings, agentSettingsKey } from "./agents";
 import { ShippingSettings } from "./shipping";
-import { MorningBriefCategory, briefSettingsKey, briefSourcesKey } from "./morning-brief-settings";
+import { briefSettingsKey, briefSourcesKey } from "./morning-brief-settings";
 import type { SourcesView } from "../shared/brief-sources";
 import { briefSummary, type BriefSettingsView } from "../shared/morning-brief";
 import { PrStatsSettings } from "./pr-stats-settings";
 import { IssueTriageSettings } from "./issue-triage-settings";
-import { SlackSettings } from "./slack-settings";
-import { TelegramSettings } from "./telegram-settings";
 import { PrsSettings } from "./prs-entry";
 import { NewWorkCategory, newActionsKey, newSettingsKey } from "./new-settings";
 import { newWorkSummary, type SettingsView as NewSettingsView } from "../shared/new-settings";
@@ -303,28 +300,6 @@ function AgentsCategory({ theme, compact, openUsage }: { theme: Theme; compact: 
   </>;
 }
 
-/**
- * Connections (the id is `brief`, Sources before 2.11): everything Follow-up is connected to, in one place. Each section
- * reads its own state, so Sources off, or its read failing, never hides GitHub, Slack, Telegram or the extension.
- */
-function ConnectionsCategory({ theme, compact, sources }: { theme: Theme; compact: boolean; /** Sources' own line: when it reads, and what it found. */ sources: ReactNode }) {
-  const tr = useText();
-  return <>
-    <GithubSignIn theme={theme} compact={compact} />
-    <SlackSettings theme={theme} compact={compact} />
-    <TelegramSettings theme={theme} compact={compact} />
-    {sources}
-    <MorningBriefCategory theme={theme} compact={compact} />
-    <SettingsSection title={tr("settings.display.onPullRequests")} info={tr("settings.display.optionalSendToPaseoIsAPaseo")}>
-      <SettingsCard>
-        <View style={{ padding: compact ? 14 : 16 }}><SendToPaseoCard theme={theme} compact={compact} quiet /></View>
-      </SettingsCard>
-    </SettingsSection>
-    {/* Works well with (shared/works-well.ts): setup's last step, here for people who finished setup; gone once installed. */}
-    <WorksWellSection theme={theme} compact={compact} />
-  </>;
-}
-
 /** Pull requests (2.9): the PR page's switch, how PRs ship, who reviews them, and stats. Signing in to GitHub is in Connections. */
 function PullRequestsCategory({ theme, compact, openConnections }: { theme: Theme; compact: boolean; openConnections: () => void }) {
   const tr = useText();
@@ -473,7 +448,7 @@ export function FollowSettings({ theme, layout, host, openSetup, openReport, ope
   // drills in or out, that follows storage too (the phone's document loads after the first paint).
   const [chosen, setDrilled] = useState<boolean | null>(null);
   const drilled = chosen ?? hasSavedCategory();
-  const summaries = useSummaries(); const compassOn = useFeatureOn("compass");
+  const summaries = useSummaries();
   const pick = (id: SettingsCategory) => writeCategory(id);
   // "Set up Follow-up again" leads General, the first category: what it says depends on where setup stands.
   const onboarding = useOnboarding();
@@ -485,14 +460,14 @@ export function FollowSettings({ theme, layout, host, openSetup, openReport, ope
     // Pull requests (the id is Reviewers' from before 2.9): the PR page, how PRs ship, reviewer lists and stats.
     : category === "reviewers" ? <PullRequestsCategory theme={theme} compact={compact} openConnections={() => go("brief")} />
     : category === "agents" ? <AgentsCategory theme={theme} compact={compact} openUsage={openUsage} />
-    : category === "brief" ? <ConnectionsCategory theme={theme} compact={compact} sources={compassOn && summaries.brief ? <Text style={[t.meta, { paddingHorizontal: 5, maxWidth: 680 }]}>{summaries.brief}</Text> : null} />
+    : category === "brief" ? <ConnectionsCategory theme={theme} compact={compact} />
     : category === "new" ? <NewWorkCategory theme={theme} compact={compact} openAgents={() => go("agents")} />
     : <DisplaySections theme={theme} compact={compact} />;
   // Phones: the shared gutter and the bottom inset (the gesture bar), like every other Follow-up surface.
   const page = { padding: compact ? space(true).gutter : 24, gap: 18, maxWidth: 720, width: "100%" as const, alignSelf: "center" as const, paddingBottom: 40 };
   // Agents' card header says its half already; that half, and General's line, are for the phone list.
   const line = category === "agents" ? summaries.follow : summaries[category];
-  // Connections' line is about Sources alone, so it sits right above them.
+  // Connections' line is for the phone list too: on the page each row says its own.
   const lead = line && category !== "general" && category !== "brief" ? <Text style={[t.meta, !only && !compact ? { marginTop: -6 } : null]}>{line}</Text> : null;
   // One category under Paseo's own tabs: no tabs, list or back row of Follow-up's own, and no column or gutter of its
   // own either. Paseo's plugin page scrolls and sets the width, so the category lines up with its tabs. The line sits

@@ -54,8 +54,9 @@ export const SYNONYMS = {
   "general.keyboard.search-from-anywhere": "shortcut hotkey keybinding key",
   "general.keyboard": "shortcut hotkey keybinding keys",
   "display.try-new-things.new-workspace-view-beta": "layout reader index beta",
-  "brief.when.morning-read-at": "schedule time sweep morning brief",
-  "brief.what-sets-your-priorities": "sources priorities linear slack calendar",
+  "brief.what-decides-your-order.read-my-sources": "schedule time sweep morning brief when",
+  "brief.what-decides-your-order.rank-my-work-from-my-sources": "sources priorities compass",
+  "brief.connected": "sources priorities linear slack calendar",
 };
 
 /** Words that say what to do with a setting rather than which one: optional in a query. */

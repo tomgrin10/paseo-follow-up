@@ -36,7 +36,7 @@ test("setup-does-it-in-place: In your sidebar uses Settings' one sidebar compone
 
 test("setup-does-it-in-place: Send to Paseo has its own page with Settings' card; skipping installs nothing and says so", () => {
   assert.match(onboarding, /<SendToPaseoCard theme=\{theme\} compact=\{compact\}/);
-  assert.match(read("client/settings.tsx"), /<SendToPaseoCard [^>]*quiet/);
+  assert.match(read("client/send-to-paseo.tsx"), /function SendToPaseoRow[\s\S]*<SendToPaseoCard [^>]*quiet/);
   const page = between(onboarding, "function SendStep", "\n}\n");
   // What it is, why, and what it installs, in plain words before the setup itself.
   assert.match(page, /GitHub page/);

@@ -407,9 +407,9 @@ ranker's for the day.
 registry once; the one host that had it ran it long ago, so the import is gone, and what it left (`importedAt`, and a
 person and channels the one-time move turns into a Compass source) still reads as before.
 
-**Linear queue and When:** which states count (Triage, Backlog, Todo, In Progress; at least one; behind the Linear
-queue row's chevron), the sweep time (When's "Morning read at"), "changes
-since" (your last read, or always your last workday: both stored points, invariant 77, so there is no "last 24 h"),
+**Linear queue and When:** which states count (Triage, Backlog, Todo, In Progress; at least one; behind Linear's
+row), the sweep time ("Read my sources"), "What changed counts
+from" (your last read, or always your last workday: both stored points, invariant 77, so there is no "last 24 h"),
 the time zone (blank: automatic) and the workdays (the zone's usual week until changed).
 
 **Agents** read and change all of it through `brief_settings` / `set_brief_settings`, `brief_plan` /
@@ -449,7 +449,7 @@ mcp list` ~8 s for 23 servers.
 
 ### The MCP endpoint
 
-In Settings → Connections → Where your sources come from, the MCP endpoint fold takes the address and the key itself, in a masked box
+In Settings → Connections → Another source, the MCP endpoint fold takes the address and the key itself, in a masked box
 (`follow.endpoint-key`, `server/endpoint-key.ts`). The key is checked at that address as it is pasted and kept only when
 it works, in Follow-up's own file (`mcp-endpoint/key-…`, mode 0600, a new name per key, so a session opened with the old
 one is never used again); its box is emptied with the answer, which never carries it. When nothing answered, the key stays

@@ -62,6 +62,7 @@ export class GithubSignIn {
   private looked: { at: number; login: Promise<GithubLogin> } | null = null;
   /** What the last look said; null until the first one ends. */
   private known: GithubLogin | null = null;
+  private names: string[] = [];
   private checking: Promise<void> | null = null;
   constructor(private d: Deps) { this.now = d.now ?? Date.now; this.env = d.env ?? process.env; }
 
@@ -75,11 +76,12 @@ export class GithubSignIn {
         return error instanceof GithubAuthError;
       }
     };
-    if (!await refused(null)) return "on";
+    if (!await refused(null)) { this.names = state.explicit ? [] : await this.d.api.accounts().catch(() => this.names); return "on"; }
     if (state.explicit) return "variable";
     // gh's active account doesn't work; any other one that does is a login too (invariant 394).
     const accounts = await this.d.api.accounts().catch(() => null);
     if (!accounts) return "on";
+    this.names = accounts;
     for (const account of accounts) if (!await refused(account)) return "on";
     return "refused";
   }
@@ -99,7 +101,7 @@ export class GithubSignIn {
     if (this.step?.state === "done" && (login !== "on" || cacheAge(this.now(), this.doneAt) >= DONE_MS)) this.step = null;
     const left = this.until - this.now();
     const now = this.step?.state === "code" ? { ...this.step, minutes: Math.max(1, Math.ceil(left / 60_000)) } : this.step;
-    return { login, looking: login === null || this.checking !== null, computer: this.d.computer?.() ?? null, step: now };
+    return { login, looking: login === null || this.checking !== null, computer: this.d.computer?.() ?? null, accounts: login === "on" ? this.names : [], step: now };
   }
   /** Check again: asks gh and GitHub now; the answer says `looking` until they said. */
   check(): GithubSignInView {

@@ -624,8 +624,6 @@ export default texts(() => ({
       showAllLive: ["{{more}} · {{live}}", "The agents tree's Show more row when it holds back agents still at work: 'Show 11 more · 1 working'."],
       archiveFinished: ["Archive {{count}} finished", "Footer button in the agents popover: archives every finished agent under this chat, as Paseo's own pill does."],
       archiving: ["Archiving…", "The Archive finished button while it runs."],
-      open: ["Open", "Row menu in the agents tree: opens that agent."],
-      archive: ["Archive", "Row menu in the agents tree: archives that agent."],
       empty: ["No agents under this chat right now.", "The agents popover when everything under the chat was archived."],
       replaceTitle: ["Show the whole tree in Paseo's subagents pill",
         "Settings row and the one-time offer: let Follow-up's agents pill stand in for Paseo's subagents pill above the message box."],

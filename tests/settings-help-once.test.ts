@@ -86,5 +86,5 @@ test("the compiled client carries each settings hint once", { timeout: 240_000 }
   const twice = Object.entries(SETTINGS_HINTS).filter(([, hint]) => hint.length >= 40 && copies(client, hint) > 1);
   assert.deepEqual(twice.map(([id]) => id), [], "help text the compiled client ships twice");
   // The fix's own proof: a hint written in a screen alone is found, so the check above can fail.
-  assert.equal(copies(client, english("settings.hints.compassSources")), 1);
+  assert.equal(copies(client, english("settings.hints.connections")), 1);
 });

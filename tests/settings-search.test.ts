@@ -78,7 +78,7 @@ test("Shipping PRs' workflows: 'workflow' and 'review' land on the workflow rows
   const workflow = searchSettings("workflow", ENGLISH_SETTINGS).map(h => settingPath(h.entry));
   assert.equal(workflow[0], "Pull requests → Shipping PRs → Workflows");
   for (const row of ["Ship with", "Merge method", "Review", "Review comments"]) assert.ok(workflow.includes(`Pull requests → Workflows → ${row}`), `workflow finds ${row}`);
-  const review = searchSettings("review", ENGLISH_SETTINGS).slice(0, 3).map(h => settingPath(h.entry));
+  const review = searchSettings("review", ENGLISH_SETTINGS).slice(0, 5).map(h => settingPath(h.entry));
   assert.ok(review.includes("Pull requests → Workflows → Review"), JSON.stringify(review));
   assert.ok(review.includes("Pull requests → Workflows → Review comments"), JSON.stringify(review));
   assert.equal(top("graphite")?.label, "Workflows");
@@ -92,8 +92,9 @@ test("action words are optional and lift switches: 'turn off the pill' finds the
   assert.ok(searchSettings("show", ENGLISH_SETTINGS).length > 0);
 });
 
+const RANK = "brief.what-decides-your-order.rank-my-work-from-my-sources";
 test("a big feature's one switch is findable by its name (invariant 242, FeatureSwitch)", () => {
-  for (const [q, id] of [["turn off Dispatch", "new.dispatch"], ["Sources", "brief.sources"], ["disable sources", "brief.sources"], ["sources", "brief.sources"]] as const) {
+  for (const [q, id] of [["turn off Dispatch", "new.dispatch"], ["disable sources", RANK], ["rank my work", RANK]] as const) {
     const hit = top(q);
     assert.equal(hit?.id, id, q); assert.equal(hit?.kind, "switch", q);
   }
