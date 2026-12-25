@@ -363,7 +363,7 @@ export class Github {
    * `run` is the gh CLI, kept for writes. Reads go through `api`: in-process HTTPS by default, or `run` itself when
    * a test injects one.
    */
-  constructor(run?: (args: string[], repo: string) => Promise<string>, private graphite?: Pick<Graphite, "observe" | "status">, private deployments?: Pick<Deployments, "observe">, api?: GithubApi, private now = Date.now) {
+  constructor(run?: (args: string[], repo: string) => Promise<string>, private graphite?: Pick<Graphite, "observe" | "status">, private deployments?: Pick<Deployments, "observe"> & Partial<Pick<Deployments, "configured">>, api?: GithubApi, private now = Date.now) {
     // Writes through gh count with the rest (invariant 439): `gh api` spends REST, `gh pr ...` GraphQL; the account is the repository's owner.
     this.run = run ?? (async (args, repo) => {
       const record = (outcome: "ok" | "failed") => githubUsage().record({ path: "pr-actions", bucket: args[0] === "api" ? "core" : "graphql", account: repo.split("/")[0] ?? "", outcome });
@@ -660,6 +660,8 @@ export class Github {
       this.readAt.delete(key); this.fingerprints.delete(key); this.fullAt.delete(key); this.owed.delete(key);
     }
   }
+  /** Whether `repo` has a deploy check here (GitLab's merge requests never do). */
+  deployChecked(repo: string): boolean { return forgeOf(repo) !== "gitlab" && !!this.deployments?.configured?.(repo); }
   /** Reads running now (`observe`). */
   private reading = 0;
   /** The GitLab reader once a merge request was observed. */
