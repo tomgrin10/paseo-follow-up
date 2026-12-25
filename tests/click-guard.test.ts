@@ -111,9 +111,7 @@ const FINE: Record<string, string[]> = {
 const SILENT = ["alert-rows.tsx AlertRows approve", "linked.tsx usePinResource Pin", "linked.tsx usePinResource Unpin", "linked.tsx usePinResource Unpin #2", ...under("row-actions.ts useRowMenu", "send_repairs retry_batch rewrite_summary"), "row-actions.ts runCardAction card_keep"];
 
 /** Setting controls whose `disabled` reads a `busy` that never waits on their own write, or that draw it anyway. */
-const NOT_WAITING = [
-  "features.tsx SettingsSwitch {label ?? def.label}",
-];
+const NOT_WAITING: string[] = [];
 /** Setting controls that still wait for the server. This list only shrinks: `useOptimisticSetting` (client/optimistic-setting.ts), and no `disabled` on its pending state. */
 const WAITING = [
   ...["Permissions", "Written ahead per day", "Rename title with AI: words", "Rename title with AI: characters", "Ranks every", "At most per day"].map(l => `agents.tsx SettingsSelect "${l}"`),
