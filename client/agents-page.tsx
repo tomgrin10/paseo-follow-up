@@ -182,13 +182,15 @@ function AlsoForFollowed({ theme, compact, value, workspaces, apply, done }: Loo
 const PARTS = featureParts("tasks").map(p => p.id);
 
 /** Keep tasks moving: one switch over its parts. A part someone turned off stays off, and the row says how many are. */
-function TasksRow({ theme, compact }: Look) {
+export function TasksRow({ theme, compact }: Look) {
   const tr = useText(); const look = { theme, compact };
   const tasks = useFeature("tasks"); const states = useFeatures().query.data?.features ?? [];
-  const off = tasks.on ? states.filter(s => PARTS.includes(s.id) && !s.on).length : 0;
+  // Just turned on: the parts' last answer is from while it was off, so it says nothing about them until the new one is in.
+  const known = tasks.on && !tasks.busy;
+  const off = known ? states.filter(s => PARTS.includes(s.id) && !s.on).length : 0;
   const title = tr("settings.agents.tasks");
   const part = { ...look, bare: true };
-  return <OpenRow {...look} id="agents.tasks" testID="feature-switch-tasks" title={title} line={off ? tr("settings.agents.partsOff", { count: off }) : tr("settings.agents.tasksHint")} closed={!tasks.on}
+  return <OpenRow {...look} id="agents.tasks" testID="feature-switch-tasks" title={title} line={off ? tr("settings.agents.partsOff", { count: off }) : tr("settings.agents.tasksHint")} closed={!known}
     controls={<Switch {...look} label="" accessibilityLabel={title} value={tasks.on} onChange={tasks.set} />}>
     <FeatureSwitch id="task-wakes" look={part} />
     <FeatureSwitch id="task-nudges" look={part} />
