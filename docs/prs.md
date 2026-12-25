@@ -263,7 +263,7 @@ Inside the GitHub row, once a login works: Add another account signs in one more
 
 `tests/github-add-account.test.ts` shows it with the real `gh` on a keyring of its own (`tests/support/gh-lab.ts`), comparing
 hashes: sign-in, removal, a worker killed half way, a switch by the person meanwhile, a login kept in gh's file, and the
-same account signed in on the computer later. It skips where gh, D-Bus or GNOME's keyring is missing.
+same account signed in on the computer later. It skips where gh, D-Bus or GNOME's keyring is missing. CI's full run installs them; a draft's quick run doesn't.
 
 `tests/github-signin.test.ts` runs the real `gh`, in a temporary folder, against an invented GitHub.
 Review scene: `node scripts/screenshots.mjs --only github-signin` (and `github-signin-variable`).
