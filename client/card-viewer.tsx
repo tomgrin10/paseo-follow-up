@@ -35,7 +35,7 @@ export function MediaViewer({ viewed, workspaceId, theme, onClose }: { viewed: V
   const [holding, setHolding] = useState(false);
   const item = viewed.items[index];
   const pair = !!item?.before;
-  const wide = pair && win.width >= SIDE_BY_SIDE_MIN;
+  const wide = pair && win.width >= SIDE_BY_SIDE_MIN; const flips = pair && !wide;
   const shownSide = holding ? (side === "after" ? "before" : "after") : side;
   const count = viewed.items.length;
   const go = (d: number) => { setIndex(i => (i + d + count) % count); setHolding(false); };
@@ -48,7 +48,7 @@ export function MediaViewer({ viewed, workspaceId, theme, onClose }: { viewed: V
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onClose(); }
       else if (e.key === "ArrowRight" && count > 1) { e.preventDefault(); go(1); }
       else if (e.key === "ArrowLeft" && count > 1) { e.preventDefault(); go(-1); }
-      else if (pair && !wide && (e.key === "b" || e.key === "a")) setSide(e.key === "b" ? "before" : "after");
+      else if (flips && (e.key === "b" || e.key === "a")) setSide(e.key === "b" ? "before" : "after");
     };
     d?.addEventListener("keydown", onKey as never, true);
     return () => d?.removeEventListener("keydown", onKey as never, true);
@@ -59,11 +59,9 @@ export function MediaViewer({ viewed, workspaceId, theme, onClose }: { viewed: V
   const box = wide ? { width: Math.floor((win.width - 2 * sideGap - 16) / 2), height: win.height - inset - top - bottom } : { width: win.width - 2 * sideGap, height: win.height - inset - top - bottom };
   const label = item.label ?? (item.src as { name?: string }).name ?? "Image";
   const zooms = zoomsHere();
-  const pictures = wide ? <>
-    <Big src={item.before!} box={box} workspaceId={workspaceId} label={`${label}, before`} tag="Before" />
-    <Big src={item.src} box={box} workspaceId={workspaceId} label={`${label}, after`} tag="After" />
-  </> : <Big src={pair && shownSide === "before" ? item.before! : item.src} box={box} workspaceId={workspaceId} label={pair ? `${label}, ${shownSide}` : label} tag={pair ? (shownSide === "before" ? "Before" : "After") : undefined} />;
-  const flips = pair && !wide; const holdLabel = flips ? `Hold to see ${side === "after" ? "before" : "after"}` : undefined;
+  const picture = (of: "before" | "after") => <Big src={pair && of === "before" ? item.before! : item.src} box={box} workspaceId={workspaceId} label={pair ? `${label}, ${of}` : label} tag={pair ? (of === "before" ? "Before" : "After") : undefined} />;
+  const pictures = wide ? <>{picture("before")}{picture("after")}</> : picture(shownSide);
+  const holdLabel = flips ? `Hold to see ${side === "after" ? "before" : "after"}` : undefined;
   const layer = <View role="dialog" aria-modal aria-label={label} accessibilityViewIsModal style={FILL}>
     {/* The dimmed app behind: a click or tap outside the image and the controls closes it, as the X and Esc do. */}
     <Pressable accessible={false} focusable={false} importantForAccessibility="no" onPress={onClose} style={{ ...FILL, backgroundColor: "rgba(0,0,0,0.92)" }} />
@@ -88,13 +86,13 @@ export function MediaViewer({ viewed, workspaceId, theme, onClose }: { viewed: V
         {pictures}
       </Pressable>}
     </View>
-    <View pointerEvents="box-none" style={{ height: bottom, alignItems: "center", justifyContent: "center", gap: 8, paddingHorizontal: 12, ...(zooms && (pair || count > 1) ? { backgroundColor: "rgba(0,0,0,0.8)" } : null) }}>
+    <View pointerEvents="box-none" style={{ height: bottom, alignItems: "center", justifyContent: "center", gap: 8, paddingHorizontal: 12, backgroundColor: zooms && (pair || count > 1) ? "rgba(0,0,0,0.8)" : undefined }}>
       <View pointerEvents="box-none" style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
         {count > 1 && <Nav icon="ChevronLeft" label="Previous" onPress={() => go(-1)} />}
-        {pair && !wide && <BeforeAfter value={side} onChange={v => { setSide(v); setHolding(false); }} theme={{ ...theme, colors: { ...theme.colors, surface0: "#2b2d31", surface2: "rgba(255,255,255,0.12)", foreground: "#ffffff", foregroundMuted: "rgba(255,255,255,0.72)", border: "rgba(255,255,255,0.25)" } }} compact big />}
+        {flips && <BeforeAfter value={side} onChange={v => { setSide(v); setHolding(false); }} theme={{ ...theme, colors: { ...theme.colors, surface0: "#2b2d31", surface2: "rgba(255,255,255,0.12)", foreground: "#ffffff", foregroundMuted: "rgba(255,255,255,0.72)", border: "rgba(255,255,255,0.25)" } }} compact big />}
         {count > 1 && <Nav icon="ChevronRight" label="Next" onPress={() => go(1)} />}
       </View>
-      {pair && !wide && <Text style={{ color: "rgba(255,255,255,0.7)", fontSize: 12, lineHeight: 16 }}>Press and hold the image to see the other one</Text>}
+      {flips && <Text style={{ color: "rgba(255,255,255,0.7)", fontSize: 12, lineHeight: 16 }}>Press and hold the image to see the other one</Text>}
     </View>
   </View>;
   // Always at the top of the page (a-full-window-layer-covers-the-window): drawn in its card, the next column's cards

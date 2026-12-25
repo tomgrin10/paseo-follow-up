@@ -45,19 +45,20 @@ export function ImageViewer({ image, onClose, draw }: { image: ViewedImage; onCl
   useEffect(() => { (close.current as unknown as { focus?: () => void } | null)?.focus?.(); }, []);
   // A phone opens to look (zoom and pan, as before); its Comment turns drawing on and pauses the zoom.
   const [drawing, setDrawing] = useState(!!draw && !phone);
+  const zooms = zoomsHere(); const room = VIEWER_ROOM[phone ? "phone" : "desktop"];
   if (draw && drawing) return <FullWindow onClose={onClose}><DrawLayer image={image} draw={draw} size={{ width, height }} phone={phone} inset={inset} onClose={onClose} onStop={phone ? () => setDrawing(false) : null} closeRef={close} /></FullWindow>;
   const picture = <Image source={{ uri: image.url }} accessibilityLabel={image.label} accessibilityIgnoresInvertColors resizeMode="contain" style={{ width, height, borderRadius: phone ? 0 : 6 }} />;
   return <FullWindow onClose={onClose}><View role="dialog" aria-modal aria-label={image.label} accessibilityViewIsModal style={{ ...FILL, paddingTop: inset, alignItems: "center", justifyContent: "center" }}>
     {/* The backdrop closes on a click anywhere, the image included; it is not a second button for screen readers. */}
-    <Pressable accessible={false} focusable={false} importantForAccessibility="no" onPress={onClose} style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.9)" }} />
-    {zoomsHere()
-      ? <Zoomable top={inset + VIEWER_ROOM[phone ? "phone" : "desktop"].top} bottom={VIEWER_ROOM[phone ? "phone" : "desktop"].bottom} onTap={onClose}>{picture}</Zoomable>
+    <Pressable accessible={false} focusable={false} importantForAccessibility="no" onPress={onClose} style={{ ...FILL, backgroundColor: "rgba(0,0,0,0.9)" }} />
+    {zooms
+      ? <Zoomable top={inset + room.top} bottom={room.bottom} onTap={onClose}>{picture}</Zoomable>
       : <View pointerEvents="none" style={{ marginTop: phone ? 36 : 0 }}>{picture}</View>}
     {/* A zoomed image runs under the status bar and the X: both stay readable on a bright one. */}
-    {zoomsHere() && inset > 0 && <View pointerEvents="none" style={{ position: "absolute", top: 0, left: 0, right: 0, height: inset, backgroundColor: "rgba(0,0,0,0.65)" }} />}
+    {zooms && inset > 0 && <View pointerEvents="none" style={{ position: "absolute", top: 0, left: 0, right: 0, height: inset, backgroundColor: "rgba(0,0,0,0.65)" }} />}
     <Pressable {...hoverTitle(tr("cards.iconLabel.closeImage"), close)} accessibilityRole="button" accessibilityLabel={tr("cards.iconLabel.closeImage")} onPress={onClose} hitSlop={8}
       style={state => ({ position: "absolute", top: inset + (phone ? 8 : 12), right: phone ? 8 : 12, width: phone ? 44 : 36, height: phone ? 44 : 36, borderRadius: 8, alignItems: "center", justifyContent: "center",
-        backgroundColor: state.pressed ? "rgba(255,255,255,0.18)" : (state as { hovered?: boolean }).hovered ? "rgba(255,255,255,0.1)" : zoomsHere() ? "rgba(0,0,0,0.65)" : "transparent" })}>
+        backgroundColor: state.pressed ? "rgba(255,255,255,0.18)" : (state as { hovered?: boolean }).hovered ? "rgba(255,255,255,0.1)" : zooms ? "rgba(0,0,0,0.65)" : "transparent" })}>
       <Icon name="X" size={phone ? 22 : 18} color="#ffffff" />
     </Pressable>
     {draw && <View style={{ position: "absolute", left: 0, right: 0, bottom: 24, alignItems: "center" }}>
