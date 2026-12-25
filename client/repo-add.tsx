@@ -6,11 +6,13 @@ import { SubmitScope, text, type Theme } from "./kit";
 import { AddRow, SubBody } from "./settings-rows";
 import { Pressable, Text } from "./text";
 import { View } from "react-native";
+import { isRepo } from "../shared/forge";
 
 /**
  * The last row of a list that shows only the repositories (or projects) set differently (Settings → Pull requests,
  * Dispatch): it opens to a search over the others, a page at a time, and a press picks one. `typed`: takes a repository
- * Follow-up hasn't seen, and says why what was typed can't be used.
+ * Follow-up hasn't seen, and says why what was typed can't be used (Enter then picks nothing; a press on
+ * a match still does).
  */
 type Props = { theme: Theme; compact: boolean; id: string; label: string; repos: readonly string[]; onPick: (repo: string) => void; typed?: (repo: string) => string | null; /** The list is projects. */ projects?: boolean };
 export function RepoAdd({ id, label, onPick, ...p }: Props) {
@@ -22,13 +24,14 @@ function Search({ theme, compact, repos, typed, projects = false, pick }: Omit<P
   const [q, setQ] = useState("");
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   const found = repos.filter(r => words.every(w => r.toLowerCase().includes(w)));
-  const own = typed && q.trim() && !repos.includes(q.trim()) ? q.trim() : null;
+  // A word that finds something is a search; a whole name, or one that finds nothing, is a repository to take or refuse.
+  const own = typed && q.trim() && !repos.includes(q.trim()) && (isRepo(q.trim()) || !found.length) ? q.trim() : null;
   const problem = own ? typed!(own) : null;
   const rows = own && !problem ? [...found, own] : found;
   const page = usePagedList({ items: rows, resetKey: q, size: 8, theme, compact, noun: projects ? "projects" : "repositories" });
   const search = tr(projects ? "settings.repos.searchProjects" : "settings.repos.search");
   return <SubBody theme={theme} compact={compact}>
-    <SubmitScope enabled={rows.length === 1} onSubmit={() => pick(rows[0]!)}>
+    <SubmitScope enabled={rows.length === 1 && !problem} onSubmit={() => pick(rows[0]!)}>
       <Field accessibilityLabel={search} value={q} onChangeText={setQ} placeholder={search} placeholderTextColor={c.foregroundMuted} autoCapitalize="none" autoCorrect={false}
         style={{ minHeight: compact ? 44 : 32, paddingHorizontal: 10, borderRadius: 6, borderWidth: 1, borderColor: c.border, color: c.foreground, fontSize: compact ? 15 : 13, backgroundColor: c.surface0 }} />
     </SubmitScope>

@@ -100,9 +100,10 @@ export function SubBody({ theme, compact, children, testID, plain = false }: Loo
 }
 
 /** What few people change: `title` names what is inside, `changed` how many of them aren't as they came. */
-export function MoreRow({ theme, compact, id, title, changed = 0, warn = false, sub = false, children }: Look & { id: string; title: string; changed?: number; /** The title says something is wrong. */ warn?: boolean; /** Under another row, at its options' indent. */ sub?: boolean; children: ReactNode }) {
+export function MoreRow({ theme, compact, id, title, changed = 0, warn = false, sub = false, flat = false, children }: Look & { id: string; title: string; changed?: number; /** The title says something is wrong. */ warn?: boolean; /** Under another row, at its options' indent. */ sub?: boolean; /** Its rows stand there without the fold. */ flat?: boolean; children: ReactNode }) {
   const c = theme.colors; const t = text(c, compact); const tr = useText();
   const { open, toggle } = useFold(id, false);
+  if (flat) return <>{children}</>;
   const news = changed ? tr("settings.rows.changed", { count: changed }) : null;
   return <View style={{ borderTopWidth: 1, borderTopColor: c.border }}>
     <FoldButton open={open} onToggle={toggle} label={news ? `${title}, ${news}` : title} theme={theme} chevron="end"
