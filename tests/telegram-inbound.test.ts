@@ -660,7 +660,9 @@ test("inbound: an agent's answer to a question asked on Telegram goes to the Ass
   const told: string[] = [];
   const answers = new AnswersBack({ directory: join(root, "requests"), tell: async text => { told.push(text); }, name: async () => "acme checkout" });
   t.after(() => answers.stop());
-  requests.onChange = () => { void requests.list().then(list => answers.changed(list)); };
+  let answered: Promise<unknown> = Promise.resolve();
+  trackPersistence(root, { flush: async () => { await answered; } }); // it saves what it told, also after the test's last look
+  requests.onChange = () => { answered = Promise.all([answered, requests.list().then(list => answers.changed(list))]); };
 
   fake.push(text("ask the checkout agent if the rounding fix is ready"));
   await until(() => delivered.length === 1, "the message reaches the Assistant");
