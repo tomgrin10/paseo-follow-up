@@ -1320,7 +1320,7 @@ export default function contribute(host: PluginServerContext) {
    * a-new-worker-starts-once-the-old-one-exits: set while the previous worker still holds the lock (Store.lock waits
    * for it). Not an error: RPCs answer with it at once instead of waiting, and the worker starts when the lock frees.
    */
-  let waiting: string | null = null;
+  let waiting: string | null = null, lockHeld = false;
   let hookError: string | null = null;
   /**
    * 1.3.0-beta.2: tracking is invisible. Once, back up state.json, then follow every known workspace with auto-send on.
@@ -1410,7 +1410,7 @@ export default function contribute(host: PluginServerContext) {
     await fleet.load();
     // The store releases its own claim (invariant 380); stop never reads a release start-up may not have handed back yet.
     await store.lock({ onWait: pid => { waiting = `Waiting for the previous Follow-up worker to exit${pid ? ` (pid ${pid})` : ""}.`; } });
-    waiting = null; toolsInstance.hold();
+    waiting = null; lockHeld = true; toolsInstance.hold();
     // Before anything ticks: which repositories are No review (agentMerges), so the first tick after a restart is already quiet.
     await prWorkflow.read();
     // And whose repositories are the developer's own (the default's "No review in your own repos"): gh's local
@@ -2459,7 +2459,7 @@ export default function contribute(host: PluginServerContext) {
     if (stopped) inbound.stop(); else void inbound.start();
     return inbound;
   });
-  const telegram = new TelegramChannel({ directory: join(directory, "telegram"), secretsDirectory: join(paseoHome, "secrets"), log: telegramLog,
+  const telegram = new TelegramChannel({ mine: () => lockHeld, directory: join(directory, "telegram"), secretsDirectory: join(paseoHome, "secrets"), log: telegramLog,
     onMessage: async m => (await telegramInbound()).message(m), onPress: async p => (await telegramInbound()).press(p) });
   /** Who says something on a line, for the Assistant when the developer replies to it (everything-goes-to-the-assistant). Null, or its own id: the Assistant. */
   const lineAuthor = async (agentId: string | null, title?: string | null): Promise<ChannelAuthor> => {
@@ -2551,7 +2551,9 @@ export default function contribute(host: PluginServerContext) {
     throw new Error(`The Assistant runs on ${fleet.record()?.assistantLabel || "another host"}. Set this up there, in Follow-up's settings under Agents. Nothing was read or saved here.`);
   };
   handle(rpc.telegramStatusRpc, async () => telegram.status());
+  // a-line-waits-for-the-lock: what changes or starts a line waits for this worker's lock; the status answers meanwhile.
   handle(rpc.telegramActRpc, async ({ action, secret_file, who, enable_redaction, enable_reactions, enable_questions, rules }) => {
+    await requireReady();
     if (action === "connect") { if (!secret_file) throw new Error("Connect needs secret_file: the file Attach Secrets wrote for the bot token."); await lineGoesHere(telegram); return telegram.connect(secret_file); }
     if (action === "redaction") return telegram.setRedaction({ enable_redaction, rules });
     if (action === "reactions") { if (enable_reactions === undefined) throw new Error("Reactions needs enable_reactions: true or false."); return telegram.setReactions(enable_reactions); }
@@ -2566,8 +2568,9 @@ export default function contribute(host: PluginServerContext) {
   };
   // telegram_send (docs/channels.md#outbound): to a paired person (by name, else the only one; several
   // and no name: refused, a-line-answers-the-person-who-asked), once per key. A reply to it goes to the Assistant, with what it answers.
-  handle(rpc.telegramTokenRpc, async ({ text }) => { await lineGoesHere(telegram); return { paste: await telegram.paste(text), status: await telegram.status() }; });
+  handle(rpc.telegramTokenRpc, async ({ text }) => { await requireReady(); await lineGoesHere(telegram); return { paste: await telegram.paste(text), status: await telegram.status() }; });
   handle(rpc.telegramSendRpc, async ({ text, key, to, images, decisions }, context) => {
+    await requireReady(); // it builds inbound, whose files are the previous worker's until this one has the lock
     const paired = await telegram.chats();
     const { chatId } = (await import("./server/telegram-people")).personFor(to, paired);
     const inbound = await telegramInbound(); // someone is paired, so a bot is connected: inbound loads now if it hasn't
@@ -2599,7 +2602,7 @@ export default function contribute(host: PluginServerContext) {
   let slackKept: import("./server/slack").SlackChannel | null = null;
   let slackMade: Promise<import("./server/slack").SlackChannel> | null = null;
   const slackChannel = (): Promise<import("./server/slack").SlackChannel> => slackMade ??= import("./server/slack").then(({ SlackChannel, gitFirstName }) => slackKept = new SlackChannel({
-    directory: join(directory, "slack"), secretsDirectory: join(paseoHome, "secrets"), log: telegramLog,
+    mine: () => lockHeld, directory: join(directory, "slack"), secretsDirectory: join(paseoHome, "secrets"), log: telegramLog,
     onMessage: async m => (await slackInbound()).message(m), onPress: async p => (await slackInbound()).press(p),
     ffmpeg: () => slackFfmpegReady(), suggestName: gitFirstName,
     onPaired: async m => (await slackInbound()).greet(m),
@@ -2760,6 +2763,7 @@ export default function contribute(host: PluginServerContext) {
   /** Start or stop the line to match its switch: at start (once this worker is the one) and on every switch change. */
   let slackSyncing: Promise<void> = Promise.resolve();
   const slackSync = () => slackSyncing = slackSyncing.then(async () => {
+    await ready; // the switch can turn on while the previous worker still has the line
     if (stopped || loadError) return;
     if (await gate("slack:run")) {
       (await slackChannel()).start();
@@ -2775,7 +2779,7 @@ export default function contribute(host: PluginServerContext) {
       await line.stop();
     }
   }).catch(error => telegramLog(`slack: ${String((error as Error)?.message ?? error).slice(0, 200)}`));
-  void ready.then(() => slackSync(), () => undefined);
+  void slackSync();
   /** The line, only while its switch is on: a call while off gets the switch's words and reads nothing. */
   const slackOn = async () => {
     if (!await gate("slack:run")) throw new Error(featureOffMessage("slack"));
@@ -2783,7 +2787,7 @@ export default function contribute(host: PluginServerContext) {
   };
   handle(rpc.slackStatusRpc, async () => (await slackOn()).status());
   handle(rpc.slackActRpc, async ({ action, app_token_file, bot_token_file, user, name }) => {
-    const line = await slackOn();
+    await requireReady(); const line = await slackOn();
     if (action === "connect") {
       if (!app_token_file || !bot_token_file) throw new Error("Connect needs app_token_file and bot_token_file: the files request_secrets wrote for SLACK_APP_TOKEN and SLACK_BOT_TOKEN.");
       await lineGoesHere(line);
@@ -2797,11 +2801,11 @@ export default function contribute(host: PluginServerContext) {
     return line.disconnect();
   });
   // Settings' two boxes: the text goes to the line for this one call and is never logged or answered back.
-  handle(rpc.slackTokenRpc, async ({ text, box }) => { const line = await slackOn(); if (text !== null) await lineGoesHere(line); const paste = text === null ? (await line.forget(box), null) : await line.paste(text, box); line.start(); return { paste, status: await line.status() }; });
+  handle(rpc.slackTokenRpc, async ({ text, box }) => { await requireReady(); const line = await slackOn(); if (text !== null) await lineGoesHere(line); const paste = text === null ? (await line.forget(box), null) : await line.paste(text, box); line.start(); return { paste, status: await line.status() }; });
   // slack_send (docs/channels.md#slack-conversation): in the thread of the developer's newest DM, or the one
   // `thread` names, once per key. A reply there goes to the Assistant, with what it answers.
   handle(rpc.slackSendRpc, async ({ text, key, thread, decisions }, context) => {
-    const line = await slackOn();
+    await requireReady(); const line = await slackOn(); // as telegram_send: it builds inbound
     if (!(await line.status()).connected) throw new Error("Slack isn't connected. slack_act { action: \"connect\" } sets it up.");
     const actor = actorOf(context), inbound = await slackInbound();
     if (thread && !await inbound.knows(thread)) throw new Error(`No Slack thread ${thread} on this line. thread is the id in the message's "Slack thread" line; leave it out for the thread of their newest message.`);
