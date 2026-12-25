@@ -6,7 +6,7 @@ import { sourceFace } from "../shared/source-display";
 import { openFold } from "./fold";
 import { Lined, MoreRow, OpenRow, Row, SubBody, SubRow, ChipGroup } from "./settings-rows";
 import type { Tr } from "../shared/i18n";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import { openLinkQuietly } from "./open-link";
 import { PagedRows } from "./paged-list";
 import { View } from "react-native";
@@ -15,7 +15,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pressable, Text } from "./text";
 import { Button, IconButton, Switch, errorText, text, type Theme } from "./kit";
 import { withAlpha } from "./theme";
-import { CompassReadNow, compassKey, type CompassView } from "./compass-settings";
+import { CompassReadNow, Warning, compassKey, type CompassView } from "./compass-settings";
 import { briefSettingsRpc, briefSourcesRpc, setBriefPlanRpc, setBriefSettingsRpc, setBriefSourcesRpc } from "../shared/contracts";
 import { ASK_COST, GITHUB_SOURCE, PASEO_SOURCE, inputRole, type BriefSource, type SourcesChange, type SourcesView } from "../shared/brief-sources";
 import { ASK } from "../shared/ask";
@@ -199,18 +199,6 @@ export function EndpointRow({ sources, theme, compact }: Look & { sources: Sourc
 const MONO = { fontFamily: "ui-monospace, Menlo, monospace", fontSize: 11 } as const;
 /** 24-hour time, like the sweep's "07:00". */
 const clock = (iso: string) => dateText(new Date(iso), [], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-
-/** An amber line: the icon stays beside the first line, the text wraps under itself, an action follows it. */
-function Warning({ text: line, action, theme, compact }: { text: string; action?: ReactNode; theme: Theme; compact: boolean }) {
-  const c = theme.colors; const t = text(c, compact);
-  return <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6 }}>
-    <View style={{ paddingTop: compact ? 4 : 3 }}><Icon name="TriangleAlert" size={12} color={c.statusWarning} /></View>
-    <View style={{ flex: 1, minWidth: 0, flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 8 }}>
-      <Text style={[t.meta, { color: c.statusWarning, flexShrink: 1 }]}>{line}</Text>
-      {action}
-    </View>
-  </View>;
-}
 
 /** A due date in the screen's voice: today, tomorrow, else "Tue 3 Mar". */
 function dueText(due: string): string {
