@@ -358,7 +358,8 @@ const AGENT_OBJECTS = {
   landed_closes: "setLandedCloseSettings",
   task_updates: "setTaskUpdateSettings",
 } as const satisfies Record<string, keyof AgentsStore>;
-export function agentsAdapter(store: AgentsStore, after?: () => void): SyncAdapter {
+/** `after`: the switches were written past `follow.set-feature`, so the worker's own copies of them are read again. */
+export function agentsAdapter(store: AgentsStore, after?: () => Promise<void> | void): SyncAdapter {
   const switches = Object.keys(AGENT_SWITCHES) as (keyof typeof AGENT_SWITCHES)[];
   const objects = Object.keys(AGENT_OBJECTS) as (keyof typeof AGENT_OBJECTS)[];
   return {
@@ -385,7 +386,7 @@ export function agentsAdapter(store: AgentsStore, after?: () => void): SyncAdapt
           if (value && typeof value === "object") await store[set](value as never);
         }
       }
-      after?.();
+      await after?.();
     },
   };
 }

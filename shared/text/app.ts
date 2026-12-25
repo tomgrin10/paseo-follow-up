@@ -169,6 +169,7 @@ export default texts(() => ({
       showsAs: ["Follow-up shows as", "Settings → Display → Sidebar and setup: one row with buttons, or a row each."],
       aRowEach: ["A row each", "The other choice: Catch up, Dispatch and Pull requests get rows of their own."],
       itsButtons: ["Its buttons", "Which buttons Follow-up's one row has."],
+      offNow: ["Off for now, so not shown: {{rows}}.", "Under Its buttons or Its rows. {{rows}} names the ticked ones whose feature is switched off (Dispatch, Pull requests), so the sidebar leaves them out."],
       itsRows: ["Its rows", "Which rows Follow-up has, while each is a row of its own."],
       oneRow: ["One row with buttons",
         "Switch in Settings → Display → Sidebar: puts Follow-up's sidebar entries on a single row, the other rows becoming buttons on it."],

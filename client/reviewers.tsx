@@ -142,7 +142,7 @@ export function ReviewerSettings({ theme, compact = false }: { theme: Theme; com
   if (query.isPending) return <SettingsSkeleton rows={2} control="none" c={theme.colors} label={tr("settings.reviewers.loadingReviewers")} />;
   if (query.error || !data) return <SettingsCard><SettingsAction label="Couldn't load reviewers" hint={query.error ? errorText(query.error) : undefined} actionLabel="Retry" onPress={() => void query.refetch()} /></SettingsCard>;
   const { defaults, repos } = data.config;
-  const all = [...new Set([...data.repos, ...Object.keys(repos)])];
+  const all = [...new Set([...data.repos, ...Object.keys(repos), ...kept])];
   const own = all.filter(r => (repos[r] ?? []).length > 0 || kept.includes(r)).sort((a, b) => a.localeCompare(b));
   return <RowsCard theme={theme}>
     <OpenRow {...look} id="reviewers.everywhere" title={tr("settings.reviewers.everywhere")} line={defaults.length ? repoSummary(defaults, []) : tr("settings.reviewers.nobody")}>

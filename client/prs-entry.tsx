@@ -2,9 +2,9 @@ import { useSyncExternalStore } from "react";
 import { type PluginClientContext, type PluginSidebarItemProps } from "@getpaseo/plugin/client";
 import { useRoutedRpc as useRpc } from "./fleet";
 import { OwnedSidebarRow } from "./sidebar-mark";
-import { Switch, type Theme } from "./kit";
+import type { Theme } from "./kit";
 import { hashKey, replaceEqualDeep, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { SubRow } from "./settings-rows";
+import { SwitchRow } from "./settings-rows";
 import { Text } from "./text";
 import { useText } from "./i18n";
 import { displayValues, subscribeDisplay } from "./display-store";
@@ -157,11 +157,8 @@ export function PrsSettings({ theme, compact }: { theme: Theme; compact: boolean
   // The page's own Display menu has the same choice (client/prs-display.tsx).
   const [sidebar, setSidebar] = useViewChoice<string | null>("prs_sidebar", null);
   const look = { theme, compact, lead: true };
-  const on = useFeatureOn("prs");
   return <>
     <FeatureSwitch id="prs" look={look} />
-    {on && <SubRow {...look} label={tr("settings.prsPage.hideSidebar")} hint={tr("settings.prsPage.hideSidebarHint")}>
-      <Switch theme={theme} compact={compact} label="" accessibilityLabel={tr("settings.prsPage.hideSidebar")} value={sidebar === "hidden"} onChange={hide => setSidebar(hide ? "hidden" : null)} />
-    </SubRow>}
+    <SwitchRow {...look} label={tr("settings.prsPage.hideSidebar")} hint={tr("settings.prsPage.hideSidebarHint")} value={sidebar === "hidden"} onChange={hide => setSidebar(hide ? "hidden" : null)} />
   </>;
 }
