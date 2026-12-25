@@ -92,6 +92,30 @@ test("a write waits for GitHub's own answer on who can see the repository: none 
   const g = github(ONLY); g.state.down.set("alice", () => json(401, {})); assert.equal(await g.writes("acme/both"), "carol");
 });
 
+test("a repository settled before keeps its account while an earlier one can't answer, and is asked about again at the next write", async () => {
+  const limited = () => new Response("{}", { status: 403, headers: { "retry-after": "60" } });
+  const failures: [string, (g: ReturnType<typeof github>) => void][] = [
+    ["a limit", g => g.state.down.set("alice", limited)], ["no network", g => g.state.down.set("alice", () => { throw new Error("fetch failed"); })],
+  ];
+  const send = (g: ReturnType<typeof github>) => g.since(() => g.api.graphql("acme/ops", REPLY, { thread: "acme/ops" }));
+  for (const [name, set] of failures) {
+    const g = github({ ...ONLY }); await g.read("acme/ops");
+    assert.deepEqual(await send(g), ["alice acme/ops", "carol write"]);
+    g.state.now += 11 * 60_000; set(g);
+    assert.deepEqual(await send(g), ["alice acme/ops", "carol write"], `${name}: goes out as carol, once`);
+    // Two minutes on, well inside PIN_REPROBE_MS: the failed look didn't count, so alice is asked again.
+    g.state.now += 2 * 60_000; g.state.down.clear(); g.state.sees["acme/ops"] = ["alice", "carol"];
+    assert.deepEqual(await send(g), ["alice acme/ops", "alice write"], `${name}: alice can see it now`);
+  }
+  // gh without a token for alice: her cached one was refused, and gh gives no other.
+  const t = github({ ...ONLY }); await t.read("acme/ops"); await send(t);
+  t.state.now += 11 * 60_000; t.state.noToken.add("alice"); t.state.down.set("alice", () => json(401, {}));
+  assert.deepEqual(await send(t), ["alice acme/ops", "carol write"]);
+  // Only read as carol, never settled: a guess, so nothing goes out.
+  const g = github({ ...ONLY }); await g.read("acme/ops"); g.state.now += 11 * 60_000; g.state.down.set("alice", limited); g.state.now += 60_000;
+  assert.deepEqual(await g.since(() => assert.rejects(g.api.graphql("acme/ops", REPLY, { thread: "acme/ops" }), UnsettledError)), ["alice acme/ops"]);
+});
+
 test("a merge whose account can't be told says that nothing was sent, not that GitHub may have it", async () => {
   const github = new Github(async () => { throw new UnsettledError("None of the GitHub accounts signed in here can see acme/app. Nothing was sent."); });
   await assert.rejects(github.retarget({ repo: "acme/app", number: 7 }, "main"), (e: GithubWriteError) => e instanceof GithubWriteError && !e.uncertain && /can see acme\/app/.test(e.message));

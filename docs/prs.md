@@ -357,7 +357,8 @@ fixed order, the login equal to the owner first, then by name.
   repositories of an owner are one per account (`groups`), and a repository that came back empty is asked by itself next.
 - A write goes out as the first account in order that can see the repository (`settle`). When the reads found a later
   one, the ones before it are asked first (`repos/<owner>/<name>`, at most every `PIN_REPROBE_MS`); the answer is kept for the
-  reads too. If GitHub doesn't say, nothing is sent and the error says so. A write is never tried again as another account.
+  reads too. If GitHub doesn't say, a repository settled before keeps its account and the next write asks again; for any
+  other nothing is sent and the error says so. A write is never tried again as another account.
   Seeing is all that is asked: on a public repository the first account writes, also when only a later one may merge.
 
 Every worker read shares that one client (`githubApi()`): PR polling, the deploy probe's ancestry compare

@@ -372,7 +372,11 @@ export function httpApi(o: { usage?: GithubUsage; setup?: Pick<GithubSetup, "cur
     for (const account of at > 0 ? order.slice(0, at) : order) {
       try { await call(`@${account}`, repo, `${base}/repos/${repo}`, { method: "GET" }); } catch (error) {
         // Only GitHub's own no says an account can't see it; a limit, no network or a gh without an answer doesn't.
-        if (!deniedError(error) || error instanceof GithubAuthError && error.noToken) throw unsettled(error);
+        if (!deniedError(error) || error instanceof GithubAuthError && error.noToken) {
+          // Settled before: that answer stands while this account can't say (its spent limit would stop every write here), and the next write asks again.
+          if (at > 0 && known!.settledAt > -Infinity) return `@${known!.account}`;
+          throw unsettled(error);
+        }
         continue;
       }
       keep(repo, account, true, undefined, now()); return `@${account}`;

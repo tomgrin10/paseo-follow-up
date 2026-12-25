@@ -9,7 +9,7 @@
    next; a kept account that is denied heals (the others are asked in order, at most once per `PIN_REPROBE_MS`). A write
    (gh CLI, thread replies, reviews, issues) goes out once, as the first in order that can see the repository
    (`settle`, `tokenFor`, `ghWriteEnvironment`): GitHub is asked first when the reads only guessed, and nothing is sent
-   while it can't be told. Onboarding's GitHub check names every account. 2026-12-10, on 2.8.0-beta.0: the page
+   while it can't be told, unless this process settled the repository before: then that account stands. Onboarding's GitHub check names every account. 2026-12-10, on 2.8.0-beta.0: the page
    showed another account's PRs from one read to the next; a failed account's rows vanished and an empty status fell
    back to the active account. 2026-12-25: one account was kept for a whole owner, so with two that see different
    repositories of it a read failed for up to 10 minutes, and a write could go out as the wrong person. Guarded by
