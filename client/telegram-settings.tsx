@@ -18,7 +18,7 @@ import { openLinkQuietly } from "./open-link";
 import { telegramActRpc, telegramStatusRpc, telegramTokenRpc } from "../shared/contracts";
 import type { TelegramPaste, TelegramStatus } from "../shared/channel";
 import { inTurn, pasted } from "./in-turn";
-import { Elsewhere, LineOn, Link, Step, copy, fieldStyle, lineKey, type Kit, type Place } from "./slack-settings";
+import { Elsewhere, LineOn, Link, Step, copy, fieldStyle, lineKey, useReadFailure, type Kit, type Place } from "./slack-settings";
 
 const TELEGRAM = "telegram-status";
 /** While a code waits to be sent, and while the line retries. */
@@ -66,7 +66,7 @@ function TelegramCard({ theme, compact, place, host, lead, others }: { theme: Th
       return s.code?.state === "open" ? SOON_MS : s.transport.failures || s.transport.state === "conflict" ? POLL_MS : false;
     },
   });
-  const s = status.data ?? null;
+  const s = status.data ?? null, why = useReadFailure(status);
   const change = useMutation({
     mutationFn: (input: Parameters<typeof act>[0]) => act(input),
     onSuccess: next => cache.setQueryData(KEY, next),
@@ -86,15 +86,15 @@ function TelegramCard({ theme, compact, place, host, lead, others }: { theme: Th
   const works = !!lead || !!s?.connected && (!!s.paired.length || refused);
   const offline = !!host && !host.rpc;
   // Before its first read it is in neither, so it never stands under Add and then moves away from under a press.
-  if (works !== (place === "connected") || !works && !offline && status.isPending) return null;
+  if (works !== (place === "connected") || !works && !offline && status.isPending && why === null) return null;
   const name = tr("telegram.section"), id = lead ? `brief.telegram:${host!.hostId}` : "brief.telegram";
   // A bot nobody pressed Start with answers no one yet: never a green dot.
   const unfinished = place === "add" && !!s?.connected && !trouble;
   const look = { theme, compact };
   return <OpenRow {...look} id={id} testID="telegram-row" title={lead ? tr("telegram.host.title", { app: name, host: host!.label }) : name} mark={<Icon name="Send" size={15} color={c.foreground} />}
-    line={offline ? tr("telegram.host.offline", { app: name, host: host!.label }) : s?.connected ? [telegramStatusLine(s, tr, rival?.label), unfinished && tr("settings.connections.oneStepLeft")].filter(Boolean).join(" · ") : status.error ? `${tr("telegram.readFailed")} ${errorText(status.error)}` : tr("telegram.startHint")} tone={offline || trouble || status.error ? "warn" : s?.connected && !unfinished ? "ok" : null}
-    controls={!offline && status.error && <Button {...look} title={tr("telegram.setup.retry")} onPress={() => void status.refetch()} />}
-    opener={place === "add" && !offline && !status.error && <Button {...look} title={tr("telegram.startAction")} accessibilityLabel={`${tr("telegram.startAction")}: ${name}`} onPress={() => openFold(id)} testID="telegram-set-up" />}>
+    line={offline ? tr("telegram.host.offline", { app: name, host: host!.label }) : s?.connected ? [telegramStatusLine(s, tr, rival?.label), unfinished && tr("settings.connections.oneStepLeft")].filter(Boolean).join(" · ") : why !== null ? `${tr("telegram.readFailed")} ${why}` : tr("telegram.startHint")} tone={offline || trouble || why !== null ? "warn" : s?.connected && !unfinished ? "ok" : null}
+    controls={!offline && why !== null && <Button {...look} title={tr("telegram.setup.retry")} loading={status.isFetching} onPress={() => void status.refetch()} />}
+    opener={place === "add" && !offline && why === null && <Button {...look} title={tr("telegram.startAction")} accessibilityLabel={`${tr("telegram.startAction")}: ${name}`} onPress={() => openFold(id)} testID="telegram-set-up" />}>
     {host && !lead && !offline && <SubBody {...look}><LineOn kit={kit} host={host} app={name} /></SubBody>}
     {s && !s.connected && !offline && <View testID="telegram-steps">
       <Step kit={kit} n={1} title={tr("telegram.setup.make")} hint={tr("telegram.setup.makeHint")} state="now">

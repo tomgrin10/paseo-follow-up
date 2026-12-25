@@ -26,6 +26,12 @@ import { inTurn } from "./in-turn";
 
 const SLACK = "slack-status";
 /** A line's status in the cache: with several hosts, each its own. */
+/** Why the last read failed, or null. Kept while Retry runs: a query with nothing read yet looks unread again then, and its row would go. */
+export function useReadFailure(q: { error: unknown; data: unknown; errorUpdateCount: number }): string | null {
+  const last = useRef("");
+  if (q.error) last.current = errorText(q.error);
+  return q.error || !q.data && q.errorUpdateCount ? last.current : null;
+}
 export const lineKey = (line: string, host: LineHost | null) => ["follow-up", line, ...(host ? [host.hostId] : [])];
 /** While something is about to change by itself (connecting, waiting for the code), and while the line retries. */
 const SOON_MS = 1_500, POLL_MS = 5_000;
@@ -85,7 +91,7 @@ function SlackCard({ theme, compact, place, host, lead, reads }: { theme: Theme;
       return s.transport.state === "backoff" || s.aacVoice === null ? POLL_MS : false;
     },
   });
-  const s = status.data ?? null;
+  const s = status.data ?? null, why = useReadFailure(status);
   const change = useMutation({
     mutationFn: (input: Parameters<typeof act>[0]) => act(input),
     onSuccess: next => cache.setQueryData(KEY, next),
@@ -109,8 +115,9 @@ function SlackCard({ theme, compact, place, host, lead, reads }: { theme: Theme;
   // Under Add until it answers someone, or its messages are read: the steps never move away while they are followed.
   const works = !!lead || !!reads?.on || !!s?.connected && (!!s.user || refused);
   // Before its first read it is in neither, so it never stands under Add and then moves away from under a press.
-  if (works !== (place === "connected") || !works && !offline && on && status.isPending) return null;
+  if (works !== (place === "connected") || !works && !offline && on && status.isPending && why === null) return null;
   const id = lead ? `brief.slack:${host!.hostId}` : "brief.slack";
+  const failed = on && !offline && why !== null;
   // Connected and answering nobody yet: one step is left, so never a green dot.
   const unfinished = place === "add" && on && !!s?.connected;
   const said = [on && s?.connected ? slackStatusLine(s, tr) : null, unfinished && s.transport.state === "connected" && tr("settings.connections.oneStepLeft"), reads?.line].filter(Boolean).join(" · ");
@@ -118,14 +125,13 @@ function SlackCard({ theme, compact, place, host, lead, reads }: { theme: Theme;
   // With messages to read there too, the row opens on its two choices and turns neither on.
   const setUp = () => { openFold(id); if (!on && !reads) feature.set(true); };
   return <OpenRow theme={theme} compact={compact} id={id} testID="slack-row" title={lead ? tr("telegram.host.title", { app: name, host: host!.label }) : name}
-    mark={<Icon icon={BRAND_ICONS.slack} size={15} color={c.foreground} />} line={offline ? tr("telegram.host.offline", { app: name, host: host!.label }) : said || tr("settings.connections.slackGives")}
-    tone={offline ? "warn" : !said ? null : refused || reads?.bad || lost || s?.transport.failures ? "warn" : spinning || unfinished ? null : "ok"}
-    controls={spinning && <Spinner color={c.foregroundMuted} size={14} label={slackStatusLine(s, tr)} />}
-    opener={place === "add" && !offline && <Button theme={theme} compact={compact} title={tr("telegram.startAction")} accessibilityLabel={`${tr("telegram.startAction")}: ${name}`} loading={feature.busy} onPress={setUp} testID="slack-set-up" />}>
+    mark={<Icon icon={BRAND_ICONS.slack} size={15} color={c.foreground} />} line={offline ? tr("telegram.host.offline", { app: name, host: host!.label }) : failed ? tr("slack.readFailed", { why: why! }) : said || tr("settings.connections.slackGives")}
+    tone={offline || failed ? "warn" : !said ? null : refused || reads?.bad || lost || s?.transport.failures ? "warn" : spinning || unfinished ? null : "ok"}
+    controls={failed ? <Button theme={theme} compact={compact} title={tr("telegram.setup.retry")} loading={status.isFetching} onPress={() => void status.refetch()} testID="slack-retry" /> : spinning && <Spinner color={c.foregroundMuted} size={14} label={slackStatusLine(s, tr)} />}
+    opener={place === "add" && !offline && !failed && <Button theme={theme} compact={compact} title={tr("telegram.startAction")} accessibilityLabel={`${tr("telegram.startAction")}: ${name}`} loading={feature.busy} onPress={setUp} testID="slack-set-up" />}>
     {host && !lead && !offline && <SubBody theme={theme} compact={compact}><LineOn kit={kit} host={host} app={name} /></SubBody>}
     {!offline && <FeatureSwitch id="slack" host={host} label={tr("settings.connections.slackLine")} look={{ theme, compact }} />}
     {on && !offline && <>
-      {status.error && <SubBody theme={theme} compact={compact}><Text style={[t.label, { color: readable(c.statusDanger, c) }]}>{tr("slack.readFailed", { why: errorText(status.error) })}</Text></SubBody>}
       {s && !s.connected && !lead && <View testID="slack-steps">
         <Step kit={kit} n={1} title={tr(started ? "slack.setup.created" : "slack.setup.title")} hint={started ? null : tr("slack.setup.createHint")} state={started ? "done" : "now"}>
           {!started && s.setup && <CreateApp kit={kit} setup={s.setup} act={act} />}

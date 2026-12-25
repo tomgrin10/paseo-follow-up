@@ -70,17 +70,17 @@ async function slackSettingsShots({ shoot, call, out }) {
     await page.waitForTimeout(600);
   };
   /** One state in every size. `marks`: what to look at. `act`: what a person does on the page first. `top`: what to scroll to, when it isn't the section's heading. */
-  const state = async (name, waitFor, marks, act, after, top = null) => {
+  const state = async (name, waitFor, marks, act, after, top = null, more = {}) => {
     for (const [device, vp, themes] of [["1440", DESKTOP, ["light", "dark"]], ["phone", PHONE, ICON.includes(name) ? ["light", "dark"] : ["dark"]]]) for (const theme of themes) {
       const shot = `slack-settings-${name}-${device}-${theme}`;
       await shoot(shot, vp, theme, async page => {
-        await open(page, vp, waitFor, name === "off");
+        await open(page, vp, waitFor, name === "off" || name === "read-failed");
         if (act) await act(page);
         // The sections above may still have grown: the section's heading at the top again, whatever the step did.
         await (top ? id(top)(page) : visible(page.getByText("Slack", { exact: true }))).evaluate(el => el.scrollIntoView({ block: "start" }));
         await page.waitForTimeout(300);
         results.push({ shot, ok: !(await overflow(page)) && (name === "checking" || !(await leaks(page))), boxes: await pixels(page, marks) });
-      }, { noWide: true });
+      }, { noWide: true, ...more });
       if (after) await after();
     }
   };
@@ -130,7 +130,7 @@ async function slackSettingsShots({ shoot, call, out }) {
     const both = await call("follow.slack-token", { box: "bot", text: fake.botToken });
     if (!both.paste.ok) fail(`slack-settings: the bot token was refused (${both.paste.problem})`);
     await until(async () => (await status()).transport.state === "connected" && (await status()).code?.state === "open", "connected, with a code");
-    await state("code", "Say hello", [id("slack-app-icon"), id("slack-row"), id("slack-code"), id("slack-code-open")]);
+    await state("code", "one step left", [id("slack-app-icon"), id("slack-row"), id("slack-code"), id("slack-code-open")]);
     const { code } = (await status()).code;
     fake.push("events_api", dmEvent(code === "AAAAAA" ? "BBBBBB" : "AAAAAA", { user: "U0STRANGER9" }));
     await until(async () => (await status()).code.left === 4, "the wrong code counted");
@@ -190,6 +190,13 @@ async function slackSettingsShots({ shoot, call, out }) {
       await id("slack-box-app")(page).evaluate(el => el.scrollIntoView({ block: "start" }));
       results.push({ shot: "slack-settings-both-1440-light", ok: tokens.app === "kept" && tokens.bot === "kept" && !(await overflow(page)) && !(await leaks(page)), boxes: await pixels(page, [id("slack-box-app"), id("slack-box-bot")]) });
     }, { noWide: true });
+    // The page can't read the status: the row says so with a retry, and never offers to set Slack up again. The page's
+    // own question goes to a name the worker doesn't have, so what comes back is a real refusal, with plainer words.
+    await state("read-failed", "Couldn't read the Slack line", [id("slack-row"), id("slack-retry")], null, null, null, { ws: ws => {
+      const server = ws.connectToServer();
+      ws.onMessage(m => server.send(typeof m === "string" ? m.replaceAll("follow.slack-status", "follow.slack-gone") : m));
+      server.onMessage(m => ws.send(typeof m === "string" ? m.replace(/[^"\\]*follow\.slack-gone[^"\\]*/g, "Follow-up is restarting") : m));
+    } });
     // Reconnecting: Slack asks for a refresh and the next open fails.
     fake.fail("apps.connections.open", { error: "ratelimited" }, 5000);
     fake.disconnect("refresh_requested");

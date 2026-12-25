@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { Icon, SettingsSection } from "@getpaseo/plugin/client/ui";
-import { useQueryClient } from "@tanstack/react-query";
+import { useIsFetching, useQueryClient } from "@tanstack/react-query";
 import { GITHUB_SOURCE } from "../shared/brief-sources";
 import { CompassReading, CompassRows, CompassWhen, NewCompassSource, compassChanged, compassKey, useCompassView } from "./compass-settings";
 import { ConnectRows } from "./connect-tools";
 import { FeatureSwitch, useFeature } from "./features";
 import { openFold } from "./fold";
-import { GithubSignIn, useSignIn } from "./github-signin";
+import { GithubSignIn } from "./github-signin";
 import { useText } from "./i18n";
 import { Button, Switch, type Theme } from "./kit";
 import { EndpointRow, InputRows, InputsFoot, PlanRow, ReadTimeRow, SlackReadRows, WhenRows, briefChanged, briefSourcesKey, inputBad, listedInputs, slackInput, slackReadLine, useBriefSettings, useSourcesView } from "./morning-brief-settings";
@@ -18,6 +18,8 @@ import { TelegramSettings } from "./telegram-settings";
 import { WorksWellRows } from "./works-well";
 
 const ANOTHER = "brief.another";
+/** The reads that decide which rows stand under Connected (each query's second key). */
+const FIRST_READS = new Set(["features", "github-signin", "slack-status", "telegram-status", "brief-sources", "compass"]);
 
 /**
  * Settings → Connections (docs/settings.md#connections; the id is `brief`, Sources before 2.11): everything Follow-up is
@@ -38,7 +40,8 @@ export function ConnectionsCategory({ theme, compact }: { theme: Theme; compact:
   // What reading Slack's messages adds to its row: the source's options, or the way to connect it.
   const reads = slack && settings ? { on: slack.on, line: slackReadLine(slack, tr), bad: inputBad(slack), rows: <SlackReadRows {...look} row={slack} view={settings} sources={sources} /> }
     : on ? { on: false, line: null, bad: false, rows: <ConnectRows {...look} only="slack" onConnected={connected} frame={x => <SubBody {...look}>{x}</SubBody>} /> } : null;
-  const github = useSignIn().read;
+  // Until each has answered once, a list that looks empty may only be unread.
+  const unread = useIsFetching({ predicate: q => q.state.status === "pending" && !q.state.errorUpdateCount && FIRST_READS.has(String(q.queryKey[1])) });
   const setup = useStartSetup(openOverseerPanel);
   const [adding, setAdding] = useState(false);
   // Asking for a source turns them on: it would be added and never read.
@@ -46,7 +49,7 @@ export function ConnectionsCategory({ theme, compact }: { theme: Theme; compact:
   const first = !rows.length && !picked && !slack?.on;
   return <>
     <SettingsSection title={tr("settings.connections.connected")} info={tr("settings.hints.connections")}>
-      <RowsCard theme={theme} none={github.isPending ? null : tr("settings.connections.none")}>
+      <RowsCard theme={theme} none={unread ? null : tr("settings.connections.none")}>
         <GithubSignIn {...look} place="connected">
           {reviews && <SubRow {...look} fold="brief.github" label={tr("settings.connections.reviews")} hint={reviews.on && reviews.detail ? reviews.detail : tr("settings.connections.reviewsHint")}>
             <Switch {...look} label="" accessibilityLabel={tr("settings.connections.reviews")} value={reviews.on} onChange={v => sources.change.mutate({ on: { [reviews.id]: v } })} />

@@ -12,7 +12,7 @@ import { OpenRow, Row, SubBody, SubRow } from "./settings-rows";
 import { readable } from "./theme";
 import { notice } from "./toast-store";
 import { openLinkQuietly } from "./open-link";
-import { copy } from "./slack-settings";
+import { copy, useReadFailure } from "./slack-settings";
 import { githubSignInRpc } from "../shared/contracts";
 import { GITHUB_CLI_URL } from "../shared/github-setup";
 import { GITHUB_DEVICE_URL, type GithubSignInView } from "../shared/github-signin";
@@ -22,7 +22,7 @@ const KEY = ["follow-up", "github-signin"] as const;
 const LOOKING_MS = 500, SOON_MS = 1_500, IDLE_MS = 5_000;
 
 /** The login on this computer, read by Connections' section and by the row on Pull requests that leads to it. */
-export function useSignIn() {
+function useSignIn() {
   const call = useRoutedRpc(githubSignInRpc);
   const read = useQuery({
     queryKey: KEY, staleTime: 0, retry: false, refetchOnWindowFocus: true, queryFn: () => call({ action: "read" }),
@@ -53,9 +53,9 @@ export function GithubSignIn({ theme, compact, place, children }: { theme: Theme
   const tr = useText(); const c = theme.colors;
   const { call, read } = useSignIn(); const cache = useQueryClient();
   const act = useMutation({ mutationFn: (action: "check" | "start" | "cancel") => call({ action }), onSuccess: v => cache.setQueryData(KEY, v), onError: e => notice(errorText(e)) });
-  const v = read.data as GithubSignInView | undefined;
+  const v = read.data as GithubSignInView | undefined, why = useReadFailure(read);
   const look = { theme, compact }, mark = <Icon icon={BRAND_ICONS.github} size={15} color={c.foreground} />, title = tr("githubSignIn.section");
-  if (!v) return place === "add" && read.error ? <Row {...look} title={title} mark={mark} tone="warn" line={`${tr("githubSignIn.readFailed")} ${errorText(read.error)}`} controls={<Button theme={theme} compact={compact} title={tr("githubSignIn.again")} onPress={() => void read.refetch()} />} /> : null;
+  if (!v) return place === "add" && why !== null ? <Row {...look} title={title} mark={mark} tone="warn" line={`${tr("githubSignIn.readFailed")} ${why}`} controls={<Button theme={theme} compact={compact} title={tr("githubSignIn.again")} loading={read.isFetching} onPress={() => void read.refetch()} />} /> : null;
   if (!v.login) return null;
   const step = v.step, on = v.login === "on";
   if (on !== (place === "connected")) return null;

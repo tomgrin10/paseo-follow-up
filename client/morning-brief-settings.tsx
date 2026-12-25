@@ -131,11 +131,10 @@ function InputEnd({ row, theme, compact }: Look & { row: BriefSource }) {
 export function InputRows({ rows, view, sources, theme, compact }: Look & { rows: readonly BriefSource[]; view: BriefSettingsView; sources: SourcesState }) {
   const c = theme.colors; const tr = useText(); const look = { theme, compact };
   const { query, change } = sources;
-  const seen = new Set<string>();
   return <PagedRows items={rows as BriefSource[]} theme={theme} compact={compact} noun="sources" row={row => {
     const face = sourceFace(row), ask = row.kind === "ask" && !row.on;
-    // The first of a kind has the plain id, the one Settings search opens.
-    const kind = row.recipe && !seen.has(row.recipe) ? row.recipe : row.id; seen.add(kind);
+    // The first of a kind in the whole list has the plain id, the one Settings search opens, whichever page is drawn.
+    const kind = row.recipe && rows.find(r => r.recipe === row.recipe) === row ? row.recipe : row.id;
     const head = { ...look, title: face.name, mark: <SourceMark theme={theme} face={face} state={row.on ? "ok" : "off"} size={15} color={c.foreground} />, line: [row.recipe && rows.some(r => r !== row && r.recipe === row.recipe) ? row.server : null, inputLine(row, tr)].filter(Boolean).join(" · "), tone: !row.on || row.heldUntil ? null : bad(row) ? "warn" as const : "ok" as const, controls: <InputControls row={row} sources={sources} {...look} /> };
     const inside = ask || bad(row) || row.recipe === "linear" || row.recipe === "chat" || row.recipe === "calendar";
     if (!inside) return <Row key={row.id} {...head} slot />;
