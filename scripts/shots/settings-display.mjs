@@ -34,6 +34,8 @@ async function displayShots({ shoot, call, out, seeded }) {
       }, { noWide: true });
     }
   };
+  // Its own starting values: a scene run before it on the same daemon may have left others (activity-filter: 30 days).
+  await kit.actPlanned(call, seeded.workspaces[0].agentId, "set_display", { values: { sidebar_rows: "one", enable_prs_sidebar_row: true, home_active: "any", sidebar_active: "any" } });
   await state("default", ["Its buttons", "How far back they go: Home any time, sidebar any time"]);
   await kit.actPlanned(call, seeded.workspaces[0].agentId, "set_display", { values: { sidebar_rows: "four", enable_prs_sidebar_row: false } });
   await state("open", ["Home shows workspaces active"], page => openSettingsFold(page, /^How far back they go/));

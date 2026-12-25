@@ -8,6 +8,7 @@ import { displayPreferences } from "../shared/display";
 import { oneRowOn } from "../shared/sidebar-rows";
 
 const { DisplaySections } = await import("../client/display");
+const { publishDisplay } = await import("../client/display-store");
 const { SidebarSetup } = await import("../client/sidebar-rows");
 const { settingsHost } = await import("./support/native/plugin-client.mjs" as string) as { settingsHost: { set: (state: unknown) => void } };
 const { errorToasts } = await import("./support/native/plugin-ui.mjs" as string) as { errorToasts: string[] };
@@ -44,6 +45,28 @@ test("display: a button of the one row leaves the choice alone", async () => {
     await act(async () => { d.chip("Catch up").props.onPress(); });
     assert.equal(saves[0]!.enable_catch_up_sidebar_row, false);
     assert.equal(saves[0]!.sidebar_rows, undefined);
+  } finally { await d.unmount(); }
+});
+
+test("display: a feature that is off keeps its choice in the sidebar, says why it isn't shown, and can be set first", async () => {
+  const values = displayPreferences.schema.parse({ enable_prs: false });
+  publishDisplay(values); paseo(values); saves.length = 0;
+  const d = await drawn(SidebarSetup);
+  try {
+    assert.equal(d.chip("Pull requests")?.props["aria-checked"], true, "what is saved, not what shows now");
+    assert.ok(d.r.root.findAll(n => n.type === "Text" && [n.props.children].flat().join("") === "Off for now, so not shown: Pull requests.").length > 0, "why it isn't in the sidebar");
+    await act(async () => { d.chip("Pull requests").props.onPress(); });
+    assert.equal(saves[0]!.enable_prs_sidebar_row, false);
+  } finally { await d.unmount(); publishDisplay(displayPreferences.schema.parse({})); }
+});
+
+test("display: flagging merged pull requests can be set while the flags are off", async () => {
+  paseo(displayPreferences.schema.parse({ enable_inbox: false }));
+  const d = await drawn(DisplaySections);
+  try {
+    const all = d.r.root.findAll(n => typeof n.props.onChange === "function" && typeof n.props.value === "boolean" && n.props.accessibilityLabel);
+    assert.ok(all.length >= 8);
+    assert.deepEqual(all.filter(n => n.props.disabled).map(n => n.props.accessibilityLabel), []);
   } finally { await d.unmount(); }
 });
 
