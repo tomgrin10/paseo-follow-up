@@ -658,6 +658,22 @@ test("a weekly run that read nothing in 12 hours says so and why, and lists noth
   assert.deepEqual([v.state, v.reason, v.rows, v.later, w.read], ["failed", "No workspace was read in 12 hours: the account background work uses stayed near its usage limit", [], 2, []]);
 });
 
+test("a weekly run held with no reset known says so without writing on every tick, and says at once when one is known", async t => {
+  const why = "Waiting: every Claude account is above 85% of a usage limit.";
+  // No reset known: "until" is half an hour from now, each time it is asked.
+  const { w: u, ticks: later } = await weekly(t, ["a", "b"], 1_000); let asked = 0;
+  const kept = async () => { const { run } = JSON.parse(await readFile(join(u.dir, "archive-review.json"), "utf8")); return [run.state, run.account.until]; };
+  u.ai.under = async () => true; u.ai.hold = async () => { asked++; return { reason: "usage", why, until: new Date(u.now + 30 * MINUTE).toISOString(), retry: true }; };
+  await later(1); const said = await kept(); assert.deepEqual(said, ["running", "2026-01-05T09:30:00.000Z"]);
+  const line = async () => (await u.review.view())!.reason;
+  assert.equal(await line(), `${why} No reset time is known; Follow-up checks again at about 09:30.`);
+  await later(20); assert.equal(asked, 21, "asked on each tick"); assert.deepEqual(await kept(), said);
+  // The same words, and a reset that became known, or unknown again: said at once.
+  const hold = u.ai.hold; u.ai.hold = async () => ({ reason: "usage", why, until: "2026-01-05T09:30:00.000Z" });
+  await later(1); assert.equal(await line(), `${why} It continues at about 09:30.`);
+  u.ai.hold = hold; await later(1); assert.match((await line())!, / No reset time is known; Follow-up checks again at about 09:5\d\.$/);
+});
+
 test("work that starts again while a run waits takes its workspace off the run, unread", async t => {
   const { w, ticks } = await weekly(t, ["a", "b", "c", "d"], 60_000);
   await ticks(5); const [one, ...rest] = ["a", "b", "c", "d"].filter(id => id !== w.read[0]);

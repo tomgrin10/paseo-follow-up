@@ -11,7 +11,7 @@ import { finished, type FinishGit } from "../shared/finish";
 import type { Workspace } from "../shared/model";
 import { REVIEW_MAX, VERDICTS, localStamp, pickRefusal, reviewDue, reviewWhen, type ArchiveReviewSetting, type ReviewRow, type ReviewView } from "../shared/archive-review";
 import { changedSince, readVerdict, seenSchema, unread, withUnchecked, type Judged, type Seen } from "../shared/archive-verdicts";
-import { heldLine } from "./account-room";
+import { heldLine } from "../shared/held";
 import type { AiJobs, JobResult } from "./ai-jobs";
 import type { Agent } from "./daemon";
 import { isLive } from "../shared/agent-load";
@@ -77,7 +77,7 @@ const runSchema = lazySchema(() => z.object({
   /** Why it waits now, and the last reason it did. */
   held: z.enum(HOLDS).nullable(), waited: z.enum(HOLDS).nullable(),
   /** Held by `usage`: what it waits for and until when, as every held job says it (server/account-room.ts). */
-  account: z.object({ why: z.string(), until: z.string() }).nullable().default(null),
+  account: z.object({ why: z.string(), until: z.string(), /** No reset is known: `until` is only when it asks again. */ retry: z.boolean().default(false) }).nullable().default(null),
 }));
 type Run = z.infer<typeof runSchema>;
 type Held = { reason: Hold; account: Run["account"] };
@@ -99,7 +99,7 @@ const HELD_LINE: Record<Hold, string> = {
 const NONE_READ: Record<Hold, string> = {
   share: "its part of the hourly AI budget was used", ceiling: "other work used the hourly AI budget", usage: "the account background work uses stayed near its usage limit", host: "this computer stayed busy",
 };
-const heldAs = (reason: "ceiling" | "usage", why: string, until: string): Held => ({ reason, account: reason === "usage" ? { why, until } : null });
+const heldAs = ({ reason, why, until, retry }: { reason: "ceiling" | "usage"; why: string; until: string; retry?: boolean }): Held => ({ reason, account: reason === "usage" ? { why, until, retry: !!retry } : null });
 /** Why a review can't run on this provider: chats are other people's words (`a-job-that-reads-outside-content-can-only-read`). */
 export const reviewUnguarded = (label: string) => `${label} can't do the archive review. It reads other people's messages, so it runs only where Follow-up can take every tool away: pick ${GUARDED_PHRASE} for Dispatch in Settings \u2192 Agents`;
 /** A failed job in the card's words. */
@@ -316,8 +316,9 @@ export class ArchiveReview {
       if (weekly) {
         // Asked before the digest is made: a held run reads no chat.
         const hold = await this.hold(this.sizes.get(next.workspaceId));
-        // Not on every tick: with no reset known, "until" moves on with the clock.
-        if (hold?.reason !== (run.held ?? undefined) || hold?.account?.why !== run.account?.why || run.account && Date.parse(run.account.until) <= this.now()) await this.holds(run.id, hold);
+        // Not on every tick: with no reset known, "until" moves on with the clock. One that became known or unknown is said.
+        const was = run.account, is = hold?.account, turned = was && is && is.retry !== was.retry;
+        if (hold?.reason !== (run.held ?? undefined) || is?.why !== was?.why || turned || was && Date.parse(was.until) <= this.now()) await this.holds(run.id, hold);
         if (hold) return;
       }
       if (!await this.readOne(run, next)) return;
@@ -330,7 +331,7 @@ export class ArchiveReview {
   private async hold(need = 0): Promise<Held | null> {
     if (!(this.d.background?.() ?? true)) return { reason: "host", account: null };
     const { provider } = await this.d.reviewer(), room = await this.d.jobs.hold({ provider, model: (await this.d.model(provider)).model });
-    if (room) return heldAs(room.reason, room.why, room.until);
+    if (room) return heldAs(room);
     return await this.d.jobs.under(REVIEW_JOB, { ...REVIEW_SHARE, tokensPerHour: Math.max(1, REVIEW_SHARE.tokensPerHour - need + 1) }) ? null : { reason: "share", account: null };
   }
   private async holds(id: string, hold: Held | null): Promise<void> {
@@ -377,7 +378,7 @@ export class ArchiveReview {
     if (this.stopped) return false;
     if (!out.ok) {
       if (out.reason === "stopped") return false;
-      if (out.reason === "ceiling" || out.reason === "usage") { await this.holds(run.id, heldAs(out.reason, out.error, out.heldUntil!)); return false; }
+      if (out.reason === "ceiling" || out.reason === "usage") { await this.holds(run.id, heldAs({ reason: out.reason, why: out.error, until: out.heldUntil!, retry: out.heldRetry })); return false; }
       // The provider can't be held to no tools after all: so it is for every other workspace.
       if (out.reason === "unguarded" && !out.passing) { await this.end(run.id, { why: out.error.replace(/\.$/, "") }); return false; }
     }

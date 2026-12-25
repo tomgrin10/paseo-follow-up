@@ -245,7 +245,7 @@ export class BriefSources {
     const r = await this.d.ask(row.server, { since, plan: file.sources.stepPlans[row.server] ?? null, timeZone, trigger });
     await this.d.store.mutate(f => {
       // Held is not failed: the last ask stands, so the next one still covers everything since it, and it goes on then.
-      if (r.held) f.sources.asked[row.id] = { ...(f.sources.asked[row.id] ?? { at: new Date(since).toISOString(), preview: false, items: [], calls: [] }), error: null, held: { until: r.held.until, why: r.held.why.slice(0, 300), askedAt: r.at } };
+      if (r.held) f.sources.asked[row.id] = { ...(f.sources.asked[row.id] ?? { at: new Date(since).toISOString(), preview: false, items: [], calls: [] }), error: null, held: { until: r.held.until, why: r.held.why.slice(0, 300), retry: r.held.retry, askedAt: r.at } };
       else f.sources.asked[row.id] = { at: r.at, preview, items: r.items, calls: r.calls, error: r.error ? r.error.slice(0, 300) : null };
       if (r.plan) f.sources.stepPlans[row.server!] = r.plan;
     });
@@ -268,7 +268,7 @@ export class BriefSources {
   /** A held ask that still has no room: its row says what holds it now, and nothing is read. */
   private async stillHeld(id: string): Promise<boolean> {
     const hold = await this.d.room?.();
-    if (hold) await this.d.store.mutate(f => { const a = f.sources.asked[id]; if (a?.held) a.held = { until: hold.until, why: hold.why.slice(0, 300), askedAt: new Date(this.now()).toISOString() }; });
+    if (hold) await this.d.store.mutate(f => { const a = f.sources.asked[id]; if (a?.held) a.held = { until: hold.until, why: hold.why.slice(0, 300), retry: !!hold.retry, askedAt: new Date(this.now()).toISOString() }; });
     return !!hold;
   }
   /** A listing that waited for room, of a server that's on, has some now. While it has none, no server list is read. */
@@ -279,7 +279,7 @@ export class BriefSources {
     const hold = await this.d.tools.listingHold();
     if (!hold) return true;
     this.listAskedAt = new Date(this.now()).toISOString();
-    this.upstreamList = this.upstreamList!.map(u => u.heldUntil ? { ...u, heldUntil: hold.until, summary: hold.why } : u);
+    this.upstreamList = this.upstreamList!.map(u => u.heldUntil ? { ...u, heldUntil: hold.until, heldRetry: !!hold.retry, summary: hold.why } : u);
     return false;
   }
 

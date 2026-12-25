@@ -30,7 +30,7 @@ import { Field } from "./field";
 import { EndpointFold } from "./mcp-endpoint";
 import { useText } from "./i18n";
 import { dateText } from "../shared/kept-intl";
-import { resetLabel } from "../shared/usage";
+import { heldLine } from "../shared/held";
 
 export const briefSettingsKey = ["follow-up", "brief-settings"];
 export const briefSourcesKey = ["follow-up", "brief-sources"];
@@ -242,7 +242,7 @@ function SourceRow({ row, first, busy, checking, previewing, sweepAt, detail, on
         <IconButton theme={theme} compact={compact} icon="Copy" label={`Copy ${row.command}`} onPress={() => onCopy(row.command!)} />
       </View>}
       {/* Waiting for room in the hour's AI budget: no warning and no Retry to press, only when it goes on. */}
-      {row.on && !bad && row.heldUntil && <Text style={t.meta}>{row.detail ? tr("settings.hints.heldUntil", { why: row.detail, time: resetLabel(row.heldUntil, Date.now())! }) : null}</Text>}
+      {row.on && !bad && row.heldUntil && <Text style={t.meta}>{row.detail ? heldLine({ why: row.detail, until: row.heldUntil, retry: row.heldRetry }, Date.now()) : null}</Text>}
       {!row.on && row.detail && <Text style={t.meta}>{row.detail}</Text>}
       {/* Phones: the 44 pt target stays, but its slack overlaps the row's padding instead of adding a gap under it. */}
       {needsPreview && <View style={compact ? { marginTop: -6, marginBottom: -12 } : null}>{action("Preview", onPreview, false, "Eye", `Preview what Ask would read from ${row.label}`)}</View>}
