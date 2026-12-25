@@ -37,7 +37,8 @@ async function prStatsSettingsShots({ shoot, call, home }) {
     await shoot(`pss-section-${size}-${theme}`, vp, theme, async page => { await section(page, vp); });
     await shoot(`pss-options-${size}-${theme}`, vp, theme, async page => {
       await section(page, vp);
-      const fold = page.getByRole("button", { name: /^(Show|Hide) example\/app's settings$/ }).filter({ visible: true }).first();
+      // The last one: Reviewers above can have a row for the same repository.
+      const fold = page.getByRole("button", { name: /^(Show|Hide) example\/app's settings$/ }).filter({ visible: true }).last();
       await fold.click(); await page.getByText("History", { exact: true }).filter({ visible: true }).first().waitFor();
       // Nothing edited yet: both Saves are off (a Save that saves nothing is a dead invitation).
       const live = await page.getByRole("button", { name: "Save", exact: true }).filter({ visible: true }).evaluateAll(els => els.filter(e => e.getAttribute("aria-disabled") !== "true" && !e.hasAttribute("disabled")).length);
