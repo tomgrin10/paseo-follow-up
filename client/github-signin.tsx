@@ -113,7 +113,7 @@ function Added({ theme, compact, v, call, press }: { theme: Theme; compact: bool
     </SubRow>)}
     {v.canAdd && <View accessibilityLiveRegion="polite"><SubRow {...look} fold="brief.github" testID="github-add" label={tr("githubSignIn.add")}
       hint={!said ? tr("githubSignIn.addHint") : said}
-      below={step?.state === "code" && step.code && <Code {...look} code={step.code} minutes={step.minutes ?? 1} where={tr("githubSignIn.addWhere", { computer })} busy={press.isPending} cancel={() => press.mutate("cancel")} />}>
+      below={step?.state === "code" && step.code && <Code {...look} code={step.code} minutes={step.minutes ?? 1} first={[tr("githubSignIn.switchFirst"), v.accounts.length ? tr("githubSignIn.has", { names: v.accounts.join(", ") }) : ""].join(" ").trim()} where={tr("githubSignIn.addWhere", { computer })} busy={press.isPending} cancel={() => press.mutate("cancel")} />}>
       {old ? <Button {...look} icon="ExternalLink" title={tr("githubSignIn.update")} onPress={() => openLinkQuietly(GITHUB_CLI_URL)} />
         : step?.state !== "code" && <Button {...look} title={tr("githubSignIn.addButton")} loading={starting} onPress={() => press.mutate("add")} />}
     </SubRow></View>}
@@ -133,7 +133,7 @@ function addEnded(tr: ReturnType<typeof useText>, step: GithubStep | null, compu
 }
 
 /** The one-time code: copied and taken to GitHub in one press, with the address beside it for another device. */
-function Code({ theme, compact, code, minutes, where, busy, cancel }: { theme: Theme; compact: boolean; code: string; minutes: number; /** Who uses the login, and where it is kept. */ where: string; busy: boolean; cancel: () => void }) {
+function Code({ theme, compact, code, minutes, first, where, busy, cancel }: { theme: Theme; compact: boolean; code: string; minutes: number; /** What to do on GitHub before the code. */ first?: string; /** Who uses the login, and where it is kept. */ where: string; busy: boolean; cancel: () => void }) {
   const tr = useText(); const c = theme.colors; const t = text(c, compact);
   const go = () => { void copyText(code).catch(() => notice(tr("githubSignIn.copyFailed"))); openLinkQuietly(GITHUB_DEVICE_URL); };
   const waiting = tr("githubSignIn.waiting");
@@ -142,6 +142,7 @@ function Code({ theme, compact, code, minutes, where, busy, cancel }: { theme: T
       <Text selectable accessibilityLabel={code.split("").join(" ")} testID="github-code" style={{ fontFamily: "monospace", fontSize: 28, lineHeight: 36, letterSpacing: 4, fontWeight: "700", color: c.foreground }}>{code}</Text>
       <Button theme={theme} compact={compact} icon="Copy" title={tr("slack.setup.copy")} onPress={() => copy(tr, code)} />
     </View>
+    {!!first && <Text testID="github-switch-first" style={t.body}>{first}</Text>}
     <View style={{ flexDirection: compact ? "column" : "row", alignItems: compact ? "stretch" : "center", gap: compact ? 10 : 12 }}>
       <View testID="github-open"><Button theme={theme} compact={compact} kind="primary" icon="ExternalLink" title={tr("githubSignIn.open")} onPress={go} /></View>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}><Spinner color={c.foregroundMuted} size={12} label={waiting} /><Text style={t.meta}>{waiting}</Text></View>

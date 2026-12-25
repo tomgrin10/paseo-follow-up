@@ -248,6 +248,8 @@ Inside the GitHub row, once a login works: Add another account signs in one more
 - **Where it lives.** One gh folder for each account, `gh/<login>/` in Follow-up's data folder, with gh's normal storage: the
   keyring, or a file in that folder where there is none. Its token is always asked of gh. Reads try the computer's
   accounts first, except for an owner of the same name (`ownerOrder`).
+- **Writes.** A comment, review or merge on a repository only the added account can see is made as that account: a write
+  uses the account the repository's owner was last read with (`tokenFor`).
 - **The computer's gh stays as it is.** gh's keyring has one entry that every gh folder shares, the active account's
   token, which gh extensions read (`gh auth token --secure-storage`). A sign-in or sign-out in our folder changes it. So
   right after each one `gh auth switch --user <the account active there now>` runs in the computer's own folder, which
@@ -256,7 +258,7 @@ Inside the GitHub row, once a login works: Add another account signs in one more
 - **When not.** gh before 2.75.0 (its plain `gh auth token` could show the new account), a `GH_TOKEN` or
   `GITHUB_TOKEN`, or an active account gh has no token for: nothing is started.
 - **An account the computer has** isn't added. gh keeps one token for each account in the keyring, so signing in to it
-  again leaves the computer with the new one. If the computer signs in later to one of ours, Remove deletes only
+  again leaves the computer with the new one; the line under the code says to switch accounts on GitHub first. If the computer signs in later to one of ours, Remove deletes only
   our folder. If the computer signs that account out, ours goes with it, and its row says to add it again.
 
 `tests/github-add-account.test.ts` shows it with the real `gh` on a keyring of its own (`tests/support/gh-lab.ts`), comparing

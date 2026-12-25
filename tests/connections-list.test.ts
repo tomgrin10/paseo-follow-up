@@ -108,6 +108,15 @@ test("connections: under GitHub, each account only Follow-up uses has Remove, an
       assert.deepEqual(asked.filter(x => (x as { action: string }).action !== "read"), [{ action: "remove", login: "carol" }, { action: "add" }]);
     });
     await shown(step("code", { code: "ACME-1234", minutes: 14 }), d => assert.ok(d.shows("ACME-1234") && d.shows(/^Only Follow-up on dev-box uses this account/) && !d.shows(/so agents there can use it too/)));
+    // The browser is usually signed in to GitHub as the computer's own account: said before the button that goes there.
+    const first = "On GitHub, first switch to the account you want to add.";
+    await shown(step("code", { code: "ACME-1234", minutes: 14 }), d => assert.ok(d.shows(`${first} Already on this computer: alice.`)));
+    view = { ...base, accounts: ["alice", "bob"], ...step("code", { code: "ACME-1234", minutes: 14 }) };
+    const two = await drawn(createElement(GithubSignIn, { theme, compact: true, place: "connected" }));
+    try { await two.seen("both accounts", () => two.shows(`${first} Already on this computer: alice, bob.`)); } finally { await two.unmount(); }
+    view = { ...base, login: "signed-out", accounts: [], added: [], canAdd: null, step: { ...step("code", { code: "ACME-1234", minutes: 14 }).step, add: false } };
+    const plain = await drawn(createElement(GithubSignIn, { theme, compact: true, place: "add" }));
+    try { await plain.seen("the code", () => plain.shows("ACME-1234")); assert.ok(!plain.shows(/switch to the account/), "the computer's own sign-in has no other account to mix up"); } finally { await plain.unmount(); }
     await shown(step("already", { login: "alice" }), d => assert.ok(d.shows(/^alice is already signed in on this computer/)));
     await shown(step("done", { login: "carol" }), d => assert.ok(!d.shows(/^Signed in to GitHub/) && d.has("github-on"), "the row keeps the computer's own accounts"));
     await shown({ canAdd: "old" }, d => assert.ok(d.shows(/^Needs a newer GitHub CLI/) && d.shows("How to update")));

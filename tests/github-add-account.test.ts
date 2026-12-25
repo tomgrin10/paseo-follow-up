@@ -7,6 +7,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { GithubAuthError, ghAccountToken, ghTokens, httpApi, ownerOrder } from "../server/github-api";
+import { ghWriteEnvironment } from "../server/github";
 import { GithubAccounts } from "../server/github-accounts";
 import { GithubSetup } from "../server/github-setup";
 import { GithubSignIn } from "../server/github-signin";
@@ -178,6 +179,21 @@ test("add another: removing signs out only what is Follow-up's alone, and not at
   await mkdir(join(r.dir, "gh", "carol")); r.says["auth status"] = "account alice"; a = again(); await a.remove("carol");
   assert.deepEqual(r.runs.filter(x => /logout/.test(x)), ["ours: auth logout --hostname github.com --user carol"]);
   await a.remove("../computer"); assert.equal(a.folder("alice"), null, "never the computer's own");
+});
+
+test("add another: a write on a repository only the added account can see is made as that account, any other as the computer's", async () => {
+  const sees: Record<string, string> = { "acme/app": "t-alice", "globex/site": "t-carol" };
+  const api = httpApi({
+    setup: null, env: {}, base: "http://github.test", status: async () => "Logged in to github.com account alice (keyring)", added: () => ({ list: () => ["carol"], folder: () => null }),
+    tokens: Object.assign(async () => "t-alice", { unmapped: async () => true }), accountToken: async account => `t-${account}`, log: () => {},
+    request: (async (url: string, init: { headers: Record<string, string> }) => {
+      const may = init.headers.authorization === `bearer ${sees[new URL(url).pathname.split("/").slice(2, 4).join("/")]}`;
+      return new Response(may ? "{}" : JSON.stringify({ message: "Not Found" }), { status: may ? 200 : 404 });
+    }) as unknown as typeof fetch,
+  });
+  for (const repo of Object.keys(sees)) await api.rest(repo, `repos/${repo}/pulls/1`);
+  // What `gh pr comment`, `gh pr review` and `gh pr merge` run with (ghWriteEnvironment).
+  for (const [repo, token] of Object.entries(sees)) assert.equal((await ghWriteEnvironment(repo, r => api.tokenFor(r), {})).GH_TOKEN, token);
 });
 
 test("add another: Follow-up's accounts read last, their token from their own folder first; a folder of another name is no account", async t => {

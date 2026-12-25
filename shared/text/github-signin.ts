@@ -18,6 +18,8 @@ export default texts(() => ({
     update: ["How to update", "Button by that line: opens GitHub's own page for its CLI."],
     addNoToken: ["The GitHub CLI couldn't show that this computer's own account would stay as it is, so nothing was changed.", "Under Add another account, when the check before it failed."],
     already: ["{{login}} is already signed in on this computer, so Follow-up uses it already.", "Under Add another account, when the person signed in to an account the computer has."],
+    switchFirst: ["On GitHub, first switch to the account you want to add.", "Right under the code when another account is added: the browser is usually signed in to GitHub as the account the computer has."],
+    has: ["Already on this computer: {{names}}.", "After that sentence. {{names}} is one GitHub account or several, with commas."],
     addWhere: ["Only Follow-up on {{computer}} uses this account. The login stays in gh, in a folder of Follow-up's own.", "Under the code when another account is added; {{computer}} is a computer's name, or 'the computer running Paseo'."],
     putBack: ["One thing to put right", "Row when the computer's own gh couldn't be set back after a sign-in or a removal."],
     putBackHint: ["Some GitHub CLI extensions may use the wrong account on {{computer}} until this has run there: {{command}}", "Under it. {{command}} is a command to type in a terminal."],
