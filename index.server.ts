@@ -181,7 +181,7 @@ import { sinceBlock } from "./shared/brief-since";
 import { zoned } from "./shared/linear-queue";
 import { daemonDirectory, guardPath } from "./server/inbox-directory";
 import { fileSources } from "./server/inbox-classifier";
-import { daemonReopenGap, onBeforeSend, onDaemonConnect, onDaemonReconnect, openConnection, REOPEN_GAP_MS, type OpeningAgent } from "./server/daemon";
+import { daemonReopenGap, onBeforeSend, onDaemonConnect, onDaemonReconnect, openConnection, REOPEN_GAP_MS, sharedConnect, type OpeningAgent } from "./server/daemon";
 import { MissedOpens } from "./server/missed-opens";
 import { MessageQueue, undeliveredEntry } from "./server/message-queue";
 import { queueView } from "./shared/queue";
@@ -1492,7 +1492,7 @@ export default function contribute(host: PluginServerContext) {
     await store.mutate(state => applyDiscovery(state, rows.filter(row => followsByDefault(state, row)), Date.now()));
     return true;
   };
-  const missedOpens = new MissedOpens();
+  const missedOpens = new MissedOpens(sharedConnect.heldFor);
   const requireReady = async () => { if (waiting) throw new Error(waiting); await ready; if (loadError || stopped) throw new Error(loadError ?? "Follow-up is stopping"); };
   // 1.4.0-beta.2: Follow-up's tools per agent: natively through Paseo's MCP when the host serves plugin tools,
   // otherwise the stdio bridge for this launch only. FOLLOW_UP_TOOLS tells the hooks which names the agent has.
