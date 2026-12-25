@@ -1,4 +1,4 @@
-// --only github-signin: Settings → Pull requests → GitHub (docs/prs.md#signing-in-from-settings), every state: signed
+// --only github-signin: Settings → Connections → GitHub (docs/prs.md#signing-in-from-settings), every state: signed
 // out (and the Pull requests card's button and the Pull requests page's row that lead here), asking for a code, the code, done, ran out, cancelled on
 // GitHub, no connection, gh stopped, a refused login, no gh. gh and GitHub are stand-ins here (the account, code and
 // tokens are invented) and no login of this computer is read. 1440 light and dark, and the phone.
@@ -52,8 +52,12 @@ export default {
   env: async ({ bin, github }) => {
     const dir = join(bin, "..", "github-signin"); await fs.mkdir(dir, { recursive: true });
     const path = join(bin, "gh-signin"), set = (name, value) => fs.writeFile(join(dir, name), value);
-    await set("login", "on"); await set("next", ""); await set("answer", "");
-    await fs.writeFile(path, fakeGh(dir)); await fs.chmod(path, 0o700);
+    /** gh there and signed in: how the run starts, and how the scene leaves it for the next one. */
+    const signedIn = async () => {
+      for (const [name, value] of Object.entries({ login: "on", next: "", answer: "", version: "", switch: "" })) await set(name, value);
+      await fs.writeFile(path, fakeGh(dir)); await fs.chmod(path, 0o700);
+    };
+    await signedIn();
     // In front of the script's fake GitHub: it says whose login this is and refuses the old token once the scene runs
     // (`refuse`); every other read goes on to the fixture with the token of its repository's owner.
     let refuse = false, good = true;
@@ -67,7 +71,8 @@ export default {
       send(answer.status, await answer.text());
     });
     await new Promise(done => server.listen(0, "127.0.0.1", done));
-    gh = { path, set, refuse: () => { refuse = true; }, revoke: () => { good = false; }, runs: async () => (await fs.readFile(join(dir, "runs"), "utf8").catch(() => "")).split("\n").filter(Boolean).length, close: () => { server.closeAllConnections(); server.close(); } };
+    server.unref(); // the scenes after this one read GitHub through it too
+    gh = { path, set, refuse: () => { refuse = true; }, revoke: () => { good = false; }, runs: async () => (await fs.readFile(join(dir, "runs"), "utf8").catch(() => "")).split("\n").filter(Boolean).length, reset: async () => { refuse = false; good = true; await signedIn(); } };
     return { FOLLOW_UP_GH_BIN: path, FOLLOW_UP_GITHUB_API: `http://127.0.0.1:${server.address().port}`, ...(kit.only.includes("github-signin-variable") ? { GH_TOKEN: OLD } : {}) };
   },
   run: ctx => active() ? signInShots(ctx) : undefined,
@@ -161,7 +166,8 @@ async function signInShots({ shoot, call, out, seeded, billing }) {
     await ask("cancel"); await fs.rm(gh.path); await ask("check");
     await state("missing", "github-missing");
   } finally {
-    gh.close();
+    // The next scene on this daemon finds the login it started with.
+    await gh.reset(); await ask("cancel").catch(() => null); await ask("check").catch(() => null);
     await fs.writeFile(join(out, "github-signin.json"), JSON.stringify(results, null, 2));
   }
   const bad = results.filter(r => !r.ok);
