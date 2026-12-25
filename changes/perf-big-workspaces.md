@@ -1,1 +1,0 @@
-- On a big install, Home's live updates send only what changed, so much less data reaches the app.

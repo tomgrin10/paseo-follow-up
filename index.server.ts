@@ -711,7 +711,7 @@ export default function contribute(host: PluginServerContext) {
   engine.autoSendsHeld = () => onboarding.holdsAutoSends();
   const archive = batchArchive(directory);
   engine.archive = archive;
-  engine.statusCheck = statusCheck(join(directory, "status-diagnostics.jsonl"));
+  engine.statusCheck = statusCheck(join(directory, "status-diagnostics.jsonl"), undefined, startedAt);
   const usage = new UsageReader(paseoHome);
   // Unknown is not off: an unreadable document keeps the inbox on with its defaults.
   const inboxSettings = async () => { try { const state = await displaySettings.read(); if (state.status === "ready") return state.values; } catch {} return displayPreferences.schema.parse({}); };

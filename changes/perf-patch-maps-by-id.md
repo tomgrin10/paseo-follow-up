@@ -1,1 +1,0 @@
-- On a workspace with many agents, one agent starting or stopping no longer sends every agent's state to the app again: lighter on slow connections.

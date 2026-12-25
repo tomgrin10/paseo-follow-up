@@ -84,7 +84,7 @@ function readError(e: unknown): string {
 const nextCursor = (reply: string) => /next_cursor"?\s*[:=]\s*"([^"]+)"/.exec(reply)?.[1] ?? /cursor[^`\n]{0,40}`([^`]{4,200})`/.exec(reply)?.[1] ?? null;
 
 /** How a place's read ended when it didn't work: waiting for room (held-is-not-failed), or failed and why. */
-const unread = (e: unknown, why: string) => e instanceof HeldError ? { status: "paused" as const, error: e.message, heldUntil: e.until } : { status: "failed" as const, error: why };
+const unread = (e: unknown, why: string) => e instanceof HeldError ? { status: "paused" as const, error: e.message, heldUntil: e.until, heldRetry: e.retry } : { status: "failed" as const, error: why };
 
 export type FindKind = "people" | "channels" | "docs" | "file" | "trackers" | "calendars";
 
@@ -127,7 +127,7 @@ export type CompassView = {
   presets: ReturnType<typeof presetsView>;
   /** Null: Compass reads. Else the one line why it doesn't (the Summaries provider has no guard). */
   blocked: string | null;
-  places: Record<string, { status: string; readAt: string | null; at: string | null; error: string | null; heldUntil?: string | null }>;
+  places: Record<string, { status: string; readAt: string | null; at: string | null; error: string | null; heldUntil?: string | null; heldRetry?: boolean }>;
   notes: CompassNote[];
   /** The titles of the workspaces the live notes went to, so a note names where it went. */
   workspaces: Record<string, string>;
@@ -188,7 +188,7 @@ export class Compass {
     const workspaces = placed.size ? Object.fromEntries((await this.d.index().catch(() => ({ workspaces: [] as { id: string; title: string }[] }))).workspaces.filter(w => placed.has(w.id)).map(w => [w.id, w.title])) : {};
     return {
       settings, readers, presets: presetsView(readers), blocked,
-      places: Object.fromEntries(Object.entries(file.cursors).map(([k, c]) => [k, { status: c.status, readAt: c.readAt, at: c.at, error: c.error, heldUntil: c.heldUntil ?? null }])),
+      places: Object.fromEntries(Object.entries(file.cursors).map(([k, c]) => [k, { status: c.status, readAt: c.readAt, at: c.at, error: c.error, heldUntil: c.heldUntil ?? null, heldRetry: !!c.heldRetry }])),
       notes: live, workspaces, unplaced: live.filter(n => !n.match.workspace).length, lastRead: file.lastRead,
       today: { extractions: file.day?.date === today ? file.day.extractions : 0, cap: COMPASS.extractionsPerDay }, running: !!this.reading,
     };
@@ -249,7 +249,7 @@ export class Compass {
       if (!keys.length) continue;
       const hold = byRule ? this.d.tools.host() === "agent" ? await this.d.tools.listingHold() : null : await this.d.role().then(r => this.d.jobs.hold({ provider: r.provider, model: r.model }));
       // Still none: the places say what holds them now, and nothing is read.
-      if (hold) await this.d.store.mutate(f => { for (const k of keys) if (f.cursors[k]) Object.assign(f.cursors[k], { heldUntil: hold.until, error: hold.why, askedAt: new Date(now).toISOString() }); });
+      if (hold) await this.d.store.mutate(f => { for (const k of keys) if (f.cursors[k]) Object.assign(f.cursors[k], { heldUntil: hold.until, heldRetry: !!hold.retry, error: hold.why, askedAt: new Date(now).toISOString() }); });
       else free.push(...keys);
     }
     if (free.length) {
@@ -327,7 +327,7 @@ export class Compass {
     const file = await this.d.store.read();
     const cursor = file.cursors[key];
     const setCursor = (patch: Partial<CompassFile["cursors"][string]> & { status: CompassFile["cursors"][string]["status"] }) =>
-      this.d.store.mutate(f => { const was = f.cursors[key]; f.cursors[key] = { at: was?.at ?? cursor?.at ?? null, readAt, error: null, hash: was?.hash ?? null, seen: was?.seen ?? [], stat: was?.stat ?? null, heldUntil: null, askedAt: null, ...patch }; });
+      this.d.store.mutate(f => { const was = f.cursors[key]; f.cursors[key] = { at: was?.at ?? cursor?.at ?? null, readAt, error: null, hash: was?.hash ?? null, seen: was?.seen ?? [], stat: was?.stat ?? null, heldUntil: null, heldRetry: false, askedAt: null, ...patch }; });
     if (place.kind === "tracker" || place.kind === "calendar") {
       // Structured places become notes by rule, with no model: they use none of the day's extractions.
       try { return place.kind === "tracker" ? await this.readTracker(source, place, settings, index, cursor, trigger, setCursor) : await this.readCalendar(source, place, index, setCursor); }

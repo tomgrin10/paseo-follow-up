@@ -1,2 +1,0 @@
-- A long reply from one source no longer uses up the hourly AI budget. A source that waits for room says when it goes on, then does, instead of reading as failed.
-- If Claude Code can't list its servers, sources from Codex and Pi keep working, and the row says what went wrong.

@@ -37,7 +37,7 @@ concurrency:
 jobs:
   pair:
     runs-on: ubuntu-latest
-    # Two test:scale runs (~20 min each) and two installs: twice that bounds a hung run.
+    # Two test:scale runs (~20 min each with --floor-min-age's wait, 31 min at most: scale-check's own deadline) and two installs.
     timeout-minutes: 80
     strategy:
       fail-fast: false
@@ -103,7 +103,8 @@ jobs:
             echo "PROBE-TREE $t"
             if [ "$t" = base ]; then from="--plugin-from $GITHUB_WORKSPACE/base"; else from=""; fi
             echo "PROBE-HARNESS the head's scale-check${from:+ (the base plugin from base/)}"
-            (cd head && npm run test:scale -- $from 2>&1 | grep -E 'scale-diag') || true
+            # a-probe-reads-both-trees-at-one-age: both trees' forced floor from a worker at least PROBE_FLOOR_AGE_S old.
+            (cd head && npm run test:scale -- $from --floor-min-age 720 2>&1 | grep -E 'scale-diag') || true
           done
 
   # every-finished-probe-is-judged: start the judge on this run, whoever started the probe and however its pairs ended (a

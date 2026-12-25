@@ -33,7 +33,7 @@ import { seedProgressRuns } from "./scale-progress.mjs";
 import { harnessEnv, harnessConfig } from "./harness-env.mjs";
 import { fakeGithub } from "./fake-github.mjs";
 import { scaleGh } from "./scale-github.mjs";
-import { budgetLine, ACK_READ_MS, distinctSettles, floorGcAts, forcedFloor, FORCED_GC_WAIT_MS, floorSamples, idleFloorMb, idleGcFloors, IDLE_EXTRA_WINDOWS, IDLE_SETTLE_WAIT_MS, idleSettleState, idleInPhase, phasedWindowStart, SETTLE_CLEAR_MS, SETTLE_DROP_SAMPLES, settleDrops, BUSY_GROWTH_BUDGET_MB, BUSY_ITEM_BYTES, BUSY_TURN_ITEMS, BUSY_TURNS_PER_MIN, burstBaselineMb, burstReturnVerdict, burstSettleMb, BURST_RETURN_GROWTH_MB, busyVerdict, feedIdleVerdict, listPollEvent, pagedReplyVerdict, DRAIN_BOUND_MS, DRAIN_QUIET_MS, drainPlan, drainState, cpuBudgetPct, idleBudgetMb, idleVerdict, peakBudgetMb, peakVerdict, COLD_START_WINDOW_MS, PEAK_COLD_STARTS, LIVE_MALLOC_ENV, ONE_START_PEAK_MB, SEND_SETTLE_MS, settleBoundMs, settlesAround, settleState, windowYoungMb, idleFeedVerdict, idleWindowEvents } from "./scale-budget.mjs";
+import { budgetLine, ACK_READ_MS, distinctSettles, floorGcAts, forcedFloor, FORCED_GC_WAIT_MS, floorSamples, floorWaitMs, idleFloorMb, idleGcFloors, IDLE_EXTRA_WINDOWS, IDLE_SETTLE_WAIT_MS, idleSettleState, idleInPhase, phasedWindowStart, SETTLE_CLEAR_MS, SETTLE_DROP_SAMPLES, settleDrops, BUSY_GROWTH_BUDGET_MB, BUSY_ITEM_BYTES, BUSY_TURN_ITEMS, BUSY_TURNS_PER_MIN, burstBaselineMb, burstReturnVerdict, burstSettleMb, BURST_RETURN_GROWTH_MB, busyVerdict, feedIdleVerdict, listPollEvent, pagedReplyVerdict, DRAIN_BOUND_MS, DRAIN_QUIET_MS, drainPlan, drainState, cpuBudgetPct, idleBudgetMb, idleVerdict, peakBudgetMb, peakVerdict, COLD_START_WINDOW_MS, PEAK_COLD_STARTS, LIVE_MALLOC_ENV, ONE_START_PEAK_MB, SEND_SETTLE_MS, settleBoundMs, settlesAround, settleState, windowYoungMb, idleFeedVerdict, idleWindowEvents } from "./scale-budget.mjs";
 
 import { linkRuntimeDeps } from "./plugin-deps.mjs";
 import { deadline } from "./deadline.mjs";
@@ -112,6 +112,8 @@ const LEAK_MB = Number(arg("leak-mb-per-min", "0"));
 const YOUNG_CAP_MB = Number(arg("young-cap", "0"));
 // idle-floor-is-forced-once (scale-budget.mjs forcedFloor): the worker takes one full collection on SIGUSR2, asked for after
 // its last other reading. --heap-snapshot owns that signal, so such a run has no forced floor and says why.
+// --floor-min-age <s> (the probe's, PROBE_FLOOR_AGE_S): it is asked for only once the worker is that old. Other runs don't wait.
+const FLOOR_MIN_AGE_S = Number(arg("floor-min-age", "0"));
 const forcedGcFile = heapDir ? null : join(root, "forced-gc.json");
 const preloads = [forcedGcFile && `--require ${join(dirname(fileURLToPath(import.meta.url)), "scale-forced-gc.cjs")}`, (RETAIN_MB > 0 || LEAK_MB > 0) && `--require ${join(dirname(fileURLToPath(import.meta.url)), "scale-retain.cjs")}`, YOUNG_CAP_MB > 0 && `--max-semi-space-size=${YOUNG_CAP_MB}`];
 // The live host's allocator env (LIVE_MALLOC_ENV), whatever the caller's shell has: CI and a local run measure alike.
@@ -120,9 +122,10 @@ const cli = async (...args) => JSON.parse((await exec("paseo", ["--home", home, 
 let daemon = null; let client = null;
 // measurement-steps-say-where-they-stuck (scripts/deadline.mjs): the run ends at its deadline with a line naming the
 // phase it was in, stopping its daemon first. --deadline <min>; by default twice a plain read's slowest on CI (~12.5 min,
-// 2026-12-17: #965's runner), plus the windows the arguments add (--busy, --cycles). A plain test:scale read takes 25.
+// 2026-12-17: #965's runner), plus the windows the arguments add (--busy, --cycles, --floor-min-age past the ~6 min the
+// earliest floor is read at). A plain test:scale read takes 25.
 const CYCLE_SPEC = arg("cycles", null)?.split(",").map(Number) ?? null;
-const DEADLINE_MIN = Number(arg("deadline", String(Math.ceil(25 + Number(arg("busy", "0")) / 60 + (CYCLE_SPEC ? CYCLE_SPEC[0] * (CYCLE_SPEC[1] + CYCLE_SPEC[2]) / 60 : 0)))));
+const DEADLINE_MIN = Number(arg("deadline", String(Math.ceil(25 + Number(arg("busy", "0")) / 60 + (CYCLE_SPEC ? CYCLE_SPEC[0] * (CYCLE_SPEC[1] + CYCLE_SPEC[2]) / 60 : 0) + Math.max(0, FLOOR_MIN_AGE_S / 60 - 6)))));
 let phase = "starting the isolated daemon";
 deadline({ minutes: DEADLINE_MIN, what: "scale-check", phase: () => phase, onTimeout: async () => { await stop().catch(() => {}); await counter.close().catch(() => {}); await github?.close().catch(() => {}); if (!process.argv.includes("--keep")) await rm(root, { recursive: true, force: true }).catch(() => {}); } });
 const start = async () => {
@@ -556,6 +559,9 @@ try {
     worker.runner = await runnerFacts(pid).catch(e => ({ error: String(e?.message ?? e) }));
     // Last of all on this worker: its idle, peak, CPU, request and memory-map numbers are read, and the later cold starts
     // are new processes on the pristine seed.
+    const youngMs = floorWaitMs({ workerAt: trace.workerAt, now: Date.now(), minAgeS: FLOOR_MIN_AGE_S });
+    if (youngMs) { phase = `waiting for the worker to be ${FLOOR_MIN_AGE_S} s old`; await sleep(youngMs); phase = "reporting"; }
+    worker.forcedFloorAgeS = trace.workerAt ? Math.round((Date.now() - trace.workerAt) / 1e3) : null;
     worker.forcedFloor = await readForcedFloor(pid).catch(e => ({ mb: null, why: `the reading failed: ${String(e?.message ?? e)}` }));
   }
   if (worker) worker.trace = { ...trace, githubRequests: github?.requests.length ?? 0 };
@@ -570,7 +576,7 @@ try {
     const first = trace.coldPeakMb ?? worker.lifetimePeakRssMb; const later = [];
     for (let k = 1; k < COLD_STARTS; k++) { phase = `cold start ${k + 1} of ${COLD_STARTS}`; later.push(await laterColdStart()); }
     worker.coldPeaks = peakVerdict([first, ...later], budget.rssMb);
-    console.log(`scale-diag ${JSON.stringify({ peakMb: worker.lifetimePeakRssMb, coldPeaksMb: worker.coldPeaks.peaksMb, judgedPeakMb: worker.coldPeaks.medianMb, idleMedianMb: worker.idleMedianRssMb, cpuPct: worker.cpuPct, idleSettles: worker.idleSettles, idleInPhase: worker.idleInPhase, idleSettle: worker.idleSettle, idleWindows: worker.idleWindows, idleWaitS: worker.idleWaitS, idleWindowS: worker.idleWindowS, idleYoungMb: worker.idleYoungMb, idleFloorMb: worker.idleFloorMb, idleFloors: worker.idleFloors, forcedFloorMb: worker.forcedFloor.mb, forcedFloorWhy: worker.forcedFloor.why, ...(worker.forcedFloor.samples ? { forcedFloorSamples: worker.forcedFloor.samples } : {}), peakSplit: trace.peakSplit, heapTotalMb: trace.peakHeapTotalMb, runner: worker.runner, youngCapMb: YOUNG_CAP_MB || null })}`);
+    console.log(`scale-diag ${JSON.stringify({ peakMb: worker.lifetimePeakRssMb, coldPeaksMb: worker.coldPeaks.peaksMb, judgedPeakMb: worker.coldPeaks.medianMb, idleMedianMb: worker.idleMedianRssMb, cpuPct: worker.cpuPct, idleSettles: worker.idleSettles, idleInPhase: worker.idleInPhase, idleSettle: worker.idleSettle, idleWindows: worker.idleWindows, idleWaitS: worker.idleWaitS, idleWindowS: worker.idleWindowS, idleYoungMb: worker.idleYoungMb, idleFloorMb: worker.idleFloorMb, idleFloors: worker.idleFloors, forcedFloorMb: worker.forcedFloor.mb, forcedFloorWhy: worker.forcedFloor.why, forcedFloorAgeS: worker.forcedFloorAgeS, ...(worker.forcedFloor.samples ? { forcedFloorSamples: worker.forcedFloor.samples } : {}), peakSplit: trace.peakSplit, heapTotalMb: trace.peakHeapTotalMb, runner: worker.runner, youngCapMb: YOUNG_CAP_MB || null })}`);
   }
   // The peak budget judges the cold starts' median (coldPeaks, below), start-up tick included: 2026-11-12's spike was over before idle began.
   // The idle budget judges the window's median (a GC sawtooth's one spike decides nothing); the peak is reported.

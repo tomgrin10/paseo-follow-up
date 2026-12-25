@@ -1,1 +1,0 @@
-- Your main agent now hears about every merged PR in its next turn, without being woken for it. An agent that already heard a PR's checks passed isn't told again when it waits once more.
