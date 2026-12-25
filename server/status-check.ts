@@ -7,9 +7,9 @@ const MAX_BYTES = 256 * 1024;
 /** The longest an unchanged workspace goes unchecked (invariants that depend on the clock run then). */
 export const STATUS_SWEEP_MS = 300_000;
 /** No workspace's first check runs before the worker is this old: start-up is its memory peak (the-first-self-check-waits-out-start-up). */
-export const FIRST_CHECK_AFTER_MS = 180_000;
-/** First checks per tick after that, so the overdue ones never make a peak of their own: 140 workspaces take 28 ticks (7 min). */
-export const FIRST_CHECKS_PER_TICK = 5;
+export const FIRST_CHECK_AFTER_MS = 120_000;
+/** First checks per tick after that, so the overdue ones never make a peak of their own: 140 workspaces take 14 ticks (3.5 min). */
+export const FIRST_CHECKS_PER_TICK = 10;
 
 /**
  * The worker's cheap runtime self-check: after each refresh, a workspace whose surfaces contradict each other

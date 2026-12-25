@@ -358,7 +358,7 @@ all read it (`agentCard` stays as a pure helper for the invariants; the panel no
 The invariants in `shared/status-invariants.ts` check these over a grid of states
 (`tests/status-invariants.test.ts`). After each refresh the worker runs `violations()` and appends changes to
 `plugin-data/follow-up/status-diagnostics.jsonl` (`server/status-check.ts`, rotated at 256 KB).
-A workspace's first check waits until the worker is 3 minutes old, then at most 5 first checks run per tick
+A workspace's first check waits until the worker is 2 minutes old, then at most 10 first checks run per tick
 (`the-first-self-check-waits-out-start-up`), so a contradiction can take a few minutes to be logged after a restart.
 
 ## What each agent is working on
