@@ -1,5 +1,5 @@
 import { textNow } from "./client/i18n";
-import { afterFirstPaint } from "./shared/first-paint";
+import { clockReport, onDomUse, onForeground } from "./client/clock-report";
 import { setOpenActivity } from "./client/activity-link";
 import { featureOnNow, followFeature } from "./client/features";
 import { LEGACY_SETTINGS_SCREEN } from "./shared/legacy";
@@ -41,7 +41,7 @@ import { AssistantSide } from "./client/assistant-side";
 import { assistantAsksWorkspace } from "./client/assistant-asks";
 import { assistantOpen } from "./shared/overseer";
 import { ASSISTANT_KEY } from "./shared/model";
-import { Dimensions } from "react-native";
+import { Dimensions, Platform } from "react-native";
 import { createPaseoWorkspaces, useHomeModel, HostWorkspaces, type PaseoWorkspaces } from "./client/home-data";
 import { waitingFor, waitingForPr } from "./shared/home";
 import { createHomeExtras } from "./client/home-view";
@@ -133,16 +133,10 @@ export default function contribute(host: PluginClientContext) {
   // Beside a chat the view docks in the side panel instead (invariant 135, rowOpenSteps).
   const dockSide = (workspaceId: string) => client.openPanel(PANEL, { workspaceId, location: "explorer" });
   // A category (agents, reviewers, following) is saved first, so settings opens on it (drilled in on a phone).
-  // An agent's "tonight"/"tomorrow" snooze resolves on the daemon: tell it this device's timezone (docs/needs-you.md).
-  // Retried a few times, since the host may not be reachable yet while the app starts.
-  const reportTimeZone = (attempt = 0) => {
-    let timeZone: string | undefined; try { timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { return; }
-    if (!timeZone) return;
-    client.rpc(clientTimeZoneRpc, { timeZone }).then(r => { if (!r.ok) throw new Error("rejected"); })
-      .catch(() => { if (attempt < 4) setTimeout(() => reportTimeZone(attempt + 1), [5_000, 30_000, 120_000, 600_000][attempt]); });
-  };
-  // Not in the first frame's task (a-phone-open-paints-first): the report reads nothing the first frame draws.
-  const offTimeZone = afterFirstPaint(() => reportTimeZone());
+  // The developer's clock (docs/needs-you.md), from real use and never at start (the-clock-comes-from-real-use): a press
+  // or a key on the web and desktop. The phone app has neither here, so there it is the app being in front.
+  const clock = clockReport({ send: timeZone => client.rpc(clientTimeZoneRpc, { timeZone }) });
+  const offUse = Platform.OS === "web" ? onDomUse(clock.use) : onForeground(clock.use, appVisible, onVisibilityChange);
   // A part of the workspace view a boundary left out is reported to the daemon (invariant 266, server/client-drops.ts).
   setDropSender(drop => client.rpc(clientDropRpc, drop));
   const openOverview = () => client.openScreen({ screenId: OVERVIEW });
@@ -287,7 +281,9 @@ export default function contribute(host: PluginClientContext) {
     client.openScreen({ screenId: OVERVIEW, params: { view: "overseer", n: String(Date.now()) } });
   };
   const openItem = (key: string, extra: { question?: string; at?: string } = {}) => client.openScreen({ screenId: OVERVIEW, params: { item: key, ...(extra.question ? { question: extra.question } : {}), ...(extra.at ? { at: extra.at } : {}) } });
-  const homeDeps = { sources, openSettings, openPanel, dockSide, openLog, openActivity, openQueue, openCatchUp, openStats, openPrs, openUsage, openHome: openOverview, openGroup, openItem, briefDeps, searchKey, newKey };
+  // The row right above the repositories: Issue triage has a "Repositories" of its own, higher on the page, so that label lands there.
+  const openShipping = () => { openFold("shipping.repos"); openSettingAt(PRS_SETTINGS.aboveRepositories, openSettings, openFold); };
+  const homeDeps = { sources, openSettings, openShipping, openPanel, dockSide, openLog, openActivity, openQueue, openCatchUp, openStats, openPrs, openUsage, openHome: openOverview, openGroup, openItem, briefDeps, searchKey, newKey };
   // The Pull requests page (client/prs.tsx): its list, or Stats under its header switch.
   const PrsScreen = (props: PluginScreenProps) => {
     // Home's model (shared across its readers): a PR's workspace that waits on the developer names its item in the pane.
@@ -453,7 +449,7 @@ export default function contribute(host: PluginClientContext) {
   const views = sidebarViewHost(scaled);
   // Setup offers "Use Follow-up as your sidebar" only once the view is registered (invariant 289).
   if (views) { markSidebarViewOffered();
-    const sidebar = inboxSidebarView(sources, openOverseer, openPanel, dockSide, searchKey);
+    const sidebar = inboxSidebarView(sources, openOverseer, openPanel, dockSide, searchKey, openShipping);
     // a-phone-open-draws-the-last-sidebar (invariant 873): the rows this view drew, kept for the next open.
     removers.push(registerKeptSidebar());
     removers.push(views.addSidebarView({ id: "needs-you", title: textNow()("app.index.followUpNeedsYou"), description: textNow()("app.index.agentsThatNeedYouUntilYouSign"), Component: sidebar }));
@@ -478,7 +474,7 @@ export default function contribute(host: PluginClientContext) {
 
   return async () => {
     // First, while every store still holds its values (invariant 213): the next client draws them on its first frame.
-    keepLastKnown(); offPageHide(); offHidden(); offTimeZone(); endLastKnown(); endPresence();
+    keepLastKnown(); offPageHide(); offHidden(); offUse(); clock.stop(); endLastKnown(); endPresence();
     setReportFallback(null); setReportError(null); setNewFallback(null);
     stopped = true;
     offActivity(); visibility.dispose(); removeDisplay(); removeCatchUpRow(); offSettle(); store.stop(); inbox.stop();

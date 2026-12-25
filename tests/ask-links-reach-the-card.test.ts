@@ -146,5 +146,5 @@ test("a decision names each linked card its line can't send: on Telegram those w
     return sent[0].match(/In Paseo: .*/g);
   };
   assert.deepEqual(await say({ channel: "slack", text: slackText }), ["In Paseo: *Plans, side by side*", "In Paseo: *Three layouts*"]);
-  assert.deepEqual(await say({ pictures: async () => [] }), ["In Paseo: <b>Plans, side by side</b>"]);
+  assert.deepEqual(await say({ pictures: async () => ({ pictures: [], left: [] }) }), ["In Paseo: <b>Plans, side by side</b>"]);
 });

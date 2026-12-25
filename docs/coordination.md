@@ -294,6 +294,20 @@ together, in its next turn or in one message once it has been idle for ten minut
 
 How it works: [workspaces.md](workspaces.md#tasks-obligations), The task is the report.
 
+## Repairs to the agent that opened the PR
+
+Added 2026-12-22. #876 sent a PR's repairs away from the main agent only when a coordinator had registered it in a
+workspace of its own. Most agents a main agent starts have no workspace, so their failed checks still came to it, and it
+passed them on. They now go straight to the agent of the task that opened the PR, once per problem; the main agent hears
+only of what that try left open.
+
+- **Why the registering agent, not the task's PR list.** A task also lists PRs it only waits for. A repair to that agent
+  would have it push to someone else's branch.
+- **Why one try.** The agent has the context, so its first try is the cheap one. A second one of the same problem is a
+  decision, which is the main agent's.
+
+How it works: [workspaces.md](workspaces.md#tasks-obligations), A repair goes to the PR's own agent.
+
 ## What stopped, and what only waits
 
 Added 2026-12-22, from reading the first planned wakes for stopped tasks one by one. About one in ten was right, a few

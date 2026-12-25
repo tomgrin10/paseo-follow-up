@@ -35,10 +35,13 @@ caller's own workspace (the caller is `context.agent.id`; there is no `agentId` 
    - in a queue joined by a label (invariant 1239.2), checks passing isn't the end: the wait goes on until the PR merges,
      has been out of the queue for a minute (`WATCH_OUT_MS`; a landing takes the label off seconds before it reads
      merged), the queue can't merge it, or only an approval is missing. One the queue already couldn't merge when the wait
-     began is said after 10 minutes (`WATCH_RETRY_MS`): the agent may have just pushed the fix;
+     began is said after 10 minutes (`WATCH_RETRY_MS`): the agent may have just pushed the fix. While the workspace's
+     main agent has that repair or gets it (`queueRepairer`, `server/tasks.ts`), any other agent is told so and to start
+     nothing (invariant 1225);
    - the time limit ran out (3 h by default, at most 12 h, like Wait's jobs).
 5. One-shot: a verdict, the PR leaving the workspace, or `cancel: true` ends the watch. Asking again for the same PR
-   restarts its clock.
+   restarts its clock. Asking again after a green result, with the same head and no new run, is answered at once with
+   that result, and the wait goes on for what comes next ([rule](#rules) `a-result-is-told-once-and-a-merge-always`).
 
 Only a read made after the watch began decides anything about checks (`watchVerdict`, `shared/check-watch.ts`): an older read may
 predate the agent's push. Merged is final, so any read of it counts. A closed PR can be reopened, so "closed" needs a read made after the wait began: the wait gets it one check (`Github.recheckClosed`, retried like any failing read). "All passed" needs the checks to have been seen running on that head, or the head to have
@@ -73,7 +76,9 @@ and the developer decides when those go out.
   the main agent isn't repeated by its roll-up. Guarded by `tests/pr-routing.test.ts`.
 - **A waited-for failure is sent once** (`a-waited-for-failure-is-sent-once`). When the agent waiting is the main agent,
   Auto-send is on and a repair batch carrying this PR's checks task is queued or out, the repair is the one message and
-  the watch ends quietly (`coveredByRepair`). With Auto-send off, or a contributor waiting, the watch sends it.
+  the watch ends quietly (`coveredByRepair`). The same goes for a PR's own agent that has its repair
+  (`a-repair-goes-to-the-prs-agent`), until that repair is out: a wait it starts after that is about a rerun, so it
+  hears the result. With Auto-send off, or a contributor waiting, the watch sends it.
 - **Checks belong to the current head** (`checks-belong-to-the-current-head`, invariant 152). A pass, a failure or a
   conflict is reported only for results read for the PR's head at a read asked after the wait began. The full read and
   the probe ask for the rollup's commit (`commits(last:1){commit{oid}}`) beside `headRefOid`; when they differ (after
@@ -86,6 +91,17 @@ and the developer decides when those go out.
   not answered, so a read in flight across the agent's push predates the watch. A verdict held for a running turn is
   checked again when it goes: if the PR's head moved meanwhile it is dropped and the wait goes on to the new head (the
   agent's own new wait, or the old one re-armed until its limit). Guarded by `tests/checks-head.test.ts`.
+- **A result is told once, a merge always** (`a-result-is-told-once-and-a-merge-always`, invariant 876.4). The green
+  result (`passed`, `queue-waits`) an agent last heard of a PR is kept with its head (`told` in `check-watches.json`, 3
+  days): when its message arrives, or when the tool's reply says it. A later wait of that agent carries it (`heard`).
+  While the head stands and no new run was seen (`stillHeard`), the reply repeats the result, says what the wait goes on
+  for (`heardText`), and lists the PR in both `done` and `waiting`. Then only a merge, a close, a conflict, a failure,
+  or checks finishing on a new head or in a new run sends a message; its time limit ends it silently, since the reply
+  named it. Any other verdict clears what was heard, so green after a failure is news. A green held for a busy turn is
+  dropped when that turn's own call already said it. The other half: a wait ends with its first result, so a merge after
+  a green one used to reach nobody. Every merge of a workspace's PR now rides on its main agent's next turn
+  ([workspaces.md](workspaces.md#tasks-obligations)), and one its own wait told isn't repeated there. Guarded by
+  `tests/merges-told-once.test.ts`.
 - **Only the newest run of each check decides it** (`superseded-runs-never-decide`, invariant 497). The rollup lists
   every run on the head: a PR opened with a label gets one from `opened` (no label yet) and one from `labeled`, and a
   re-run or another push event adds more, all under the same check names. `parsePr` keeps one entry per check, the
@@ -159,4 +175,4 @@ system prompt instead, it still names GitHub's commands.
 - `server/check-watches.ts`: `CheckWatches` (the store, `evaluate`, the `checks` queue channel).
 - `server/wait-for-checks.ts`: the tool's answer (`waitForChecksAnswer`), `hostWatches`, `unseenAdvice`.
 - `server/agent-hook.mjs`: `pollsGithub`, `pollsGitlab`, `pollNudge`, `checksLine`; `shared/agent-text.mjs`: `pollNudgeGitlab`, `checksLineFor`.
-- Tests: `tests/wait-for-checks.test.ts`, `tests/unread-prs.test.ts`; the live check `scripts/check-wait-for-checks.mjs`.
+- Tests: `tests/wait-for-checks.test.ts`, `tests/merges-told-once.test.ts`, `tests/unread-prs.test.ts`; the live check `scripts/check-wait-for-checks.mjs`.

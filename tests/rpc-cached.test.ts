@@ -73,15 +73,15 @@ test("usage's first read, with nothing cached and Smart Session silent, answers 
 
 async function aboutService(history: () => Promise<unknown>) {
   const dir = fileTempDir("follow-about-ack-");
-  const w = workspace({ id: "w1", title: "Vendor query", goal: "Speed up the vendor activity query (ACME-1312)", mainAgentId: "a1", prs: [] });
+  const w = workspace({ id: "w1", title: "Parcel query", goal: "Speed up the parcel lookup query (ACME-2468)", mainAgentId: "a1", prs: [] });
   const ctx = { history, subagents: async () => [] } as unknown as AboutContext;
   const s = new AboutService({
     store: testStore(AboutStore, dir), jobs: new AiJobs({ runner: () => hang() }), sources: {} as never,
-    workspace: async id => id === w.id ? w : null, context: () => ctx, usage: async () => ({ accounts: [] }), now: () => NOW,
+    workspace: async id => id === w.id ? w : null, context: () => ctx, now: () => NOW,
   });
   return { s, done: () => rm(dir, { recursive: true, force: true }) };
 }
-const linked = (v: { links: { key: string }[] }) => v.links.some(l => l.key === "ACME-1312");
+const linked = (v: { links: { key: string }[] }) => v.links.some(l => l.key === "ACME-2468");
 
 test("workspace-about: a fast read of the inputs answers in full on the first reply, links included", async () => {
   const { s, done } = await aboutService(async () => ({ first: [], items: [], source: "live" }));

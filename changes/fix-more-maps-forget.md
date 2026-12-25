@@ -1,1 +1,0 @@
-- Follow-up no longer keeps finished PRs, merge requests and workspaces in memory until it restarts.

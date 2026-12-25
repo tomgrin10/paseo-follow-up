@@ -44,7 +44,7 @@ export function normalizeName(raw: string): string {
 /**
  * The one rule for a workspace name (nameRule), for the model's reply and for the developer's edit alike: it starts
  * with a verb, so never with an issue key. `keys`: Linear keys linked to the workspace; only those may appear, inline
- * after the verb ("Verify ABC-123 vendor mismatch"), and a key isn't counted as a word. `current`: the name it has
+ * after the verb ("Verify ABC-123 parcel mismatch"), and a key isn't counted as a word. `current`: the name it has
  * now; the same name is no rename.
  */
 export function checkName(raw: string, opts: { keys?: readonly string[]; current?: string | null; limits?: NameLimits } = {}): NameCheck {

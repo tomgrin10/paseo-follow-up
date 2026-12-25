@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { tempDir, testStore } from "./support/store-temp-dir";
 import { join } from "node:path";
 import { english } from "../shared/i18n";
-import { canUpdate, hostRow, hostsForAgent, hostsSeen, installHostRefusal, lastSeenOf, seenKey, targetVersion, updateAllHosts, type HostFacts } from "../shared/hosts-card";
+import { canUpdate, goalOf, hostRow, hostsForAgent, hostsSeen, installHostRefusal, lastSeenOf, seenKey, sharedGoal, targetVersion, updateAllHosts, type HostFacts } from "../shared/hosts-card";
 import { HostsSeenStore, hostsSeenNow } from "../server/hosts-seen";
 import { RPC_TOOLS } from "../server/agent-parity";
 import type { UpdatePhase } from "../shared/updates";
@@ -69,6 +69,22 @@ test("Update all reaches only hosts behind, online, self-updating and not alread
     host("phone-box", { online: false, view: null, lastSeen: { version: "2.8.0", at: NOW } }),
   ];
   assert.deepEqual(updateAllHosts(hosts, targetVersion(hosts)).map(h => h.hostId), ["laptop", "vm"]);
+});
+
+test("a plugin-list copy whose install failed keeps Retry for that version; one that was refused has nothing to retry", () => {
+  const listed = (phase: UpdatePhase) => host("laptop", { view: { ...view("3.0.0", phase), installKind: "registry", catalog: { parked: false, savedBeta: false } } });
+  const failed = listed({ kind: "install-failed", version: "3.2.0", reason: "npm error ETIMEDOUT", at: NOW });
+  const row = hostRow(failed, "3.4.0", NOW, english, "notify");
+  assert.deepEqual([goalOf(failed, "3.4.0"), canUpdate(failed, "3.4.0"), row.action, row.behind], ["3.2.0", true, "retry", true]);
+  const refused = listed({ kind: "rolled-back", version: "3.2.0", from: "3.0.0", reason: "didn't start", at: NOW });
+  assert.deepEqual([canUpdate(refused, "3.4.0"), hostRow(refused, "3.4.0", NOW, english, "notify").action], [false, null]);
+});
+
+test("Update all names a version only when every host gets that one", () => {
+  const npm = host("vm", { view: view("3.0.0", { kind: "available", version: "3.4.0", publishedAt: null }) }), same = host("dev-box", { view: view("3.1.0") });
+  const listed = host("laptop", { view: { ...view("3.0.0", { kind: "available", version: "3.1.0", publishedAt: null }), installKind: "registry", catalog: { parked: false, savedBeta: false } } });
+  assert.equal(sharedGoal([npm, same], "3.4.0"), "3.4.0");
+  assert.equal(sharedGoal([npm, listed], "3.4.0"), null);
 });
 
 test("every copy is handed the same summary with itself marked here; agents read it from updates_status", () => {

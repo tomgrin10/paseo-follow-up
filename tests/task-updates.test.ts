@@ -7,6 +7,7 @@ import { AgentHooks } from "../server/agent-hooks";
 import { ConversationGone, DeliveryDeferred } from "../server/delivery";
 import { MessageQueue } from "../server/message-queue";
 import { ownerScopes, scopes } from "../server/scopes";
+import { StoppedPrompts } from "../server/stopped-prompts";
 import { TaskUpdates, UPDATE_LOG } from "../server/task-updates";
 import { updateObligation } from "../server/obligations";
 import { UPDATES_SHOWN, taskUpdateLine, taskUpdatesText } from "../shared/agent-text.mjs";
@@ -14,6 +15,7 @@ import { ownedByAgent } from "../shared/coordination";
 import { NOT_A_STOP } from "../shared/landed-closes";
 import type { Obligation, State, Workspace } from "../shared/model";
 import { UPDATE_IDLE_MS, clearHeard, idleDueAt, noteUpdate, taskWords, unheardUpdates, type UpdateMode } from "../shared/task-updates";
+import type { TurnEntry } from "../shared/turn-rows";
 import { freshUpdates, namedUpdates, turnEndDecision, updatesReceipt } from "../shared/turn-checks.mjs";
 import { clock, pr, workspace } from "./fixtures";
 import { hookEnv } from "./support/hook-env";
@@ -180,7 +182,7 @@ async function day(t: { after(fn: () => unknown): void }, seed: number, { faults
     }
     if (agent.status === "running" && now >= agent.until) {
       if (r() < 0.3) hear(await hookSays(dir, written, now), "turn-end");
-      Object.assign(agent, { status: "idle", idleSince: now });
+      Object.assign(agent, { status: "idle", idleSince: now }); worker.updates.turnEnded(agent.id, now);
     } else if (agent.status === "running" && r() < 0.01) Object.assign(agent, { status: "idle", idleSince: now });
     else if (agent.status === "idle" && events && r() < 0.015) await startTurn("prompt");
     if (events && r() < 0.004) { w.mainAgentId = `lead-${n}-${now}`; Object.assign(agent, { id: w.mainAgentId, status: "idle", idleSince: now }); }
@@ -305,7 +307,7 @@ test("the-task-is-the-report: through the real hook, the prompt says it once; in
 });
 
 /** The real queue and worker over a kiln of `n` tasks; `deliver` is Paseo (it throws what a send throws). */
-async function sending(t: { after(fn: () => unknown): void }, n: number, deliver: (to: string, text: string) => void) {
+async function sending(t: { after(fn: () => unknown): void }, n: number, deliver: (to: string, text: string) => void, ends = true) {
   const dir = await tempDir(t, "task-updates-send-");
   await mkdir(join(dir, "hook-state"), { recursive: true });
   let now = clock, timers: { fn: () => void; at: number }[] = [];
@@ -317,9 +319,9 @@ async function sending(t: { after(fn: () => unknown): void }, n: number, deliver
   const updates = new TaskUpdates(dir, { snapshot: async () => ({ workspaces: [w] }) as never, mode: async () => "live", now: () => now, agent: async id => agents[id] ?? null, clear: async (_i, heard) => { clearHeard(w, heard!); } });
   updates.attachQueue(queue); await queue.load(); queue.start();
   t.after(async () => { queue.stop(); await queue.writer.flush(); });
-  const run = async (minutes: number) => { for (let i = 0; i < minutes * 2; i++) { now += MIN / 2; await updates.evaluate(); for (const x of timers.filter(x => x.at <= now)) { timers = timers.filter(y => y !== x); x.fn(); } await queue.idle(); } };
+  const run = async (minutes: number) => { for (let i = 0; i < minutes * 2; i++) { now += MIN / 2; await updates.evaluate(); for (const x of timers.filter(x => x.at <= now)) { timers = timers.filter(y => y !== x); x.fn(); } await queue.idle(); if (ends) updates.turnEnded(w.mainAgentId, now); } };
   const done = (i: number) => update(w, w.obligations[i]!.id, w.obligations[i]!.workingAgentId!, { status: "done", evidence: `Fired ${i}` }, now);
-  return { w, agents, queue, run, done, dir, now: () => now };
+  return { w, agents, queue, updates, run, done, dir, now: () => now };
 }
 const failed = (q: MessageQueue) => q.list({}).items.filter(i => i.kind === "updates" && i.state === "failed").length;
 
@@ -375,4 +377,44 @@ for (const how of ["replaced", "busy", "archived"] as const) test(`the-task-is-t
   assert.deepEqual(got, how === "replaced" ? ["lead", "lead2"] : ["lead"]);
   // The claims came back: its next turn, or the next main agent, hears it.
   if (how !== "replaced") assert.match((await hookSays(r.dir, unheardUpdates(r.w), r.now())).join(), /Fired 0/);
+});
+
+// a-stopped-prompt-is-not-a-failed-turn: the message reached Paseo, and another one replaced its turn before it ran.
+for (const how of ["recorded in the chat", "recorded behind a repair", "never recorded", "answered first"] as const) test(`the-task-is-the-report: a message stopped before it ran, ${how}, leaves its updates ${how === "answered first" ? "heard" : "unheard"}`, async t => {
+  const texts: string[] = []; let entries: TurnEntry[] = [];
+  const r = await sending(t, 2, (_to, text) => { texts.push(text); }, false);
+  const prompts = new StoppedPrompts({ entries: async () => entries, keyOf: () => "kiln", park: async i => assert.fail(`${i.id} asks the developer to resend Follow-up's own message`), lost: (id, items) => r.updates.neverRan(id, items), now: r.now });
+  r.queue.onSent = (items, to) => prompts.sent(items, to);
+  r.done(0); await r.run(11); assert.equal(texts.length, 1);
+  const messageId = r.queue.list({}).recent.find(i => i.kind === "updates")!.envelope!.messageId;
+  const own = { turnId: "t1", item: { type: "user_message", text: how === "recorded behind a repair" ? `Follow-up batch b-7\nFix the checks\n\n---\n\n${texts[0]!}` : texts[0]!, messageId } };
+  entries = [...(how === "never recorded" ? [] : [own]), ...(how === "answered first" ? [{ turnId: "t1", item: { type: "assistant_message", text: "Looking" } }] : []), { turnId: "t2", item: { type: "user_message", text: "Stop, load the kiln first", messageId: "m2" } }];
+  // The developer's message takes the turn's place, and the turn it starts carries the error long after the next passes.
+  prompts.turnStarted("lead", "t1"); await prompts.turnEnded("lead", { kind: "canceled" }, "t1"); prompts.turnStarted("lead", "t2");
+  r.agents.lead!.status = "running"; await r.run(5);
+  assert.deepEqual(await hookSays(r.dir, unheardUpdates(r.w), r.now()), [], "not known yet: nothing says it twice");
+  await prompts.turnEnded("lead", { kind: "failed", error: { message: "prompt_check: the turn was stopped before its prompt was checked" } }, "t2");
+  await r.updates.turnEnded("lead", r.now()); r.agents.lead!.status = "idle";
+  await r.run(15);
+  assert.equal(texts.length, how === "answered first" ? 1 : 2);
+  if (how !== "answered first") assert.match(texts[1]!, /Fired 0/, "the next message carries it");
+  await r.updates.turnEnded("lead", r.now()); await r.run(15);
+  assert.equal(texts.length, how === "answered first" ? 1 : 2, "and once only"); assert.equal(unheardUpdates(r.w).length, 0);
+});
+
+test("the-task-is-the-report: a turn the developer stopped heard its updates, so the next one waits its own ten minutes; a replaced turn's stay open", async t => {
+  for (const replaced of [false, true]) {
+    const texts: string[] = [];
+    const r = await sending(t, 1, (_to, text) => { texts.push(text); }, false);
+    r.done(0); await r.run(11); assert.equal(texts.length, 1);
+    r.updates.turnCanceled("lead", r.now(), false);
+    if (replaced) { r.updates.turnStarted("lead", r.now() + 200); r.agents.lead!.status = "running"; }
+    await r.run(2);
+    assert.equal(unheardUpdates(r.w).length, replaced ? 1 : 0);
+    if (replaced) continue;
+    await r.run(30);
+    update(r.w, r.w.obligations[0]!.id, r.w.obligations[0]!.workingAgentId!, { status: "done", evidence: "Fired again" }, r.now());
+    await r.run(8); assert.equal(texts.length, 1, "not at once");
+    await r.run(4); assert.equal(texts.length, 2);
+  }
 });

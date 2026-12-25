@@ -25,7 +25,7 @@ type AgentState = { turn: { id: string; at: number } | null; canceled: Canceled[
  */
 export class StoppedPrompts {
   private agents = new Map<string, AgentState>();
-  constructor(private o: { entries(agentId: string): Promise<TurnEntry[]>; keyOf(agentId: string): string; park(item: NewQueueItem): Promise<unknown>; now?: () => number }) {}
+  constructor(private o: { entries(agentId: string): Promise<TurnEntry[]>; keyOf(agentId: string): string; park(item: NewQueueItem): Promise<unknown>; /** Follow-up's own messages that never ran and get no row: whoever sent them takes it from here. */ lost(agentId: string, items: readonly { id: string }[]): Promise<unknown>; now?: () => number }) {}
   private now(): number { return this.o.now?.() ?? Date.now(); }
   private state(id: string): AgentState {
     const s = this.agents.get(id) ?? { turn: null, canceled: [], own: null };
@@ -62,13 +62,24 @@ export class StoppedPrompts {
     if (!endsOnStoppedPrompt(outcome) || !canceled.length) return [];
     const entries = await this.o.entries(agentId).catch(() => null);
     if (!entries) return [];
-    const parked: NewQueueItem[] = [];
+    const parked: NewQueueItem[] = [], lost: OwnSend["items"] = [];
     for (const c of canceled) {
+      lost.push(...this.lostWith(c, entries, s.own));
       for (const item of this.resend(agentId, c, entries, s.own)) { await this.o.park(item); parked.push(item); }
     }
+    // Last: a receipt that can't be written never costs an answer its row.
+    if (lost.length) await this.o.lost(agentId, lost);
     return parked;
   }
 
+  /** Follow-up's own send started the stopped turn, and nothing came of it. */
+  private isOurs(c: Canceled, seen: ReturnType<typeof stoppedTurn>, entries: readonly TurnEntry[], own: OwnSend): boolean {
+    if (seen.state === "message" || seen.state === "other") return !!own.messageId && seen.messageIds.includes(own.messageId);
+    return seen.state === "unseen" && own.at >= c.startedAt - OWN_SEND_MS && own.at <= c.endedAt && !(own.messageId && hasMessage(entries, own.messageId));
+  }
+  private lostWith(c: Canceled, entries: readonly TurnEntry[], own: OwnSend | null): OwnSend["items"] {
+    return own && this.isOurs(c, stoppedTurn(entries, c.turnId), entries, own) ? own.items.filter(i => !RESENDABLE.includes(i.kind)) : [];
+  }
   private resend(agentId: string, c: Canceled, entries: readonly TurnEntry[], own: OwnSend | null): NewQueueItem[] {
     const seen = stoppedTurn(entries, c.turnId);
     // By itself (`alone`): beside another part a /command would be read as words.
@@ -77,9 +88,7 @@ export class StoppedPrompts {
       text: textAgain(text, images),
       ...(by ? { by } : {}), ...(from ? { from } : {}), priority: "now", state: "failed" });
     // Follow-up's own send knows whose words they were, so its record wins over the row's text.
-    const ours = own && (seen.state === "message" ? !!own.messageId && seen.message.messageIds.includes(own.messageId)
-      : seen.state === "unseen" && own.at >= c.startedAt - OWN_SEND_MS && own.at <= c.endedAt && !(own.messageId && hasMessage(entries, own.messageId)));
-    if (own && ours) {
+    if (own && seen.state !== "other" && this.isOurs(c, seen, entries, own)) {
       const items = own.items.filter(i => RESENDABLE.includes(i.kind) && !isTurnEndItem(i.id));
       if (!items.length) return [];
       const whole = envelopeText(items.map(i => i.text));

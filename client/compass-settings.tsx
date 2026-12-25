@@ -24,6 +24,7 @@ import { DictatedField } from "./dictation";
 import { hoverTitle } from "./hover-title";
 import { useText } from "./i18n";
 import { dateText } from "../shared/kept-intl";
+import { resetLabel } from "../shared/usage";
 
 export const compassKey = ["follow-up", "compass"];
 
@@ -32,7 +33,7 @@ type View_ = {
   readers: { conversation: boolean; history: boolean; doc: boolean; tracker: boolean; calendar: boolean };
   presets: PresetView[];
   blocked: string | null;
-  places: Record<string, { status: string; readAt: string | null; at: string | null; error: string | null }>;
+  places: Record<string, { status: string; readAt: string | null; at: string | null; error: string | null; heldUntil?: string | null }>;
   notes: CompassNote[];
   workspaces: Record<string, string>;
   unplaced: number;
@@ -179,11 +180,13 @@ function Line({ icon, tone, text: line, theme, compact }: { icon: string; tone: 
  * its reading notes, its live notes, Edit) and its switch.
  */
 function SourceRow({ view, source, first, onEdit, onToggle, theme, compact }: { view: View_; source: CompassSource; first: boolean; onEdit: () => void; onToggle: (on: boolean) => void; theme: Theme; compact: boolean }) {
-  const c = theme.colors; const t = text(c, compact);
+  const c = theme.colors; const t = text(c, compact); const tr = useText();
   const notes = view.notes.filter(n => n.source === source.id); const live = notes.length;
   const [open, setOpen] = useState(false);
   const states = source.places.map(p => view.places[`${p.kind}:${p.id}`]);
-  const bad = states.find(p => p && (p.status === "failed" || p.status === "paused"));
+  // Waiting for room in the hour's AI budget is not a fault: it says when it goes on, with no warning.
+  const held = states.find(p => p?.heldUntil && p.error);
+  const bad = states.find(p => p && !p.heldUntil && (p.status === "failed" || p.status === "paused"));
   const slow = states.some(p => p?.status === "slow-path");
   // A place's note that isn't a failure (a busy place's newest 40, a long gap's newest pages) rides under the meta line.
   const info = states.find(p => p && (p.status === "ok" || p.status === "slow-path") && p.error)?.error ?? null;
@@ -193,7 +196,8 @@ function SourceRow({ view, source, first, onEdit, onToggle, theme, compact }: { 
       <RichText plain style={[t.label, { color: source.enabled ? c.foreground : c.foregroundMuted }]}>{source.label}</RichText>
       <RichText plain style={t.meta}>{meta}</RichText>
       {source.enabled && bad?.error && <Line icon="TriangleAlert" tone={c.statusWarning} text={bad.error} theme={theme} compact={compact} />}
-      {source.enabled && !bad && info && <Text style={t.meta}>{info}</Text>}
+      {source.enabled && !bad && held && <Line icon="Clock" tone={c.foregroundMuted} text={tr("settings.hints.heldUntil", { why: held.error!, time: resetLabel(held.heldUntil!, Date.now())! })} theme={theme} compact={compact} />}
+      {source.enabled && !bad && !held && info && <Text style={t.meta}>{info}</Text>}
       {open && <View style={{ gap: 8, paddingTop: 8 }}>
         {source.enabled && source.roles.includes("plan") && <PlanLine source={source} plan={view.plan} theme={theme} compact={compact} />}
         {source.instructions ? <RichText plain style={[t.meta, { fontStyle: "italic" }]}>{`“${source.instructions}”`}</RichText> : source.places.every(p => p.kind === "tracker" || p.kind === "calendar") ? <Text style={t.meta}>Read by rule, with no model.</Text> : <Text style={t.meta}>No reading notes: read with its roles' notes and yours.</Text>}

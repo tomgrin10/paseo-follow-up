@@ -121,7 +121,7 @@ test("the one Since block: Compass first (heard, Needs you, suggestions), then t
   const notes = [
     note({ id: "n-w", match: { workspace: "ws-inv", score: 1, how: "key" }, what: "invoice export", quote: "invoice export is really important for the client call", until: "2026-11-26" }),
     note({ id: "n-old", at: "2026-11-20T08:00:00.000Z", match: { workspace: "ws-inv", score: 1, how: "key" } }),
-    note({ id: "n-d", state: "retracted", endedAt: "2026-11-24T08:30:00.000Z", what: "Okta SSO" }),
+    note({ id: "n-d", state: "retracted", endedAt: "2026-11-24T08:30:00.000Z", what: "Fern catalog" }),
     note({ id: "n-u", match: { score: 0, how: "none" }, keys: [], what: "the board deck" }),
   ];
   const list = suggestions([note({ id: "n-s" }), note({ id: "n-t", match: { issue: "ACME-40", score: 1, how: "key" }, strength: "low" })], settingsWith(), ctx());
@@ -131,7 +131,7 @@ test("the one Since block: Compass first (heard, Needs you, suggestions), then t
   assert.equal(c.lines[0].meta, "until Thu", "the old note on the same workspace isn't news");
   assert.equal(c.lines[1].source, null, "in Needs you: named once, no second set of actions");
   assert.equal(c.lines[2].source, "ACME-40", "a suggestion carries Start…");
-  assert.equal(c.lines[3].head, "Dana dropped Okta SSO");
+  assert.equal(c.lines[3].head, "Dana dropped Fern catalog");
   assert.deepEqual(c.from, ["Dana"]);
   assert.equal(heardWords(c), "3 from Dana");
 

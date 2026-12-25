@@ -376,7 +376,7 @@ First, pick where it lives:
 - **Readiness checks** run on demand, cached a minute (`fresh` re-runs them):
   - GitHub (optional, `works-without-github`): `GithubSetup.check()` (`server/github-setup.ts`), then the signed-in
     login over the in-process client (`restAs(null, "user")`). Missing or signed out is an `off` row with the install
-    link (`fix.url`, drawn as Get the GitHub CLI) and `gh auth login` to copy, never a failure;
+    link (`fix.url`, drawn as Get the GitHub CLI), or Sign in to GitHub (`fix.settings`, opens Pull requests) and `gh auth login` to copy, never a failure;
   - GitLab (optional, 2.9): `glab auth status` (`glabSetupStatus`, `server/gitlab-hosts.ts`). Signed in is `ok`;
     missing or signed out is an `off` row that says it's only for merge requests on GitLab (`glabCheck`);
   - the provider snapshot;

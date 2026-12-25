@@ -1,1 +1,0 @@
-- When a merge queue can't merge a PR, its agent gets the queue's reason and next step. If that doesn't fix it, the PR comes back to you in red. You can also fast-track a stack by label.

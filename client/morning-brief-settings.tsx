@@ -30,6 +30,7 @@ import { Field } from "./field";
 import { EndpointFold } from "./mcp-endpoint";
 import { useText } from "./i18n";
 import { dateText } from "../shared/kept-intl";
+import { resetLabel } from "../shared/usage";
 
 export const briefSettingsKey = ["follow-up", "brief-settings"];
 export const briefSourcesKey = ["follow-up", "brief-sources"];
@@ -205,7 +206,7 @@ function Warning({ text: line, action, theme, compact }: { text: string; action?
 function SourceRow({ row, first, busy, checking, previewing, sweepAt, detail, onToggle, onRetry, onCheck, onCopy, onPreview, theme, compact }: {
   row: BriefSource; first: boolean; busy: boolean; checking: boolean; previewing: boolean; sweepAt: string; detail: { line: string; body: ReactNode } | null; onToggle: (on: boolean) => void; onRetry: () => void; onCheck: () => void; onCopy: (command: string) => void; onPreview: () => void; theme: Theme; compact: boolean;
 }) {
-  const c = theme.colors; const t = text(c, compact);
+  const c = theme.colors; const t = text(c, compact); const tr = useText();
   const bad = row.on && (row.health === "failed" || row.health === "sign-in");
   const [open, setOpen] = useState(false);
   // Its role first (one-place-for-priority-inputs), then its own setting's value, then the last read.
@@ -240,6 +241,8 @@ function SourceRow({ row, first, busy, checking, previewing, sweepAt, detail, on
         <Text selectable numberOfLines={1} style={{ flexShrink: 1, color: c.foreground, fontSize: 12, lineHeight: 17, fontFamily: MONO.fontFamily }}>{row.command}</Text>
         <IconButton theme={theme} compact={compact} icon="Copy" label={`Copy ${row.command}`} onPress={() => onCopy(row.command!)} />
       </View>}
+      {/* Waiting for room in the hour's AI budget: no warning and no Retry to press, only when it goes on. */}
+      {row.on && !bad && row.heldUntil && <Text style={t.meta}>{row.detail ? tr("settings.hints.heldUntil", { why: row.detail, time: resetLabel(row.heldUntil, Date.now())! }) : null}</Text>}
       {!row.on && row.detail && <Text style={t.meta}>{row.detail}</Text>}
       {/* Phones: the 44 pt target stays, but its slack overlaps the row's padding instead of adding a gap under it. */}
       {needsPreview && <View style={compact ? { marginTop: -6, marginBottom: -12 } : null}>{action("Preview", onPreview, false, "Eye", `Preview what Ask would read from ${row.label}`)}</View>}

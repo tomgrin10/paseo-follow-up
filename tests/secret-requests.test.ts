@@ -111,7 +111,7 @@ test("each secret is one Needs-you row with a masked field and Write, on every s
   const needsYouSource = readFileSync(new URL("../client/needs-you.tsx", import.meta.url), "utf8");
   assert.match(readFileSync(new URL("../client/alert-press.tsx", import.meta.url), "utf8"), /<View style=\{\{ flexShrink: 0 \}\}>\{button\(press, busy, shape\)\}<\/View>/);
   // The row's line shows whole (who asked, where it goes): no line clamp on a secret row, on any surface.
-  assert.match(readFileSync(new URL("../client/alert-rows.tsx", import.meta.url), "utf8"), /numberOfLines=\{secret \? undefined : 2\}/);
+  assert.match(readFileSync(new URL("../client/alert-rows.tsx", import.meta.url), "utf8"), /const whole = secret \|\|[^]*numberOfLines=\{whole \? undefined : 2\}/);
   assert.match(needsYouSource, /item\.kind === "alert" && item\.field\?\.secret \? undefined : 3/);
   assert.match(needsYouSource, /const inline = compact[^\n]*!\(item\.kind === "alert" && \(item\.failed \|\| item\.field\)\)/);
   // The workspace's Needs you (Home, panel, pill and phone all read it) has the row with its field.

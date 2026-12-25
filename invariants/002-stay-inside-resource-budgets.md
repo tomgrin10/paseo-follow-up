@@ -155,8 +155,8 @@
      from the whole Home model, 2.7 MB at 139 workspaces, ~55 of the worker's ~480 MB per 5 min, for a file nothing
      else reads. Guarded by `tests/overseer.test.ts` (`a-derived-view-is-built-when-read`).
    - **An ack never waits on the disk** (`an-ack-never-waits-on-the-disk`): no client RPC's reply waits on an fsync,
-     and no read queues behind a write in flight. `reviewers.json`, `agents.json`, `pr-workflow.json`, `hosts-seen.json`
-     and `inbox.json` keep their value in memory (validated before the reply) and save through `WriteBehind` (`server/write-behind.ts`),
+     and no read queues behind a write in flight. `reviewers.json`, `agents.json`, `pr-workflow.json`,
+     `client-time-zone.json`, `hosts-seen.json` and `inbox.json` keep their value in memory (validated before the reply) and save through `WriteBehind` (`server/write-behind.ts`),
      outside the mutation queue like `Store.flush`: ordered, coalesced, temp + fsync + rename. A failed write logs and
      retries with backoff, and from the third attempt shows on the worker's error line until it lands; stop flushes
      them. `state.json`'s batched write (`Store.flush`) retries and reports the same way. A crash before a write lands loses that save, as for `state.json` and `inbox.json`. 2026-11-13/14 CI:

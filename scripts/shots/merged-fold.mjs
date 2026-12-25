@@ -8,7 +8,7 @@ import { join } from "node:path";
 let kit;
 const rpc = (name, input) => ({ rpc: name, input });
 const msg = text => ({ item: { type: "assistant_message", text } });
-const DEPLOY = { gcpProject: "acme-prod", serviceLabel: "rollout-group=app", servicePrefix: "acme-service-app-", roles: ["web"], registry: "us-central1-docker.pkg.dev", imagePath: "acme-prod/acme-docker", images: ["prod-app-web"] };
+const DEPLOY = { gcpProject: "acme-prod", serviceLabel: "app=shop", servicePrefix: "acme-shop-", roles: ["site"], registry: "us-central1-docker.pkg.dev", imagePath: "acme-prod/shop-images", images: ["shop-site"] };
 const MIXED = "Billing reports", DONE = "Rounding fixes", LONE = "Statement emails";
 const PROMPT = { [MIXED]: "APP-240: monthly billing reports, with a CSV export.", [DONE]: "APP-241: round invoice totals the same way everywhere.", [LONE]: "APP-242: email monthly statements to account owners." };
 /** [number, title, state, stack, parent, waits for its deploy]. A merge commit that isn't a full hash reads "unknown". */
@@ -45,8 +45,8 @@ async function production({ bin }) {
     const path = new URL(req.url, "http://x").pathname;
     const body = path.includes("/manifests/") ? { config: { digest: `sha256:${"3".repeat(64)}` } }
       : path.startsWith("/v2/") ? { config: { Labels: { "org.opencontainers.image.revision": "b".repeat(40) } } }
-      : path.endsWith("/services") ? { items: [{ metadata: { name: "acme-service-app-web-x", labels: { "cloud.googleapis.com/location": "us-central1" } }, status: { conditions: ready, traffic: [{ revisionName: "web-r1", percent: 100 }] } }] }
-      : { spec: { containers: [{ name: "app", image: `us-central1-docker.pkg.dev/acme-prod/acme-docker/prod-app-web@sha256:${"1".repeat(64)}` }] }, status: { conditions: ready } };
+      : path.endsWith("/services") ? { items: [{ metadata: { name: "acme-shop-site-x", labels: { "cloud.googleapis.com/location": "us-central1" } }, status: { conditions: ready, traffic: [{ revisionName: "site-r1", percent: 100 }] } }] }
+      : { spec: { containers: [{ name: "app", image: `us-central1-docker.pkg.dev/acme-prod/shop-images/shop-site@sha256:${"1".repeat(64)}` }] }, status: { conditions: ready } };
     res.setHeader("content-type", "application/json"); res.end(JSON.stringify(body));
   });
   await new Promise(done => server.listen(0, "127.0.0.1", done)); server.unref();

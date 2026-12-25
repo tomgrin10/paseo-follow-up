@@ -9,7 +9,7 @@ import { Store } from "../server/store";
 import { clock, workspace } from "./fixtures";
 import type { State } from "../shared/model";
 
-const project: Project = { projectId: "project", projectKey: "remote:github.com/acme/acme-poc", projectDisplayName: "Renamed project", projectRootPath: "/work/acme-poc", projectKind: "git" };
+const project: Project = { projectId: "project", projectKey: "remote:github.com/acme/parcel-tracker", projectDisplayName: "Renamed project", projectRootPath: "/work/parcel-tracker", projectKind: "git" };
 test("public-code-carries-no-host-identifiers: only a project's own switch tracks by default; no repository is built in", async () => {
   // With Follow every workspace off: explicit choices, else off, whatever the repository is called.
   assert.equal(defaultTracking(project, {}, false), false, "no override: off");

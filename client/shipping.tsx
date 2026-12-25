@@ -131,7 +131,7 @@ const nameOf = (view: PrWorkflowView, id: string) => view.workflows.find(w => w.
 const ruleFor = (view: PrWorkflowView, row: RepoWorkflowView) => view.logins.includes(row.repo.split("/")[0]) ? view.rule.own : view.rule.other;
 /** The repository's line: why it's on its workflow, what it ships with, and its deploy check when it has one. */
 function repoHint(row: RepoWorkflowView): string {
-  const deploy = row.deploy ? ` · deploy check in ${row.deploy.gcpProject}` : "";
+  const deploy = row.deploy ? ` · deploy check in ${row.deploy.gcpProject}${row.deployFailing ? ` isn't working: ${row.deployFailing}` : ""}` : "";
   return `${repoWorkflowLine(row)}${deploy}`;
 }
 

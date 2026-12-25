@@ -33,26 +33,26 @@ const row = (agentId: string, patch: Partial<InboxRow> = {}): InboxRow => ({
 // ---------- routing ----------
 
 const fleet = [
-  ws("scim", { title: "Fix ACME-1282 SCIM group sync", branch: "tom/acme-1282-scim-groups", keys: ["ACME-1282"], prs: [{ key: "acme/app#1402", number: 1402, state: "OPEN", checks: "passed", threads: 0, url: null }] }),
-  ws("globex", { title: "Globex custom status approvals", branch: "tom/globex-status", prs: [{ key: "acme/app#113", number: 113, state: "OPEN", checks: "failed", threads: 2, url: null }] }),
-  ws("export", { title: "Export findings to CSV", branch: "tom/csv-export", activityAt: at(10) }),
+  ws("moss", { title: "Fix ACME-3333 moss pot sync", branch: "tom/acme-3333-moss-pots", keys: ["ACME-3333"], prs: [{ key: "acme/app#7002", number: 7002, state: "OPEN", checks: "passed", threads: 0, url: null }] }),
+  ws("globex", { title: "Globex sticker colour picker", branch: "tom/globex-status", prs: [{ key: "acme/app#45", number: 45, state: "OPEN", checks: "failed", threads: 2, url: null }] }),
+  ws("export", { title: "Export orders to CSV", branch: "tom/csv-export", activityAt: at(10) }),
   ws("export2", { title: "Export audit log", branch: "tom/audit-export" }),
 ];
 
 test("routing: a Linear key or PR number is decisive", () => {
-  const byKey = scoreCandidates("tell the ACME-1282 agent to use option B", fleet, NOW);
-  assert.equal(byKey[0].workspaceId, "scim"); assert.match(byKey[0].reasons.join(), /key ACME-1282/);
+  const byKey = scoreCandidates("tell the ACME-3333 agent to use option B", fleet, NOW);
+  assert.equal(byKey[0].workspaceId, "moss"); assert.match(byKey[0].reasons.join(), /key ACME-3333/);
   assert.equal(routeDecision(byKey).confident, true);
-  const byPr = scoreCandidates("rebase #113 on main", fleet, NOW);
-  assert.equal(byPr[0].workspaceId, "globex"); assert.match(byPr[0].reasons.join(), /PR #113/);
+  const byPr = scoreCandidates("rebase #45 on main", fleet, NOW);
+  assert.equal(byPr[0].workspaceId, "globex"); assert.match(byPr[0].reasons.join(), /PR #45/);
   assert.equal(routeDecision(byPr).confident, true);
 });
 test("routing: the branch name and the workspace's name count", () => {
   const byBranch = scoreCandidates("check tom/csv-export, the tests are flaky", fleet, NOW);
   assert.equal(byBranch[0].workspaceId, "export"); assert.match(byBranch[0].reasons.join(), /branch tom\/csv-export/);
   assert.equal(routeDecision(byBranch).confident, true);
-  const byName = scoreCandidates("how are the globex approvals going", fleet, NOW);
-  assert.equal(byName[0].workspaceId, "globex"); assert.match(byName[0].reasons.join(), /name globex approvals/);
+  const byName = scoreCandidates("how are the globex sticker going", fleet, NOW);
+  assert.equal(byName[0].workspaceId, "globex"); assert.match(byName[0].reasons.join(), /name globex sticker/);
 });
 test("routing: an ambiguous ask is not confident and returns the top candidates", () => {
   const vague = scoreCandidates("the export is broken", fleet, NOW);
@@ -62,8 +62,8 @@ test("routing: an ambiguous ask is not confident and returns the top candidates"
   assert.deepEqual(scoreCandidates("what's for lunch", fleet, NOW), [], "no match, no candidates");
 });
 test("routing: a new workspace gets its name and branch from the task and key", () => {
-  assert.equal(workspaceTitleFor("ACME-1400 add Okta SCIM deprovisioning"), "ACME-1400 Add Okta SCIM deprovisioning");
-  assert.equal(branchFor("ACME-1400 Add Okta SCIM deprovisioning"), "acme-1400-add-okta-scim-deprovisioning");
+  assert.equal(workspaceTitleFor("ACME-7000 add Fern moss deprovisioning"), "ACME-7000 Add Fern moss deprovisioning");
+  assert.equal(branchFor("ACME-7000 Add Fern moss deprovisioning"), "acme-7000-add-fern-moss-deprovisioning");
   assert.equal(approvesNewWorkspace("start a new workspace for it"), true);
   assert.equal(approvesNewWorkspace("Follow-up answer D1 (Which agent should take it?): C — New workspace\nContinue with this choice."), true);
   assert.equal(approvesNewWorkspace("yes, go ahead"), true);
@@ -106,7 +106,7 @@ test("digest: 100 workspaces stay within about 3k tokens, and only changes repea
   const flood = overseerDigest(all, first.seen, NOW);
   assert.ok(flood.text.length <= 12_000); assert.match(flood.text, /more changed: workstreams\(\)/);
 });
-test("workstreams pages, filters by group and query, and orders what needs Tom first", () => {
+test("workstreams pages, filters by group and query, and orders what needs the developer first", () => {
   const p1 = pageRows(hundred, { page: 1 });
   assert.equal(p1.total, 100); assert.equal(p1.pages, 3); assert.equal(p1.rows.length, 40);
   assert.ok(p1.rows.slice(0, 8).every(r => "group" in r && r.group === "needs"));
@@ -122,9 +122,9 @@ test("workstreams pages, filters by group and query, and orders what needs Tom f
 
 test("workstreams and Home leave the Assistant's own workspace out", () => {
   const rows = [row("ov", { workspaceId: "w-ov", needs: { reasons: [{ reason: "permission", at: at(3), detail: "Run the migration?", dedupeKey: "permission:p1" }], since: at(3) } }), row("a1", { status: "running" })];
-  const paseo = [{ id: "w-ov", name: "Assistant", project: null, activityAt: at(1) }, { id: "w-a1", name: "SCIM", project: "atlas", activityAt: at(2), branch: "tom/scim" }];
+  const paseo = [{ id: "w-ov", name: "Assistant", project: null, activityAt: at(1) }, { id: "w-a1", name: "Moss", project: "atlas", activityAt: at(2), branch: "tom/moss" }];
   const list = workstreams({ rows, tracked: [], paseo, now: NOW, exclude: { agentId: "ov", workspaceId: "w-ov" } });
-  assert.deepEqual(list.map(r => r.workspaceId), ["w-a1"]); assert.equal(list[0].branch, "tom/scim");
+  assert.deepEqual(list.map(r => r.workspaceId), ["w-a1"]); assert.equal(list[0].branch, "tom/moss");
   const home = buildHome({ rows, tracked: [], paseo, now: NOW, hidden: ["w-ov"] });
   assert.equal(home.needs, 0); assert.ok(![...home.byKey.values()].some(s => s.workspaceId === "w-ov"));
   assert.equal(buildHome({ rows, tracked: [], paseo, now: NOW }).needs, 1, "without hiding, it would count");
@@ -134,7 +134,7 @@ test("the inbox keeps the Assistant out of rows and counts and returns its row a
   const dir = await tempDir(t, "overseer-inbox-");
   const info = (id: string, workspaceId: string): AgentInfo => ({ id, workspaceId, parentAgentId: null, title: id === "ov" ? "Assistant" : "Main", status: "idle", archivedAt: null, updatedAt: at(1), lastUserMessageAt: null, requiresAttention: false, attentionReason: null });
   const agents = [info("ov", "w-ov"), info("a1", "w1")];
-  const directory: Directory = { async agents() { return agents; }, async workspaces() { return [{ id: "w-ov", name: "Assistant" }, { id: "w1", name: "SCIM" }]; }, async agent(id) { return agents.find(a => a.id === id) ?? null; }, async tail() { return []; }, async clearAttention() {} };
+  const directory: Directory = { async agents() { return agents; }, async workspaces() { return [{ id: "w-ov", name: "Assistant" }, { id: "w1", name: "Moss" }]; }, async agent(id) { return agents.find(a => a.id === id) ?? null; }, async tail() { return []; }, async clearAttention() {} };
   const none: Sources = { ledger: async () => [], defer: async () => false, session: async () => false, schedule: async () => false };
   const inbox = testStore(Inbox, dir, { enabled: async () => ({ enable_inbox: true, enable_inbox_pr_closed: true }), directory, sources: none, guard: async () => null, graceMs: 5, settleMs: 1, settleStepMs: 1, now: () => NOW, overseer: async () => "ov" });
   await inbox.store.mutate(s => { s.importedAt = at(60); s.lastSeen = at(1); s.primedAt = at(60); s.notifiedAt = at(60); });
@@ -151,7 +151,7 @@ test("discovery never tracks the Assistant's workspace", async () => {
   const agents = [mk("ov", "w-ov", { [OVERSEER_LABEL]: "1" }), mk("a1", "w1")];
   const client = {
     fetchAgents: async () => ({ entries: agents.map(agent => ({ agent })), pageInfo: { hasMore: false } }),
-    fetchWorkspaces: async () => ({ entries: [{ id: "w-ov", name: "Assistant", projectId: "p" }, { id: "w1", name: "SCIM", projectId: "p" }], pageInfo: { hasMore: false } }),
+    fetchWorkspaces: async () => ({ entries: [{ id: "w-ov", name: "Assistant", projectId: "p" }, { id: "w1", name: "Moss", projectId: "p" }], pageInfo: { hasMore: false } }),
     listProjects: async () => ({ projects: [{ projectId: "p", projectKey: "remote:github.com/example/app", projectKind: "git" }] }),
     fetchAgent: async (id: string) => ({ agent: agents.find(a => a.id === id) }),
     fetchAgentTimeline: async () => ({ entries: [], hasOlder: false, error: null, gap: false, staleCursor: false }),
@@ -164,7 +164,7 @@ test("discovery never tracks the Assistant's workspace", async () => {
 
 // ---------- the forwarded-message rule ----------
 
-test("forwarded-message rule: Tom's words clear the target's flag only when they answer its open ask", () => {
+test("forwarded-message rule: the developer's words clear the target's flag only when they answer its open ask", () => {
   assert.equal(forwardedSender({ replyToAsk: true, targetFlagged: true }), "developer");
   assert.equal(forwardedSender({ replyToAsk: false, targetFlagged: true }), "follow-up", "a new task leaves an unrelated ask standing");
   assert.equal(forwardedSender({ replyToAsk: true, targetFlagged: false }), "follow-up", "nothing open to answer");
@@ -200,10 +200,10 @@ async function overseerFixture(t: any, rows: InboxRow[], tails: Record<string, u
     async list() { return { rows }; }, async brief() { return null; },
     async noteDelivery(agentId: string, messageId: string | null, by?: "developer") { ledger.push({ agentId, messageId, at: new Date(NOW).toISOString(), ...(by ? { by } : {}) }); },
   };
-  const state: State = { version: 1, workspaces: [workspace({ id: "w1", title: "SCIM", mainAgentId: "a1", prs: [pr({ key: "acme/app#1402", repo: "acme/app", number: 1402, snapshot: snapshot({ title: "ACME-1282 SCIM sync" }) })], ...extra.w1 })] };
+  const state: State = { version: 1, workspaces: [workspace({ id: "w1", title: "Moss", mainAgentId: "a1", prs: [pr({ key: "acme/app#7002", repo: "acme/app", number: 7002, snapshot: snapshot({ title: "ACME-3333 Moss sync" }) })], ...extra.w1 })] };
   const overseer = new Overseer({ directory: dir, store: { snapshot: async () => state }, inbox, sources: sources(ledger), priorities: { read: async () => [] }, enabled: extra.enabled ?? (async () => true), provider: "demo/claude-opus-5-5", now: () => NOW,
     tight: extra.tight ?? (async () => false), paseoHome: extra.paseoHome, titles: extra.titles, renameProject: extra.renameProject, renameAgent: extra.renameAgent, relay: extra.relay, turnStart: extra.turnStart,
-    workspaces: async () => [{ id: "w1", name: "SCIM", project: "acme-app", projectId: "p", activityAt: at(5), branch: "tom/acme-1282-scim" }, { id: "w2", name: "Export", project: "acme-app", projectId: "p", activityAt: at(9), branch: "tom/export" }] });
+    workspaces: async () => [{ id: "w1", name: "Moss", project: "acme-app", projectId: "p", activityAt: at(5), branch: "tom/acme-3333-moss" }, { id: "w2", name: "Export", project: "acme-app", projectId: "p", activityAt: at(9), branch: "tom/export" }] });
   const fake = fakePaseo({ a1: { workspaceId: "w1" }, a2: { workspaceId: "w2" } }, tails);
   if (extra.start !== false) { await overseer.start(fake.paseo); await overseer.naming; }
   const ov = (await overseer.state()).agentId!;
@@ -211,11 +211,11 @@ async function overseerFixture(t: any, rows: InboxRow[], tails: Record<string, u
 }
 const sources = (ledger: Ledger): Sources => ({ ledger: async () => ledger, defer: async () => false, session: async () => false, schedule: async () => false });
 
-test("forwarded-message rule end to end: a reply to the open ask reads as Tom, a new task as Follow-up", async t => {
+test("forwarded-message rule end to end: a reply to the open ask reads as the developer, a new task as Follow-up", async t => {
   const flaggedRow = row("a1", { workspaceId: "w1", needs: { reasons: [{ reason: "finished", at: at(9), detail: "Pick A or B", dedupeKey: "d" }], since: at(9) } });
   const f = await overseerFixture(t, [flaggedRow, row("a2", { workspaceId: "w2" })]);
   const reply = await f.overseer.act(f.paseo, f.ov, "send_to_agent", { agentId: "a1", text: "use option B", reply_to_ask: true }) as { clearsNeedsYou: boolean; workspace: string };
-  assert.equal(reply.clearsNeedsYou, true); assert.equal(reply.workspace, "SCIM");
+  assert.equal(reply.clearsNeedsYou, true); assert.equal(reply.workspace, "Moss");
   assert.equal(f.sent[0].text, "From the developer via the Assistant: use option B");
   assert.equal(await classify({ text: f.sent[0].text, messageId: f.sent[0].messageId }, "a1", NOW, sources(f.ledger)), "tom", "the inbox clears a1's flag");
   const task = await f.overseer.act(f.paseo, f.ov, "send_to_agent", { agentId: "a1", text: "also bump the timeout", reply_to_ask: false }) as { clearsNeedsYou: boolean };
@@ -245,12 +245,12 @@ test("the Assistant is created once in its own labelled workspace, its digest is
 test("route_candidates, workstreams and agent_digest answer from Follow-up's state", async t => {
   const f = await overseerFixture(t, [row("a1", { workspaceId: "w1", needs: { reasons: [{ reason: "review", at: at(3), detail: "Ready for review", dedupeKey: "review" }], since: at(3) } }), row("a2", { workspaceId: "w2" })],
     { a1: [{ type: "user_message", text: "fix the sync" }, { type: "tool_call", name: "Bash", detail: { command: "pnpm test" } }, { type: "assistant_message", text: "Fixed and pushed." }] });
-  const route = await f.overseer.act(f.paseo, f.ov, "route_candidates", { ask: "merge plan for ACME-1282?" }) as { confident: boolean; candidates: { workspaceId: string }[] };
+  const route = await f.overseer.act(f.paseo, f.ov, "route_candidates", { ask: "merge plan for ACME-3333?" }) as { confident: boolean; candidates: { workspaceId: string }[] };
   assert.equal(route.confident, true); assert.equal(route.candidates[0].workspaceId, "w1");
   const page = await f.overseer.act(f.paseo, f.ov, "workstreams", { group: "needs" }) as { total: number; rows: WorkstreamRow[] };
-  assert.equal(page.total, 1); assert.equal(page.rows[0].branch, "tom/acme-1282-scim"); assert.deepEqual(page.rows[0].keys, ["ACME-1282"]);
+  assert.equal(page.total, 1); assert.equal(page.rows[0].branch, "tom/acme-3333-moss"); assert.deepEqual(page.rows[0].keys, ["ACME-3333"]);
   const d = await f.overseer.act(f.paseo, f.ov, "agent_digest", { agentId: "a1" }) as { steps: { kind: string; text: string }[]; openAsks: string[]; workspace: string };
-  assert.deepEqual(d.steps.map(s => s.kind), ["you", "tool", "agent"]); assert.equal(d.workspace, "SCIM"); assert.equal(d.openAsks.length, 1);
+  assert.deepEqual(d.steps.map(s => s.kind), ["you", "tool", "agent"]); assert.equal(d.workspace, "Moss"); assert.equal(d.openAsks.length, 1);
 });
 
 test("a new workspace waits for the developer's approval", async t => {
@@ -260,18 +260,18 @@ test("a new workspace waits for the developer's approval", async t => {
   const original = f.paseo.agents.ref;
   f.paseo.agents.ref = (id: string) => { const h = original(id); h.timeline.refetch = async () => ({ entries: (tails[id] ?? []).map((item, i) => ({ seqStart: i, item })) }); return h; };
   tails[f.ov] = [{ type: "user_message", text: "the export is broken, someone should look" }];
-  const blocked = await f.overseer.act(f.paseo, f.ov, "start_workspace", { task: "ACME-1400 fix the CSV export" }) as { planId: string | null; blockers: string[]; plan: { title: string; branch: string; project: string } };
-  assert.equal(blocked.planId, null); assert.match(blocked.blockers.join(), /doesn't ask for a workspace for ACME-1400/);
+  const blocked = await f.overseer.act(f.paseo, f.ov, "start_workspace", { task: "ACME-7000 fix the CSV export" }) as { planId: string | null; blockers: string[]; plan: { title: string; branch: string; project: string } };
+  assert.equal(blocked.planId, null); assert.match(blocked.blockers.join(), /doesn't ask for a workspace for ACME-7000/);
   assert.equal(f.created.filter(c => c.kind === "workspace").length, 1, "nothing but the Assistant's own workspace");
   // The answer is the developer's click on the Overseer's card: the brief action records it in the ledger first.
   f.ledger.push({ agentId: f.ov, messageId: "answer-1", at: new Date(NOW).toISOString(), by: "developer" });
   tails[f.ov] = [{ type: "user_message", text: "Follow-up answer D1 (Which agent?): C — New workspace\nContinue with this choice.", messageId: "answer-1" }];
-  const plan = await f.overseer.act(f.paseo, f.ov, "start_workspace", { task: "ACME-1400 fix the CSV export" }) as { planId: string; plan: { title: string; branch: string; project: string } };
-  assert.ok(plan.planId); assert.deepEqual(plan.plan, { ...plan.plan, title: "ACME-1400 Fix the CSV export", branch: "acme-1400-fix-the-csv-export", project: "acme-app" });
+  const plan = await f.overseer.act(f.paseo, f.ov, "start_workspace", { task: "ACME-7000 fix the CSV export" }) as { planId: string; plan: { title: string; branch: string; project: string } };
+  assert.ok(plan.planId); assert.deepEqual(plan.plan, { ...plan.plan, title: "ACME-7000 Fix the CSV export", branch: "acme-7000-fix-the-csv-export", project: "acme-app" });
   const done = await f.overseer.act(f.paseo, f.ov, "start_workspace", { confirm: true, planId: plan.planId }) as { started: boolean };
   assert.equal(done.started, true);
   const w = f.created.filter(c => c.kind === "workspace").at(-1)!;
-  assert.deepEqual(w.source, { kind: "worktree", projectId: "p", action: "branch-off", baseBranch: "main", branchName: "acme-1400-fix-the-csv-export" });
+  assert.deepEqual(w.source, { kind: "worktree", projectId: "p", action: "branch-off", baseBranch: "main", branchName: "acme-7000-fix-the-csv-export" });
   await assert.rejects(f.overseer.act(f.paseo, f.ov, "start_workspace", { confirm: true, planId: plan.planId }), /expired or was used/);
 });
 
@@ -279,14 +279,14 @@ test("start_workspace runs as New's Create PR once New's dispatch is wired (an a
   const f = await overseerFixture(t, [], {});
   const calls: { op: string; input: Record<string, unknown>; actor: unknown }[] = [];
   f.overseer.dispatcher = {
-    preview: async (input, actor) => { calls.push({ op: "preview", input, actor }); return { blockers: [], hash: "h1", title: "ACME-1400 Fix the CSV export", branch: "acme-1400-fix-the-csv-export", base: { name: "main" }, where: { projectName: "acme-app", projectId: "p" }, instructions: "Work on ACME-1400." }; },
-    dispatch: async (input, actor) => { calls.push({ op: "dispatch", input, actor }); return { dispatchId: "d1", record: { title: "ACME-1400 Fix the CSV export", branch: "acme-1400-fix-the-csv-export", projectName: "acme-app" } }; },
+    preview: async (input, actor) => { calls.push({ op: "preview", input, actor }); return { blockers: [], hash: "h1", title: "ACME-7000 Fix the CSV export", branch: "acme-7000-fix-the-csv-export", base: { name: "main" }, where: { projectName: "acme-app", projectId: "p" }, instructions: "Work on ACME-7000." }; },
+    dispatch: async (input, actor) => { calls.push({ op: "dispatch", input, actor }); return { dispatchId: "d1", record: { title: "ACME-7000 Fix the CSV export", branch: "acme-7000-fix-the-csv-export", projectName: "acme-app" } }; },
     projects: async () => [{ id: "p", name: "acme-app" }],
   };
-  const plan = await f.overseer.act(f.paseo, f.ov, "start_workspace", { task: "ACME-1400 fix the CSV export", project: "acme-app" }) as { planId: string; plan: { project: string; firstMessage: string } };
+  const plan = await f.overseer.act(f.paseo, f.ov, "start_workspace", { task: "ACME-7000 fix the CSV export", project: "acme-app" }) as { planId: string; plan: { project: string; firstMessage: string } };
   assert.ok(plan.planId);
-  assert.deepEqual([plan.plan.project, plan.plan.firstMessage], ["acme-app", "Work on ACME-1400."]);
-  assert.deepEqual(calls[0].input, { source: "ACME-1400", actionId: "pr", projectId: "p" }, "the issue by its key; the Assistant's task text is never the note");
+  assert.deepEqual([plan.plan.project, plan.plan.firstMessage], ["acme-app", "Work on ACME-7000."]);
+  assert.deepEqual(calls[0].input, { source: "ACME-7000", actionId: "pr", projectId: "p" }, "the issue by its key; the Assistant's task text is never the note");
   assert.deepEqual(calls[0].actor, { kind: "agent", agentId: f.ov, title: "Assistant" });
   const done = await f.overseer.act(f.paseo, f.ov, "start_workspace", { confirm: true, planId: plan.planId }) as { started: boolean; dispatchId: string };
   assert.deepEqual([done.started, done.dispatchId], [true, "d1"]);
@@ -323,7 +323,7 @@ test("the Assistant's session skips the Stop-hook nudge and gets the digest inst
   await writeFile(join(dir, "agent-hook.mjs"), shipped("agent-hook.mjs"));
   await writeFile(join(dir, "hooks-enabled.json"), JSON.stringify({ expiresAt: Date.now() + 60_000, clientEntry: "/x" }));
   await writeFile(join(dir, "brief.json"), JSON.stringify({ enable_inbox: true, enable_brief_nudge: true, pending: [] }));
-  await writeFile(join(dir, "overseer-digest.json"), JSON.stringify(digestFile("ov", fleet.map(r => r.workspaceId === "scim" ? { ...r, group: "needs" as const, ask: "Decision: A or B" } : r), Date.now())));
+  await writeFile(join(dir, "overseer-digest.json"), JSON.stringify(digestFile("ov", fleet.map(r => r.workspaceId === "moss" ? { ...r, group: "needs" as const, ask: "Decision: A or B" } : r), Date.now())));
   await mkdir(join(dir, "hook-state"), { recursive: true });
   const run = (event: object) => new Promise<string>(resolve => {
     const p = spawn(process.execPath, [join(dir, "agent-hook.mjs")], { env: hookEnv({ FOLLOW_UP_HOOK_IMPORT: "", PASEO_AGENT_ID: "ov", FOLLOW_UP_OVERSEER: "1", FOLLOW_UP_BRIEF: "claude" }) });
@@ -331,7 +331,7 @@ test("the Assistant's session skips the Stop-hook nudge and gets the digest inst
   });
   const submitted = JSON.parse(await run({ hook_event_name: "UserPromptSubmit", session_id: "s", prompt: "what needs me?" }));
   assert.match(submitted.hookSpecificOutput.additionalContext, /^Follow-up digest \(last change/);
-  assert.match(submitted.hookSpecificOutput.additionalContext, /Fix ACME-1282 SCIM group sync/);
+  assert.match(submitted.hookSpecificOutput.additionalContext, /Fix ACME-3333 moss pot sync/);
   assert.equal(await run({ hook_event_name: "Stop", session_id: "s" }), "", "no needs_you nudge and no sidebar bookkeeping");
 });
 
@@ -397,13 +397,13 @@ test("agent_digest never reads an unloaded agent's timeline: transcript first, t
   assert.equal(d.source, "transcript"); assert.equal(d.loaded, false); assert.match(d.note, /transcript on disk/);
   assert.equal(d.steps.at(-1)!.text, "Fixed the off-by-one; PR #114 is up.");
   const cached = await f.overseer.act(f.paseo, f.ov, "agent_digest", { agentId: "a1" }) as { source: string; goal: string | null; prs: string[] };
-  assert.equal(cached.source, "cache"); assert.deepEqual(cached.prs, ["#1402 ACME-1282 SCIM sync"]);
+  assert.equal(cached.source, "cache"); assert.deepEqual(cached.prs, ["#7002 ACME-3333 Moss sync"]);
   assert.deepEqual(f.timelineReads, [], "no timeline read for an unloaded agent");
   f.agents.a2.loaded = true;
   assert.equal((await f.overseer.act(f.paseo, f.ov, "agent_digest", { agentId: "a2" }) as { source: string }).source, "timeline");
 });
 
-test("routing to an unloaded agent is Tom's ask: it may wake it, and the reply says so", async t => {
+test("routing to an unloaded agent is the developer's ask: it may wake it, and the reply says so", async t => {
   const f = await overseerFixture(t, [row("a1", { workspaceId: "w1" }), row("a2", { workspaceId: "w2" })]);
   f.agents.a2.loaded = false;
   const r = await f.overseer.act(f.paseo, f.ov, "send_to_agent", { agentId: "a2", text: "look at the export" }) as { woke: boolean; next: string };
@@ -459,37 +459,37 @@ test("resting workspaces: last and compact in workstreams, one line in the diges
 });
 
 
-test("an answer Tom clicked reads as an answer in the Assistant's pane", async () => {
+test("an answer the developer clicked reads as an answer in the Assistant's pane", async () => {
   const { answerLine } = await import("../shared/overseer");
   assert.equal(answerLine("Follow-up answer D1 (Which agent should take it?): C — New workspace\nContinue with this choice."), "Answered: C · New workspace");
   assert.equal(answerLine("Follow-up answer Q3: B - Keep the old API"), "Answered: B · Keep the old API");
-  assert.equal(answerLine("tell the SCIM agent to use option A"), null);
+  assert.equal(answerLine("tell the Moss agent to use option A"), null);
 });
 
 // ---------- the omnibox and ⌘K (slice 2) ----------
 
 test("omnibox: \"Ask the Assistant\" is the last row, as typed, and only while the Assistant is on", () => {
-  const index = indexDocs([{ key: "ws:scim", title: "Fix ACME-1282 SCIM group sync", group: "needs", at: at(5), fields: [{ field: "name", text: "Fix ACME-1282 SCIM group sync" }] }]);
+  const index = indexDocs([{ key: "ws:moss", title: "Fix ACME-3333 moss pot sync", group: "needs", at: at(5), fields: [{ field: "name", text: "Fix ACME-3333 moss pot sync" }] }]);
   const ask = overseerProvider(true);
   const extra: OmniboxProvider = { id: "extra", results: () => [] };
   // Listed first on purpose: the ask still closes the list.
-  const rows = omniboxResults([ask, workspaceProvider(index, NOW), extra], "  scim   group ");
-  assert.deepEqual(rows.map(r => r.key), ["ws:scim", ASK_KEY]);
-  assert.equal(rows.at(-1)!.ask, "scim group", "trimmed, spaces collapsed");
+  const rows = omniboxResults([ask, workspaceProvider(index, NOW), extra], "  moss   pot ");
+  assert.deepEqual(rows.map(r => r.key), ["ws:moss", ASK_KEY]);
+  assert.equal(rows.at(-1)!.ask, "moss pot", "trimmed, spaces collapsed");
   assert.deepEqual(omniboxResults([workspaceProvider(index, NOW), ask], "what's for lunch").map(r => r.key), [ASK_KEY], "no match: the ask is the only row, so Enter sends it");
-  assert.deepEqual(omniboxResults([workspaceProvider(index, NOW), overseerProvider(false)], "scim").map(r => r.key), ["ws:scim"], "off: no ask row");
+  assert.deepEqual(omniboxResults([workspaceProvider(index, NOW), overseerProvider(false)], "moss").map(r => r.key), ["ws:moss"], "off: no ask row");
   assert.deepEqual(overseerProvider(true).results("   "), [], "blank: nothing to ask");
   assert.deepEqual(overseerProvider(true).results("x".repeat(2001)), [], "too long for the omnibox");
 });
 
-test("asking from the omnibox starts the Assistant on first use and sends Tom's words unchanged", async t => {
+test("asking from the omnibox starts the Assistant on first use and sends the developer's words unchanged", async t => {
   const f = await overseerFixture(t, [row("a1", { workspaceId: "w1" })], {}, { start: false });
   assert.equal((await f.overseer.state()).agentId, null);
   const s = await f.overseer.ask(f.paseo, "  the PRs look good, assign reviewers on all ");
   assert.ok(s.agentId); assert.equal(s.generation, 1);
   assert.equal(f.created.filter(c => c.kind === "agent").length, 1, "created once");
-  assert.deepEqual(f.sent, [{ agentId: s.agentId, text: "the PRs look good, assign reviewers on all", messageId: undefined }], "no \"via the Assistant\" prefix: these are Tom's own words to it");
-  await f.overseer.ask(f.paseo, "and rebase #113");
+  assert.deepEqual(f.sent, [{ agentId: s.agentId, text: "the PRs look good, assign reviewers on all", messageId: undefined }], "no \"via the Assistant\" prefix: these are the developer's own words to it");
+  await f.overseer.ask(f.paseo, "and rebase #45");
   assert.equal(f.created.filter(c => c.kind === "agent").length, 1, "a second ask reuses it");
   assert.equal(f.sent.at(-1)!.agentId, s.agentId);
 });
@@ -509,11 +509,11 @@ test("asking brings an archived Assistant back first, and refuses while it's off
 });
 
 test("omnibox: Enter never sends a one-word miss to the Assistant; a sentence or a real match is picked as before", () => {
-  const index = indexDocs([{ key: "ws:scim", title: "Fix ACME-1282 SCIM group sync", group: "needs", at: at(5), fields: [{ field: "name", text: "Fix ACME-1282 SCIM group sync" }] }]);
+  const index = indexDocs([{ key: "ws:moss", title: "Fix ACME-3333 moss pot sync", group: "needs", at: at(5), fields: [{ field: "name", text: "Fix ACME-3333 moss pot sync" }] }]);
   const rows = (q: string) => omniboxResults([workspaceProvider(index, NOW), overseerProvider(true)], q);
   assert.equal(defaultActive(rows("kubernetes")), -1, "a one-word miss: nothing is active");
   assert.equal(defaultActive(rows("what needs me before standup")), 0, "a sentence: Enter sends it");
-  assert.equal(defaultActive(rows("scim")), 0, "a match: Enter opens it");
+  assert.equal(defaultActive(rows("moss")), 0, "a match: Enter opens it");
   assert.equal(defaultActive(null), 0);
 });
 
@@ -524,10 +524,10 @@ async function builtWhenRead(t: any) {
   let now = NOW;
   const box = { rows: [row("a1", { workspaceId: "w1" })] };
   const dir = await tempDir(t, "overseer-read-");
-  const state: State = { version: 1, workspaces: [workspace({ id: "w1", title: "SCIM", mainAgentId: "a1" })] };
+  const state: State = { version: 1, workspaces: [workspace({ id: "w1", title: "Moss", mainAgentId: "a1" })] };
   const overseer = new Overseer({ directory: dir, store: { snapshot: async () => state }, inbox: { async list() { return { rows: box.rows }; }, async brief() { return null; }, async noteDelivery() {} },
     priorities: { read: async () => [] }, enabled: async () => true, now: () => now, tight: async () => false,
-    workspaces: async () => [{ id: "w1", name: "SCIM", project: "acme-app", projectId: "p", activityAt: at(5), branch: "dev/scim" }] });
+    workspaces: async () => [{ id: "w1", name: "Moss", project: "acme-app", projectId: "p", activityAt: at(5), branch: "dev/moss" }] });
   await writeFile(join(dir, "overseer.json"), JSON.stringify({ version: 1, agentId: "ov", workspaceId: "w-ov", startedAt: at(60), generation: 1, error: null }));
   const file = async () => JSON.parse(await readFile(join(dir, "overseer-digest.json"), "utf8"));
   return { overseer, box, file, advance: (ms: number) => { now += ms; } };
@@ -718,6 +718,7 @@ test("the-assistant-is-never-the-overseer: an agent an older version titled Over
 import { ContextRequests } from "../server/context-requests";
 import { channelInput } from "../shared/channel";
 import { parseRelay, type RelayOrigin } from "../shared/relay";
+import { decisionReport } from "../shared/decision-report";
 import { answerReport } from "../shared/answer-report";
 import { capturedAnswer } from "../shared/your-questions";
 
@@ -735,8 +736,8 @@ async function relayFixture(t: any, rows: InboxRow[]) {
 
 test("a relay from a Telegram turn carries its request id and reply call, and the request remembers Telegram", async t => {
   const f = await relayFixture(t, [row("a1", { workspaceId: "w1" })]);
-  f.tails[f.ov] = [{ type: "user_message", text: channelInput({ channel: "telegram", name: "Dana", items: [{ kind: "voice", text: "ask the SCIM agent if the sync is ready to ship", at: 0, seconds: 9 }] }) }];
-  const out = await f.overseer.act(f.paseo, f.ov, "send_to_agent", { agentId: "a1", text: "Is the SCIM sync ready to ship?" }) as { requestId: string; origin: string; next: string };
+  f.tails[f.ov] = [{ type: "user_message", text: channelInput({ channel: "telegram", name: "Dana", items: [{ kind: "voice", text: "ask the Moss agent if the sync is ready to ship", at: 0, seconds: 9 }] }) }];
+  const out = await f.overseer.act(f.paseo, f.ov, "send_to_agent", { agentId: "a1", text: "Is the Moss sync ready to ship?" }) as { requestId: string; origin: string; next: string };
   const sent = f.sent.at(-1)!;
   const parsed = parseRelay(sent.text);
   assert.ok(parsed, "the relayed message names its request");
@@ -757,7 +758,7 @@ test("with two Slack threads open, a question goes back to the thread it came fr
   const f = await relayFixture(t, [row("a1", { workspaceId: "w1" })]);
   const A = "1700000001.000100", B = "1700000002.000200";
   const wrote = (text: string, id: string) => ({ type: "user_message", text: channelInput({ channel: "slack", name: "", items: [{ kind: "text", text, at: 0, thread: { id, words: "", posts: [] } }] }) });
-  f.tails[f.ov] = [wrote("is SCIM ready?", A), wrote("and what's left on it?", B)];
+  f.tails[f.ov] = [wrote("is Moss ready?", A), wrote("and what's left on it?", B)];
   const origin = async (args: Record<string, unknown>) => { const out = await f.overseer.act(f.paseo, f.ov, "send_to_agent", { agentId: "a1", question: true, ...args }) as { requestId: string; next: string }; return [(await f.requests.get(out.requestId))!.origin, out.next] as const; };
   const [latest, next] = await origin({ text: "What's left?" });
   assert.deepEqual(latest, { channel: "slack", thread: B });
@@ -765,8 +766,13 @@ test("with two Slack threads open, a question goes back to the thread it came fr
   assert.deepEqual((await origin({ text: "Is it ready?", thread: A }))[0], { channel: "slack", thread: A });
   await assert.rejects(origin({ text: "Is it ready?", thread: "1700000009.000900" }), /No recent message came from Slack thread/);
   // The agent's answer is a turn of its own: asking again from it still goes back to the first thread.
-  f.tails[f.ov]!.push({ type: "user_message", text: answerReport({ ask: "Is it ready?", name: "SCIM", agentId: "a1", origin: { channel: "slack", thread: A }, event: { kind: "answered", answer: "Mostly." } }) });
+  f.tails[f.ov]!.push({ type: "user_message", text: answerReport({ ask: "Is it ready?", name: "Moss", agentId: "a1", origin: { channel: "slack", thread: A }, event: { kind: "answered", answer: "Mostly." } }) });
   assert.deepEqual((await origin({ text: "What does mostly mean?" }))[0], { channel: "slack", thread: A });
+  // So does one about a decision, whose notice can hold two threads.
+  const decision = (id: string, thread: string) => ({ id, workspaceId: "w1", name: "Moss", agentId: "a1", thread, link: null, title: "Which one?", question: "Which one?", options: [], recommend: null, links: [], cards: [], hasText: false });
+  const C = "1700000003.000300", D = "1700000004.000400";
+  f.tails[f.ov]!.push({ type: "user_message", text: decisionReport({ line: "slack", items: [decision("Q1", C), decision("Q2", D)] }) });
+  for (const thread of [C, D]) assert.deepEqual((await origin({ text: "What would each cost?", thread }))[0], { channel: "slack", thread });
   await f.requests.flush();
 });
 
@@ -791,8 +797,8 @@ test("a message from another line that lands in the running turn doesn't take ov
 
 test("a relay that ends with an answer only in chat still settles its request with that answer", async t => {
   const f = await relayFixture(t, [row("a1", { workspaceId: "w1" })]);
-  f.tails[f.ov] = [{ type: "user_message", text: channelInput({ channel: "telegram", name: "Dana", items: [{ kind: "text", text: "what's left on SCIM?", at: 0 }] }) }];
-  const out = await f.overseer.act(f.paseo, f.ov, "send_to_agent", { agentId: "a1", text: "What's left on SCIM?" }) as { requestId: string };
+  f.tails[f.ov] = [{ type: "user_message", text: channelInput({ channel: "telegram", name: "Dana", items: [{ kind: "text", text: "what's left on Moss?", at: 0 }] }) }];
+  const out = await f.overseer.act(f.paseo, f.ov, "send_to_agent", { agentId: "a1", text: "What's left on Moss?" }) as { requestId: string };
   await f.requests.delivered(out.requestId, new Date(NOW).toISOString());
   const items = [{ type: "user_message", text: f.sent.at(-1)!.text }, { type: "assistant_message", text: "Two review threads, then it's done." }];
   assert.equal(capturedAnswer(items, out.requestId), "Two review threads, then it's done.");
@@ -805,7 +811,7 @@ test("a relay that ends with an answer only in chat still settles its request wi
 test("a question typed to the Assistant in Paseo is a request with no channel; an answer to the agent's own ask stays a plain forward", async t => {
   const flagged = row("a1", { workspaceId: "w1", needs: { reasons: [{ reason: "finished", at: at(9), detail: "Pick A or B", dedupeKey: "d" }], since: at(9) } });
   const f = await relayFixture(t, [flagged]);
-  f.tails[f.ov] = [{ type: "user_message", text: "ask SCIM whether the retry is safe" }];
+  f.tails[f.ov] = [{ type: "user_message", text: "ask Moss whether the retry is safe" }];
   const asked = await f.overseer.act(f.paseo, f.ov, "send_to_agent", { agentId: "a1", text: "Is the retry safe?", question: true }) as { requestId: string; origin: string };
   assert.deepEqual(parseRelay(f.sent.at(-1)!.text), { requestId: asked.requestId, origin: null });
   assert.equal(asked.origin, "paseo");
@@ -828,14 +834,14 @@ test("an agent that can't answer with context_reply gets a plain forward, and th
 
 test("agent_digest lists the workspace's open tasks, so a status question is answered without asking the agent", async t => {
   const task = (id: string, title: string, status: Obligation["status"]): Obligation => ({ id, title, status, afterPrs: [], evidence: "", enable_follow_up: true, revision: 0 });
-  const f = await overseerFixture(t, [row("a1", { workspaceId: "w1" })], {}, { w1: { obligations: [task("T1", "Write the release notes", "working"), task("T2", "Bump the SCIM page size", "done"), task("T3", "Wait for the staging deploy", "blocked")] } });
+  const f = await overseerFixture(t, [row("a1", { workspaceId: "w1" })], {}, { w1: { obligations: [task("T1", "Write the release notes", "working"), task("T2", "Bump the Moss page size", "done"), task("T3", "Wait for the staging deploy", "blocked")] } });
   const d = await f.overseer.act(f.paseo, f.ov, "agent_digest", { agentId: "a1" }) as { tasks: { id: string; title: string; status: string }[] };
   assert.deepEqual(d.tasks, [{ id: "T1", title: "Write the release notes", status: "working" }, { id: "T3", title: "Wait for the staging deploy", status: "blocked" }]);
 });
 
 test("the Assistant's own task forward from Paseo stays a plain forward: no request, no row, its message unchanged", async t => {
   const f = await relayFixture(t, [row("a1", { workspaceId: "w1" })]);
-  f.tails[f.ov] = [{ type: "user_message", text: "tell SCIM to bump the page size to 500" }];
+  f.tails[f.ov] = [{ type: "user_message", text: "tell Moss to bump the page size to 500" }];
   const out = await f.overseer.act(f.paseo, f.ov, "send_to_agent", { agentId: "a1", text: "Bump the page size to 500." }) as Record<string, unknown>;
   assert.equal(f.sent.at(-1)!.text, "From the developer via the Assistant: Bump the page size to 500.");
   assert.equal(parseRelay(f.sent.at(-1)!.text), null);

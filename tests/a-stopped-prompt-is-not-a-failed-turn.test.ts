@@ -79,17 +79,18 @@ test("the shared agent list never leaves the agent in error over it", async () =
 // ---------- the message that never ran ----------
 const user = (turnId: string, text: string, messageId = `m-${turnId}`): TurnEntry => ({ turnId, item: { type: "user_message", text, messageId } });
 const said = (turnId: string, text = "On it."): TurnEntry => ({ turnId, item: { type: "assistant_message", text } });
-async function watcher(t: { after(fn: () => unknown): void }, entries: TurnEntry[]) {
+async function watcher(t: { after(fn: () => unknown): void }, entries: TurnEntry[], fails = false) {
   const dir = await tempDir(t, "stopped-queue-");
   const q = await testQueue(dir);
   const rows = new Map<string, ReturnType<typeof undeliveredEntry>>();
   q.queue.register("message", { resolve: async i => ({ target: { workspaceId: null, recipients: [i.ref.agentId!] } }), project: async i => { rows.set(i.id, undeliveredEntry(i, clock, "Ferry agent", null)); } });
   t.after(async () => { q.queue.stop(); await q.queue.flush(); });
   const time = { now: Date.parse(T0) };
-  const prompts = new StoppedPrompts({ entries: async () => entries, keyOf: () => "w1", park: i => q.queue.park(i), now: () => time.now });
+  const lost: [string, string[]][] = [];
+  const prompts = new StoppedPrompts({ entries: async () => entries, keyOf: () => "w1", park: i => q.queue.park(i), lost: async (id, items) => { if (fails) throw new Error("disk full"); lost.push([id, items.map(i => i.id)]); }, now: () => time.now });
   /** The incident: t1 is replaced by t2, whose end carries t1's error. */
   const replaced = async (gap = 200) => { prompts.turnStarted("main", "t1"); time.now += 3_000; await prompts.turnEnded("main", { kind: "canceled" }, "t1"); time.now += gap; prompts.turnStarted("main", "t2"); time.now += 9_000; return prompts.turnEnded("main", FAILED, "t2"); };
-  return { ...q, dir, rows, prompts, time, replaced };
+  return { ...q, dir, rows, lost, prompts, time, replaced };
 }
 const own = (patch: Partial<QueueItem>, at: string): QueueItem => ({ id: "answer:w1:Q4:m9", kind: "answer", key: "w1", ref: { agentId: "main" }, messageId: "m9", text: "Follow-up answer Q4: B, the night boat", by: "developer", priority: "now", state: "sent", images: [], envelope: { messageId: "m9", to: "main", at }, createdAt: at, ...patch } as QueueItem);
 
@@ -120,6 +121,22 @@ test("Follow-up's own answer that Paseo never recorded is known from its send, w
   const [item] = await f.replaced();
   assert.equal(item!.text, "Follow-up answer Q4: B, the night boat"); assert.equal(item!.by, "developer");
   assert.equal(f.prompts.held, 0, "its text is not kept once the turn ended");
+});
+
+for (const seen of ["recorded in the chat", "never recorded"] as const) test(`one send holding an answer and task updates, ${seen}: the answer gets the row, the updates go back to whoever sent them`, async t => {
+  const answer = "Follow-up answer Q4: B, the night boat", update = "Follow-up: 1 task was updated since you last heard:\n- Done: aaaaaaaa \"Paint the pier\"";
+  const f = await watcher(t, [...(seen === "never recorded" ? [] : [user("t1", envelopeText([answer, update]), "m9")]), user("t2", "Next"), said("t2")]);
+  f.prompts.sent([own({ text: answer }, T0), own({ id: "updates:w1:m9", kind: "updates", text: update, by: undefined }, T0)], "main");
+  const parked = await f.replaced();
+  assert.deepEqual(parked.map(i => [i.text, i.by, i.ref.alone]), [[answer, "developer", "1"]], "without the updates' words");
+  assert.deepEqual(f.lost, [["main", ["updates:w1:m9"]]]);
+});
+
+test("one send holding an answer and task updates: the answer keeps its row when the updates can't be given back", async t => {
+  const f = await watcher(t, [user("t2", "Next"), said("t2")], true);
+  f.prompts.sent([own({}, T0), own({ id: "updates:w1:m9", kind: "updates", text: "Follow-up: 1 task was updated", by: undefined }, T0)], "main");
+  await assert.rejects(f.replaced(), /disk full/);
+  assert.equal(f.rows.size, 1);
 });
 
 test("Resend goes out by itself: an answer due at the same time never turns a /command into plain words", async t => {
@@ -206,7 +223,7 @@ for (const starts of ["before the end is read", "just before the hold is written
 });
 
 // An older turn's failure can be handled after the turn that followed it was already stopped.
-for (const hold of ["the developer's Stop of the newer turn", "a hold the developer set"] as const) test(`a late failure of an older turn leaves ${hold} alone`, async t => {
+for (const hold of ["the developer's Stop of the newer turn", "a hold that is already there"] as const) test(`a late failure of an older turn leaves ${hold} alone`, async t => {
   const store = testStore(Store, await tempDir(t, "stopped-late-"));
   await store.mutate(s => { s.workspaces.push(workspace({ id: "w1", mainAgentId: "main", ...(hold.startsWith("a hold") ? { hold: "Waiting for the new map" } : {}) })); });
   if (!hold.startsWith("a hold")) await turnEnded(store, "main", { kind: "canceled", reason: "Interrupted" }, "t2", [], { interruption: { turnId: "t2", at: T0, kind: "canceled" }, guarded: false, newerTurn: () => false });

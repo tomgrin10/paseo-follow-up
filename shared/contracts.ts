@@ -38,6 +38,7 @@ import { HISTORY_FILTERS, QUESTION_ACTIONS } from "./your-questions";
 import { ONBOARDING_ACTIONS, stepSchema, checksSchema, onboardingViewSchema } from "./onboarding";
 import { sendToPaseoViewSchema } from "./send-to-paseo";
 import { REDACTION_RULES_MAX, redactionRuleSchema, slackPasteSchema, slackStatusSchema, telegramPasteSchema, telegramStatusSchema } from "./channel";
+import { githubSignInSchema } from "./github-signin";
 import { WORKS_WELL_IDS, worksWellViewSchema } from "./works-well";
 import { z } from "zod";
 import { HISTORY_KINDS, pageInput } from "./paged";
@@ -282,7 +283,7 @@ export const usageRpc = defineRpc({ name: "follow.usage", input: lazySchema(() =
 // Trust bypass agents: how many permission prompts were approved today, and the newest few (tool and a short summary).
 export const trustBypassRpc = defineRpc({ name: "follow.trust-bypass", input: lazySchema(() => z.object({})), output: lazySchema(() => z.object({ today: z.number().int().nonnegative(), recent: z.array(z.object({ at: z.string(), agentId: z.string(), tool: z.string(), summary: z.string(), mode: z.string() })).max(20) })) });
 export const refineTasksRpc = defineRpc({ name: "follow.refine-tasks", input: lazySchema(() => z.object({ workspaceId: idSchema, tasks: z.array(z.object({ id: idSchema, title: textSchema, afterPrs: z.array(idSchema), dependencyStage: z.enum(["merged", "deployed"]), enable_follow_up: z.boolean(), communication: communicationSchema.optional(), trigger: taskTriggerInputSchema.nullable().optional() })).max(SCALE.perWorkspace) })), output: workspaceSchema });
-export const taskTriggerRpc = defineRpc({ name: "follow.set-task-trigger", input: lazySchema(() => z.object({ workspaceId: idSchema, obligationId: idSchema, expectedRevision: z.number().int().nonnegative(), trigger: taskTriggerInputSchema.strict().nullable(), afterPrs: z.array(idSchema) })), output: workspaceSchema });
+export const taskTriggerRpc = defineRpc({ name: "follow.set-task-trigger", input: lazySchema(() => z.object({ workspaceId: idSchema, obligationId: idSchema, expectedRevision: z.number().int().nonnegative(), trigger: taskTriggerInputSchema.strict().nullable(), afterPrs: z.array(idSchema) })), output: lazySchema(() => workspaceSchema.extend({ /** The deploy it now waits for can't be seen, and why. */ note: z.string().optional() })) });
 /** The developer's Not needed on one task (#633): waives it with their reason, leaves the other tasks, sends no agent anything. */
 /** 985.5 (reopen-is-an-agent-tool): Reopen a done or waived task (back to waiting); an open task is left as it is. */
 export const reopenTaskRpc = defineRpc({ name: "follow.reopen-task", input: lazySchema(() => z.object({ workspaceId: idSchema, obligationId: idSchema })), output: workspaceSchema });
@@ -620,6 +621,12 @@ export const setOnboardingRpc = defineRpc({ name: "follow.set-onboarding", input
 /** Run on demand while the flow is open, cached a minute; `fresh` is Check again. Never polled. */
 export const onboardingChecksRpc = defineRpc({ name: "follow.onboarding-checks", input: lazySchema(() => z.object({ fresh: z.boolean().optional() })), output: checksSchema });
 /**
+ * GitHub's sign-in in Settings → Pull requests (docs/prs.md#signing-in-from-settings): read how this computer's login
+ * stands, check it again, start gh's one-time-code sign-in, or stop it. The person's own press: no agent tool reaches
+ * it, and the code is in this answer alone.
+ */
+export const githubSignInRpc = defineRpc({ name: "follow.github-signin", input: lazySchema(() => z.strictObject({ action: z.enum(["read", "check", "start", "cancel"]) })), output: githubSignInSchema });
+/**
  * Send to Paseo on the pull request (shared/send-to-paseo.ts): whether its plugin is installed, running and paired with
  * Chrome. Read while setup's card or the Settings section is on screen, cached 10 s; `fresh` is Check again.
  */
@@ -634,18 +641,25 @@ export const telegramTokenRpc = defineRpc({ name: "follow.telegram-token", input
 /**
  * An agent's message to the developer on Telegram (telegram_send, docs/channels.md#outbound): HTML, once per `key`,
  * with up to 10 images (a path in the sender's folder or a card picture's hash, each with an optional caption),
- * to `to` (a paired person's name) or whoever wrote last. A reply to it goes to the Assistant, with what it answers.
+ * to `to` (a paired person's name), which it needs when several are paired. A reply to it goes to the Assistant, with what it answers.
  */
 /** Telegram's largest album (sendMediaGroup): one message's own pictures, never a list that grows with a workspace. */
 export const TELEGRAM_ALBUM_MAX = 10;
-/** telegram_send's input: text, images or both (invariant 1077). */
+/** Decisions the Assistant's message puts to the developer (docs/channels.md#decisions): a button per option goes under it. */
+export const SENT_DECISIONS_MAX = 5;
+const sentDecisionsSchema = lazySchema(() => z.array(z.strictObject({ workspaceId: z.string().trim().min(1).max(200), questionId: z.string().trim().min(1).max(80) })).min(1).max(SENT_DECISIONS_MAX, `${SENT_DECISIONS_MAX} decisions is the most one message takes.`));
+/** Room under the words for how each decision ends, within Telegram's 4096 characters. */
+const SENT_DECISIONS_TEXT_MAX = 3000;
+/** telegram_send's input: text, images or both (invariant 1077), or text with decisions. */
 export const telegramSendInputSchema = lazySchema(() => z.strictObject({
   text: z.string().trim().max(4096).optional(),
   key: z.string().trim().min(1).max(120),
   to: z.string().trim().min(1).max(80).optional(),
   images: z.array(z.strictObject({ path: z.string().trim().min(1).max(4096).optional(), hash: z.string().trim().min(1).max(128).optional(), caption: z.string().trim().max(4096).optional() })
     .refine(i => !!i.path !== !!i.hash, "Each image is a path or a card picture's hash, not both.")).max(TELEGRAM_ALBUM_MAX, `${TELEGRAM_ALBUM_MAX} images is the most one album takes.`).optional(),
-}).refine(i => !!i.text || !!i.images?.length, "Send text, images or both."));
+  decisions: sentDecisionsSchema.optional(),
+}).refine(i => !!i.text || !!i.images?.length, "Send text, images or both.")
+  .refine(i => !i.decisions || !!i.text && !i.images?.length && i.text.length <= SENT_DECISIONS_TEXT_MAX, `With decisions, send text of at most ${SENT_DECISIONS_TEXT_MAX} characters and no images: their cards' pictures go with them.`));
 export const telegramSendRpc = defineRpc({ name: "follow.telegram-send", input: telegramSendInputSchema,
   output: lazySchema(() => z.object({ sent: z.boolean(), messageId: z.number().int().nullable(), duplicate: z.literal(true).optional(), filtered: z.literal(true).optional(), plain: z.literal(true).optional(), pictures: z.number().int().optional(), fallback: z.literal(true).optional(), notes: z.array(z.string()).optional() })) });
 /** The Slack channel (docs/channels.md#slack): its state, never a token. Refused while the line is off (shared/features.mjs `slack`). */
@@ -667,6 +681,7 @@ export const slackTokenRpc = defineRpc({ name: "follow.slack-token", input: lazy
 export const slackSendInputSchema = lazySchema(() => z.strictObject({
   text: z.string().trim().min(1).max(3000), key: z.string().trim().min(1).max(120),
   thread: z.string().trim().regex(/^\d+\.\d+$/, "thread is a Slack thread's id, as in 1700000000.000100.").optional(),
+  decisions: sentDecisionsSchema.optional(),
 }));
 export const slackSendRpc = defineRpc({ name: "follow.slack-send", input: slackSendInputSchema,
   output: lazySchema(() => z.object({ sent: z.boolean(), ts: z.string().nullable(), duplicate: z.literal(true).optional(), filtered: z.literal(true).optional() })) });
@@ -735,7 +750,7 @@ export const whatsNewSeenRpc = defineRpc({ name: "follow.whats-new-seen", input:
 export const updatesRpc = defineRpc({ name: "follow.updates", input: lazySchema(() => z.strictObject({ check: z.enum(["settings", "manual"]).optional() })), output: updatesViewSchema });
 export const setUpdatesRpc = defineRpc({ name: "follow.set-updates", input: setUpdatesInputSchema, output: updatesViewSchema });
 /** Install now. Without `anyway` it still waits for a quiet moment; `anyway` installs even with agents mid-turn. */
-export const installUpdateRpc = defineRpc({ name: "follow.install-update", input: lazySchema(() => z.strictObject({ version: z.string().max(64), anyway: z.boolean().optional() })), output: updatesViewSchema });
+export const installUpdateRpc = defineRpc({ name: "follow.install-update", input: lazySchema(() => z.strictObject({ version: z.string().max(64).optional(), anyway: z.boolean().optional(), /** Move to npm: a copy from Paseo's plugin list leaves it (invariant 468). No version: it takes npm's newest. */ npm: z.literal(true).optional() })), output: updatesViewSchema });
 /** The Hosts card hands each host what it saw of every host (invariant 493): updates_status's `hosts`, "when last seen". */
 export const hostsSeenRpc = defineRpc({ name: "follow.hosts-seen", input: hostsSeenSchema, output: lazySchema(() => z.object({ ok: z.boolean() })) });
 /** Hides a Home update notice on every device (until the next version, for "available"). */

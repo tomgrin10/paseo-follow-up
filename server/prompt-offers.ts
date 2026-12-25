@@ -63,6 +63,8 @@ export class PromptOffers {
   private held = new Map<string, string>();
   /** Agents whose open waits for the watch to start; held once the offer is on file. */
   private opening = new Set<string>();
+  /** Whole texts of sessions with no system prompt, until one of their tool results carried it. */
+  private owed = new Map<string, { text: string; hash: string }>();
   private watching: LaunchWatch | null = null;
   private starting: Promise<void> | null = null;
   private limit: NodeJS.Timeout | null = null;
@@ -115,9 +117,34 @@ export class PromptOffers {
       const record = await this.read(agentId);
       if (!record) return false;
       const changed = this.sure(record, this.seen(agentId)) !== hash;
-      if (changed || record.offered !== undefined) await this.deps.write(agentId, { hash, at: this.now() });
+      if (changed || record.offered !== undefined) await this.deps.write(agentId, { hash, at: this.now(), ...(record.told ? { told: true } : {}) });
       this.drop(agentId);
       return changed;
+    });
+  }
+  /**
+   * A session opened that takes no system prompt (an ACP agent), so its instructions are a tool. 2026-12-24, a user's
+   * report: an agent that never called it worked for days with Follow-up's tools and none of the instructions. Its
+   * next tool result carries them (`take`), once for the agent: the conversation keeps them across a reopen or reload.
+   */
+  carry(agentId: string, text: string, hash: string): Promise<void> {
+    return this.step(async () => { if (!this.stopped && !(await this.read(agentId))?.told) this.owed.set(agentId, { text, hash }); });
+  }
+  /**
+   * The text this agent still has to get, null when it has it. Recorded as told in the same step, so one call says it.
+   * `read`: the agent just read the text with this hash itself, so that one counts as said even when nothing was owed.
+   */
+  take(agentId: string, read?: string): Promise<string | null> {
+    return this.step(async () => {
+      const owed = this.owed.get(agentId);
+      if (!owed) {
+        const record = read === undefined ? null : await this.read(agentId);
+        if (record?.told && record.hash !== read) await this.deps.write(agentId, { hash: read!, at: this.now(), told: true });
+        return null;
+      }
+      this.owed.delete(agentId);
+      await this.deps.write(agentId, { hash: owed.hash, at: this.now(), told: true }).catch(() => undefined);
+      return owed.text;
     });
   }
   private launched(agentId: string): Promise<void> {
@@ -128,7 +155,7 @@ export class PromptOffers {
       this.drop(agentId);
     }).catch(() => undefined);
   }
-  /** The agent closed or was archived: nothing is left to see. */
-  forget(agentId: string): void { this.drop(agentId); }
-  stop(): void { this.stopped = true; this.held.clear(); this.opening.clear(); this.unwatch(); }
+  /** The agent closed: nothing is left to see. What it is still owed stays, since a reopen's close can come after its open. */
+  forget(agentId: string, archived = false): void { this.drop(agentId); if (archived) this.owed.delete(agentId); }
+  stop(): void { this.stopped = true; this.held.clear(); this.opening.clear(); this.owed.clear(); this.unwatch(); }
 }

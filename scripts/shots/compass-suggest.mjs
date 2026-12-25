@@ -40,7 +40,7 @@ async function compassSuggestShots({ shoot, call, home, seeded }) {
     n("n-rotate", { what: "before the audit", keys: ["OPS-12"], quote: "OPS-12 should happen before the audit", match: { issue: "OPS-12", score: 1, how: "key" } }),
     n("n-sso", { what: "SSO for acme", keys: ["ACME-40"], quote: "acme keeps asking about SSO, ACME-40", strength: "low", match: { issue: "ACME-40", score: 1, how: "key" } }),
     n("n-billing", { kind: "workspace", what: "retries for the client call", quote: "the retry work is really important for the client call", strength: "high", until: day(now + 86_400_000), untilWords: "tomorrow", match: { workspace: billing.workspaceId, score: 0.7, how: "title" } }),
-    n("n-okta", { what: "Okta SSO", state: "retracted", endedAt: iso(now - 1800_000), quote: "Okta SSO can wait" }),
+    n("n-fern", { what: "Fern catalog", state: "retracted", endedAt: iso(now - 1800_000), quote: "Fern catalog can wait" }),
     n("n-deck", { kind: "event", what: "the board deck", quote: "can you look at the board deck numbers" }),
   ];
   const seed = async () => {

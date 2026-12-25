@@ -22,6 +22,10 @@ export type RegistrySnapshot = {
   tags: DistTags;
   versions: string[];
   error: string | null;
+  /** The plugin list this answer came from (its url and id); absent for npm. An answer from the other source counts as none. */
+  from?: string;
+  /** The plugin list's reviewed version and its hash. */
+  pin?: { version: string; integrity: string } | null;
 };
 export const EMPTY_SNAPSHOT: RegistrySnapshot = { etag: null, checkedAt: null, okAt: null, tags: {}, versions: [], error: null };
 
@@ -43,6 +47,13 @@ export function due(snapshot: Pick<RegistrySnapshot, "checkedAt">, now: number, 
   return elapsed >= (reason === "scheduled" ? CHECK_INTERVAL_MS : reason === "settings" ? SETTINGS_FLOOR_MS : MANUAL_FLOOR_MS);
 }
 
+/** Where Paseo's plugin list serves one plugin's reviewed version (getpaseo/plugins, PROTOCOL.md). */
+export const catalogUrl = (ref: { url: string; id: string }) => `${ref.url.replace(/\/+$/, "")}/plugins/${ref.id}.json`;
+
+/**
+ * Asks npm, or, for a copy that belongs to Paseo's plugin list (`source`), only that list: its reviewed version is the one
+ * version there is. When the list can't be read nothing is known, and npm's versions are never used instead (invariant 468).
+ */
 export class RegistryChecker {
   private inFlight: Promise<RegistrySnapshot> | null = null;
   requests = 0;
@@ -51,12 +62,17 @@ export class RegistryChecker {
     fetch: Fetch;
     now?: () => number;
     registry?: string;
+    /** The plugin list this copy belongs to, or null for an npm install. */
+    source?(): Promise<{ url: string; id: string } | null>;
     load(): Promise<RegistrySnapshot | null>;
     save(snapshot: RegistrySnapshot): Promise<void>;
     timeoutMs?: number;
   }) {}
 
-  async snapshot(): Promise<RegistrySnapshot> { return (await this.options.load()) ?? EMPTY_SNAPSHOT; }
+  async snapshot(): Promise<RegistrySnapshot> {
+    const [snap, source] = await Promise.all([this.options.load(), this.options.source?.() ?? null]);
+    return snap && (snap.from ?? null) === (source ? catalogUrl(source) : null) ? snap : EMPTY_SNAPSHOT;
+  }
 
   /** Checks if due, otherwise returns what is stored. Concurrent callers share one request. */
   check(reason: CheckReason): Promise<RegistrySnapshot> {
@@ -70,6 +86,32 @@ export class RegistryChecker {
     const now = (this.options.now ?? Date.now)();
     const previous = await this.snapshot();
     if (!due(previous, now, reason)) return previous;
+    const source = await this.options.source?.() ?? null;
+    const next = source ? await this.askCatalog(catalogUrl(source), source.id, previous, now) : await this.askNpm(previous, now);
+    await this.options.save(next);
+    return next;
+  }
+
+  /** npm's answer now, for a copy that doesn't use npm yet (Move to npm). Never stored. */
+  npm(): Promise<RegistrySnapshot> { return this.askNpm(EMPTY_SNAPSHOT, (this.options.now ?? Date.now)()); }
+
+  private async askCatalog(url: string, id: string, previous: RegistrySnapshot, now: number): Promise<RegistrySnapshot> {
+    const unknown = (error: string): RegistrySnapshot => ({ ...EMPTY_SNAPSHOT, from: url, checkedAt: now, okAt: previous.okAt, error });
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), this.options.timeoutMs ?? 20_000);
+    try {
+      this.requests++;
+      const res = await this.options.fetch(url, { headers: { accept: "application/json" }, signal: abort.signal });
+      if (res.status === 404) return unknown("Follow-up isn't on Paseo's plugin list right now.");
+      if (res.status !== 200) return unknown(`Paseo's plugin list answered ${res.status}.`);
+      const body = await res.json() as { id?: unknown; artifact?: { kind?: unknown; package?: unknown; version?: unknown; integrity?: unknown } };
+      const a = body?.artifact;
+      if (body?.id !== id || a?.kind !== "npm" || a.package !== this.options.packageName || typeof a.version !== "string" || typeof a.integrity !== "string") return unknown("Paseo's plugin list gave an answer Follow-up can't read.");
+      return { ...EMPTY_SNAPSHOT, from: url, checkedAt: now, okAt: now, tags: { latest: a.version }, versions: [a.version], pin: { version: a.version, integrity: a.integrity } };
+    } catch { return unknown("Couldn't reach Paseo's plugin list."); } finally { clearTimeout(timer); }
+  }
+
+  private async askNpm(previous: RegistrySnapshot, now: number): Promise<RegistrySnapshot> {
     const url = packageUrl(this.options.registry ?? registryUrl(), this.options.packageName);
     const headers: Record<string, string> = { accept: ABBREVIATED };
     if (previous.etag && previous.versions.length) headers["if-none-match"] = previous.etag;
@@ -91,7 +133,6 @@ export class RegistryChecker {
       next = { ...previous, checkedAt: now, error: abort.signal.aborted ? "The registry didn't answer in time." : "Couldn't reach the registry." };
       void e;
     } finally { clearTimeout(timer); }
-    await this.options.save(next);
     return next;
   }
 }

@@ -212,7 +212,11 @@ one-group filter, keyboard walk, Display's filters, search, phones), but its num
   (`HISTORY_KEPT`, or the list, which carries no settled questions) no longer holds that question can't send it.
 - **Times.** The row menu resolves "Tonight 18:00" and "Tomorrow 09:00" on the device that picks them. An agent tool's
   `tonight`/`tomorrow` resolves on the daemon, in the timezone the developer's Follow-up client last reported
-  (`follow.client-time-zone`, kept in `client-time-zone.json`); before any client has reported, the host's clock.
+  (`follow.client-time-zone`, kept in `client-time-zone.json` across restarts); before any client has reported, the
+  host's clock. The report comes from use, never from opening the app (invariant 885.1, `the-clock-comes-from-real-use`):
+  the first press or key anywhere in Paseo, then a later one once the device's zone has changed or its last accepted
+  report is more than an hour old. In the phone app use is the app being in front. Of two devices in different zones
+  the last report wins, so the one in use has the clock within the hour.
 - **What Later looks like.** A Later row's time column says when it comes back ("in 25m", "in 2h", "18:00",
   "tomorrow 09:00", "next event"; `wakeShort`), and its accessible label adds how long it has waited. In the detail
   pane the header reads "Later until …", the body says when it's back ("Back at 22:19") next to Bring back now, and the
@@ -562,7 +566,7 @@ filter) and `set_display` all write those lists.
 
 ## Catch up
 
-Catch up deals Needs you one card at a time: act, next, act, next. Design and Tom's picks:
+Catch up deals Needs you one card at a time: act, next, act, next. Design and the maintainer's picks:
 [design/catch-up.md](design/catch-up.md).
 
 - **The deck** (`deckCards`, `shared/catch-up.ts`): one card per ask, in Home's Needs-you order (the tiers, then
@@ -957,7 +961,8 @@ card beside a question list.
   list or error) ends without a turn_end event or a brief step (`Inbox.turnEnded`), and on a provider without hooks
   without a turn-end check (`TurnEnd.turnEnded`, `server/turn-end.ts`); a developer's `/compact` starts the turn as
   automation, so it answers nothing (`isCompactCommand`, `shared/status.ts`). The open brief and its flag stay as they
-  were. An empty turn read, or a turn whose only content is a plugin's or Follow-up's message, is still handled as
+  were. An earlier failed `/compact`'s words, repeated behind one that worked (`earlierCompactWords`), aren't a reply.
+  An empty turn read, or a turn whose only content is a plugin's or Follow-up's message, is still handled as
   before: nothing there proves the agent did no work.
 - **One reviewers ask per PR** (`one-reviewers-ask-per-pr`). The "has no reviewers" row names whom Follow-up
   suggests (`suggestedReviewers`: the repository's or default reviewers minus the author) in the brief's own words,

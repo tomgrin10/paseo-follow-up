@@ -41,11 +41,12 @@ Every switch is the same one Settings shows, and saves as it changes. Run it aga
 Follow-up again**.
 
 GitHub is optional. Without the GitHub CLI (`gh`), or with it signed out, setup lists GitHub as optional with a link to
-install it and `gh auth login` to copy, and everything that isn't about GitHub works: workspaces, Needs you, questions,
+install it, or a button to sign in, and everything that isn't about GitHub works: workspaces, Needs you, questions,
 briefs, Catch up, the Assistant, tasks and Compass. What GitHub adds (PR status, repairs from review threads and failed
 checks, Merge, reviewers, Wait for checks, deploy checks and PR stats) each says in one line what's missing and how to
-turn it on, and Follow-up makes no GitHub request meanwhile. Install `gh` and sign in on the computer running Paseo
-whenever you like; Follow-up notices within a minute, no restart.
+turn it on, and Follow-up makes no GitHub request meanwhile. Install `gh` on the computer running Paseo whenever you
+like, then press **Sign in** in Settings → Pull requests and enter the one-time code on GitHub's page (or run
+`gh auth login` there). Follow-up notices within a minute, no restart. The same place says when a login ran out.
 
 GitLab merge requests work through the GitLab CLI (`glab`, 1.132 or later recommended) on the same computer: sign it in
 with `glab auth login --hostname <your GitLab host>`, or give the Paseo daemon `GITLAB_TOKEN` and `GITLAB_HOST` in its
@@ -205,10 +206,12 @@ To stop it, turn off **Show What's new after updates** in Settings → General. 
 
 Betas are on npm's `beta` dist-tag: `paseo plugin install npm:paseo-follow-up@beta`.
 
-Installed from Paseo's plugin list? Updates, the Beta channel and rollback work the same. Paseo itself only moves a
-plugin-list copy to the version the list has reviewed, so the first update Follow-up installs reinstalls it from npm
-under the same name; your settings and tracked work stay, and Settings → General says so before it happens. If that
-update fails, Follow-up goes back to the plugin-list copy.
+Installed from Paseo's plugin list? You get the versions that list has reviewed, and hear about each when it's there. A
+version can be on npm for a while before that. For those and for betas, press **Move to npm** in Settings → General; it
+says what changes first, and your settings and tracked work stay. If a reviewed version fails, Follow-up goes back to the
+old one, which then comes from npm until the list has a newer version. It never tries the failed one again.
+On an npm copy, **Reviewed versions only** in the same place goes the other way: nothing is downgraded, and the next
+reviewed version that's newer than yours comes from the plugin list.
 
 A copy run from a Git checkout or a local folder can't update itself. Settings → General still shows the update
 settings, greyed out, with the one command that reinstalls Follow-up from npm:

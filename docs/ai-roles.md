@@ -124,7 +124,7 @@ doesn't ask. A mode never makes a provider guarded: jobs that read other people'
   MCP tools included, refused by OpenCode before it runs) and Auto Accept off (`lockedConfig`); a job that still asks
   for a permission fails and is archived.
 - **Limits:** one turn, a 90 s timeout (the whole process group is killed), and one job at a time.
-- **Budget:** a background or scheduled job waits at the hourly ceiling and while a Claude account is near its limit
+- **Budget:** a background or scheduled job waits at the hourly ceiling and while the account it would run on is near its limit
   (reason `ceiling` or `usage`, nothing sent to the model); a click or an agent's call never does
   ([resources.md](resources.md#model-use-the-usage-record-and-the-hourly-budget), invariant 203). Each spec says its
   `trigger` and, where it has one, `workspaceId`.
@@ -155,7 +155,7 @@ User-facing copy calls it **Summary** (the Settings → Agents role is "Summarie
   never a GitHub read of a GitLab link.
 - **When overviews are written:**
   - Ahead of time only for non-dormant workspaces in Needs you, up to the daily cap (60).
-  - Never while a Claude account is above 85 % of a limit, or while the governor holds background work.
+  - Never while the account Summaries run on is above 85 % of a limit, or while the governor holds background work.
   - Opening the section (`follow.workspace-about` with `open`) starts one when the cached overview is older than
     `ABOUT_TTL_MS` (1 h) and its inputs changed; `refresh` always does. A failed attempt retries after
     `ABOUT_RETRY_MS` (10 min). Its inputs (history, subagents) are read once per workspace; the reply waits for
@@ -186,7 +186,7 @@ thinking with job-only environment settings; it does not change Summaries or sav
   `supportsBackgroundWorkspaces() === true`; omit that option on older clients or unsupported hosts. Never use `idPrefix`: the server accepts but ignores it. No agent or timeline reads.
 - **The name.** One rule, `nameRule(limits)` ("Start with a verb. Up to 8 words."), stated word for word under the
   dialog's field and in the prompt, and enforced by `checkName`: sentence case, at most 60 characters by default, no quotes or
-  branch shapes. A linked Linear key may go inline after the verb (`Verify ABC-123 vendor mismatch`, not counted as a
+  branch shapes. A linked Linear key may go inline after the verb (`Verify ABC-123 parcel mismatch`, not counted as a
   word), never first and never alone; an unlinked key is refused. The prompt carries two short examples. Before `checkName`, `normalizeSuggestion` removes quotes and trailing punctuation,
   drops unlinked keys, moves a leading linked key after the verb, and cuts to the word and character limits on a word
   boundary. Only empty, unchanged or branch-like content needs one retry. If it is still unusable, the best candidate
@@ -277,7 +277,9 @@ it answers itself, bigger work goes to a new workspace.
   question its agent opens (`ask_question`, `needs_you` decisions) and each Done that holds, Follow-up queues the
   Assistant one message (once per key, to the live Assistant only, never one it starts for this) with the workspace's
   name and link (`workspaceLink`: `https://app.paseo.sh/h/<server id>/workspace/<id>`, Paseo's own route), and the
-  Assistant says it there in one line. The ask stays the workspace's card in Needs you; nothing is copied. A handoff
+  Assistant says it there in one line. The ask stays the workspace's card in Needs you; nothing is copied. A question in
+  work that was asked for on Slack or Telegram goes the way of every decision there instead
+  ([docs/channels.md](channels.md#decisions)). A handoff
   queued for another host isn't reported back. If the Assistant starts a subagent anyway (Claude Code's Agent, Paseo's
   `create_agent`, `paseo run`), the hook's PostToolUse adds one plain line pointing at `start_workspace` pr=false, at
   most once in 10 minutes (`assistantSubagentNudge`); nothing is blocked.

@@ -761,7 +761,7 @@ test("pictures (1077, #1076): a decision with pictures goes as the album, then t
     edit: (chatId, messageId, body) => inbound.edit(chatId, messageId, body),
     answer: async (ws, q, letter) => { answers.push(`${ws}/${q}/${letter}`); },
     name: async () => "acme icons",
-    pictures: async () => [pic(21, "<b>Round</b>"), pic(22, "<b>Square</b>")],
+    pictures: async () => ({ pictures: [pic(21, "<b>Round</b>"), pic(22, "<b>Square</b>")], left: [] }),
   });
   const texts = fake.sent.length;
   const q = { id: "Q3", title: "Which app icon?", question: "Two shapes for the acme app icon.", options: [{ letter: "A", label: "Round" }, { letter: "B", label: "Square" }] };
@@ -783,11 +783,13 @@ test("pictures (1077, #1076): a decision with pictures goes as the album, then t
 
 test("outbound: a decision's button labels pass the filter as plain text, its settled rewrite as HTML", async t => {
   const seen: [string, string][] = [];
-  const { fake, inbound } = await line(t, { filter: (body, mode) => { seen.push([body, mode]); return body; } });
+  const { fake, inbound, channel } = await line(t, { filter: (body, mode) => { seen.push([body, mode]); return body; } });
   const sent = await inbound.reply(DANA, "<b>Which cache?</b>", "k-modes", { kind: "assistant" }, null, [[{ text: "A. Keep R&D's", data: "qa:m1:A" }]]);
   await inbound.edit(DANA, sent.messageId!, "You chose <b>A</b>.");
   assert.deepEqual(seen, [["<b>Which cache?</b>", "html"], ["A. Keep R&D's", "plain"], ["You chose <b>A</b>.", "html"]]);
   assert.equal(fake.edits.length, 1);
+  await channel.disconnect();
+  await assert.rejects(inbound.edit(DANA, sent.messageId!, "You chose <b>B</b>."), /isn't connected/, "a rewrite that didn't happen is never taken for one");
 });
 
 test("pictures (1077, #1076): every part is in order, threaded the moment it goes, and its record never answers for a caller's key", async t => {

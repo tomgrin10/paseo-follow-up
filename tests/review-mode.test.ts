@@ -243,20 +243,20 @@ test("public-code-carries-no-host-identifiers: set_pr_workflow deploy saves, cle
   const { RPC_TOOLS } = await import("../server/agent-parity");
   const dir = await tempDir(t, "deploy-config-");
   const store = testStore(PrWorkflowStore, dir, probe);
-  assert.equal((await store.view(["acme/acme-poc"])).repos[0].deploy, null, "empty install: no deploy check");
-  await store.mutate(c => applyChange(c, { repo: "acme/acme-poc", deploy: ACME_DEPLOY }));
-  assert.deepEqual((await store.view(["acme/acme-poc"])).repos[0].deploy, ACME_DEPLOY, "pr_workflow returns the whole config");
-  await store.flush(); assert.deepEqual(JSON.parse(await readFile(join(dir, "pr-workflow.json"), "utf8")).repos["acme/acme-poc"].deploy, ACME_DEPLOY, "stored in host settings");
-  await store.mutate(c => applyChange(c, { repo: "acme/acme-poc", deploy: null }));
+  assert.equal((await store.view(["acme/parcel-tracker"])).repos[0].deploy, null, "empty install: no deploy check");
+  await store.mutate(c => applyChange(c, { repo: "acme/parcel-tracker", deploy: ACME_DEPLOY }));
+  assert.deepEqual((await store.view(["acme/parcel-tracker"])).repos[0].deploy, ACME_DEPLOY, "pr_workflow returns the whole config");
+  await store.flush(); assert.deepEqual(JSON.parse(await readFile(join(dir, "pr-workflow.json"), "utf8")).repos["acme/parcel-tracker"].deploy, ACME_DEPLOY, "stored in host settings");
+  await store.mutate(c => applyChange(c, { repo: "acme/parcel-tracker", deploy: null }));
   await store.flush(); assert.deepEqual(JSON.parse(await readFile(join(dir, "pr-workflow.json"), "utf8")).repos, {}, "cleared: nothing left");
-  assert.ok(setPrWorkflowInputSchema.safeParse({ repo: "acme/acme-poc", deploy: ACME_DEPLOY }).success);
-  assert.ok(setPrWorkflowInputSchema.safeParse({ repo: "acme/acme-poc", deploy: null }).success);
+  assert.ok(setPrWorkflowInputSchema.safeParse({ repo: "acme/parcel-tracker", deploy: ACME_DEPLOY }).success);
+  assert.ok(setPrWorkflowInputSchema.safeParse({ repo: "acme/parcel-tracker", deploy: null }).success);
   for (const bad of [{ ...ACME_DEPLOY, gcpProject: "Bad Project" }, { ...ACME_DEPLOY, serviceLabel: "no-equals" }, { ...ACME_DEPLOY, roles: [] }, { ...ACME_DEPLOY, extra: 1 }])
-    assert.ok(!setPrWorkflowInputSchema.safeParse({ repo: "acme/acme-poc", deploy: bad }).success, JSON.stringify(bad));
+    assert.ok(!setPrWorkflowInputSchema.safeParse({ repo: "acme/parcel-tracker", deploy: bad }).success, JSON.stringify(bad));
   // Agent parity: the same planned tool as review (plan, then confirm; audited), and the read tool returns it.
   const tool = RPC_TOOLS.find(p => p.name === "set_pr_workflow")!;
   assert.equal(tool.kind, "planned");
-  assert.ok(tool.input.safeParse({ repo: "acme/acme-poc", deploy: ACME_DEPLOY }).success);
+  assert.ok(tool.input.safeParse({ repo: "acme/parcel-tracker", deploy: ACME_DEPLOY }).success);
   assert.match(await readFile("server/mcp-source.ts", "utf8"), /set_pr_workflow[^\n]*deploy: \{ type: \[\\"object\\", \\"null\\"\] \}/);
   assert.match(await readFile("index.server.ts", "utf8"), /prWorkflow\.mutate\(config => applyChange\(config, input, reviewRules\(\)\.logins\)\)/, "the handler applies the same change");
 });

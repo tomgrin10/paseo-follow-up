@@ -9,7 +9,7 @@ import { JsonFileStore } from "./json-file-store";
 import { mcpproxyText, sourceDirectory, type SourceDirectory } from "./source-tools";
 import { z } from "zod";
 import {
-  ABOUT_RETRY_MS, ABOUT_TTL_MS, aboutRecordSchema, currentSummary, dailyBudget, extractLinks, keysFromBranch, needsOverview, summaryOutputSchema, stableJson, usageAllows, SUMMARY_MAX_CHARS,
+  ABOUT_RETRY_MS, ABOUT_TTL_MS, aboutRecordSchema, currentSummary, dailyBudget, extractLinks, keysFromBranch, needsOverview, summaryOutputSchema, stableJson, SUMMARY_MAX_CHARS,
   type AboutLink, type AboutRecord, type AboutView, type SummaryOutput,
 } from "../shared/about";
 import type { Workspace } from "../shared/model";
@@ -284,7 +284,6 @@ export type AboutDeps = {
   sources: AboutSources;
   workspace(id: string): Promise<Workspace | null>;
   context(): AboutContext | null;
-  usage(): Promise<{ accounts: { family: string; windows: { pct: number }[] }[] }>;
   /** The root agent's first user message, from discovery's persisted history cache (never a timeline read). */
   firstMessage?(agentId: string): Promise<string | null>;
   /** Background work only while the VM has room (the resource governor's background threshold). */
@@ -382,13 +381,11 @@ export class AboutService {
     return text ? clip(text, 400) : null;
   }
 
-  /** Pre-writes overviews for workspaces in Needs you: under the daily cap, and only while usage is below the ceiling. */
+  /** Pre-writes overviews for workspaces in Needs you: under the daily cap, and only while its account has room (`paced`). */
   async background(workspaceIds: string[]): Promise<{ started: number; skipped: string | null }> {
     if (!workspaceIds.length) return { started: 0, skipped: null };
     if (!await this.on()) return { started: 0, skipped: "off" };
     if (this.deps.roomForBackground && !await this.deps.roomForBackground().catch(() => true)) return { started: 0, skipped: "memory" };
-    const usage = await this.deps.usage().catch(() => ({ accounts: [] }));
-    if (!usageAllows(usage.accounts)) return { started: 0, skipped: "usage" };
     const ctx = this.deps.context();
     if (!ctx) return { started: 0, skipped: "no-session" };
     const cap = (await this.role()).dailyCap ?? DAILY_BACKGROUND_CAP;
@@ -449,7 +446,7 @@ export class AboutService {
   private async paced(): Promise<string | null> {
     const jobs = this.deps.jobs as Partial<Pick<AiJobs, "room">>;
     if (await this.lastHour() >= SUMMARIES_PER_HOUR) return "paced";
-    const room = jobs.room ? await jobs.room() : "ok";
+    const room = jobs.room ? await jobs.room(await this.role()) : "ok";
     return room === "ok" ? null : room;
   }
 

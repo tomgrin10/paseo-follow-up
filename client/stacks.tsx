@@ -12,7 +12,7 @@ import { prTone } from "../shared/pr-tone";
 import { MAINTAINERS_FRAGMENT, reviewersMissing, whoMerges } from "../shared/pr-workflow";
 import { forgeMerges, forgeName } from "../shared/pr-actions";
 import { changeNoun, refOf } from "../shared/forge";
-import { Card, FoldRow, text, type Theme } from "./kit";
+import { Button, Card, FoldRow, text, type Theme } from "./kit";
 import { Spinner } from "./motion";
 import { mergedColor, tint, toneColor, type Colors } from "./theme";
 import { RichText } from "./rich-text";
@@ -158,7 +158,7 @@ function prsFolded(stacks: number, prs: number, open: number): string | null {
   return stacks > 1 ? `${all} in ${stacks} stacks` : open === prs ? null : all;
 }
 
-export function StacksCard({ workspace: w, theme, compact, open, toggle, onOpen, wide = false }: { workspace: Workspace; theme: Theme; compact: boolean; open: (key: string) => boolean; toggle: (key: string) => void; onOpen: (key: string) => void; wide?: boolean }) {
+export function StacksCard({ workspace: w, theme, compact, open, toggle, onOpen, onSignIn, wide = false }: { workspace: Workspace; theme: Theme; compact: boolean; open: (key: string) => boolean; toggle: (key: string) => void; onOpen: (key: string) => void; /** Opens Settings → Pull requests, where GitHub is signed in. */ onSignIn?: () => void; wide?: boolean }) {
   const c = theme.colors; const t = text(c);
   const stacks = orderedStacks(w.prs, foldedPr);
   const active = stacks.filter(s => !s.prs.every(foldedPr));
@@ -193,6 +193,7 @@ export function StacksCard({ workspace: w, theme, compact, open, toggle, onOpen,
         {off?.url && <Pressable accessibilityRole="link" accessibilityLabel="Get the GitHub CLI (opens cli.github.com)" onPress={() => openLinkQuietly(off.url!)} hitSlop={compact ? 10 : 6} style={{ alignSelf: "flex-start", minHeight: compact ? 44 : undefined, justifyContent: "center" }}>
           <Text style={[t.meta, { color: c.accent }]}>Get the GitHub CLI</Text>
         </Pressable>}
+        {off && !off.url && onSignIn && <View style={{ flexDirection: "row", marginTop: 6 }}><Button theme={theme} compact={compact} title="Sign in to GitHub" onPress={onSignIn} /></View>}
       </View>
     </View>}
     {!hits && <HeldMerges workspace={w} theme={theme} compact={compact} framed />}

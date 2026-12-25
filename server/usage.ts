@@ -1,7 +1,7 @@
 import { watch, type FSWatcher } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { fromAccountRows, fromBudget, fromSubscriptions, NO_USAGE, USAGE_WATCH_DEBOUNCE_MS, type Usage } from "../shared/usage";
+import { fromAccountRows, fromBudget, fromSubscriptions, loginsOf, NO_USAGE, USAGE_WATCH_DEBOUNCE_MS, type Usage, type UsageAccount } from "../shared/usage";
 import { withDaemon } from "./daemon";
 import { withDeadline } from "./delivery";
 
@@ -24,6 +24,7 @@ type Invoke = (pluginId: string, method: string, input: unknown) => Promise<unkn
 export class UsageReader {
   private cached: { at: number; value: Usage } | null = null;
   private pending: Promise<Usage> | null = null;
+  private logins: UsageAccount[] = [];
   constructor(private paseoHome: string, private invoke: Invoke = (plugin, method, input) => withDaemon(client => (client as unknown as { invokePluginRpc: Invoke }).invokePluginRpc(plugin, method, input)), private now = Date.now) {}
   /** How long a read with nothing cached yet waits for the first answer before replying "no usage" (tests/rpc-cached.test.ts). */
   firstReadMs = 300;
@@ -40,6 +41,8 @@ export class UsageReader {
     const waited = new Promise<Usage>(resolve => { timer = setTimeout(() => resolve(NO_USAGE), this.firstReadMs); timer.unref?.(); });
     return Promise.race([this.refresh(), waited]).finally(() => clearTimeout(timer));
   }
+  /** The same reading, with which accounts are the CLIs' own logins (server/account-room.ts). Never sent to a client. */
+  async withLogins(): Promise<{ accounts: UsageAccount[]; logins: UsageAccount[] }> { const { accounts } = await this.read(); return { accounts, logins: this.logins }; }
   /** One read of Smart Session at a time; a failure keeps the last value. */
   refresh(): Promise<Usage> {
     this.pending ??= withDeadline(this.load(), USAGE_DEADLINE_MS, "Smart Session didn't answer in time")
@@ -69,11 +72,13 @@ export class UsageReader {
   private async load(): Promise<Usage> {
     // No Smart Session data directory, no Smart Session: nothing to ask the daemon (2026-11-13, test:scale:live: a
     // failing smart-session.subscriptions RPC on every refresh, 1.3 of the worker's idle daemon requests a minute).
-    if (!await stat(join(this.paseoHome, "plugin-data", "smart-session")).then(s => s.isDirectory(), () => false)) return NO_USAGE;
+    if (!await stat(join(this.paseoHome, "plugin-data", "smart-session")).then(s => s.isDirectory(), () => false)) { this.logins = []; return NO_USAGE; }
     try {
-      const subs = fromSubscriptions(await this.invoke("smart-session", "smart-session.subscriptions", {}));
+      const answer = await this.invoke("smart-session", "smart-session.subscriptions", {}), subs = fromSubscriptions(answer), logins = loginsOf(answer);
+      this.logins = logins;
       if (subs.length) return { available: true, source: "rpc", accounts: subs };
       const budget = fromBudget(await this.invoke("smart-session", "smart-session.budget", {}));
+      if (budget.length) this.logins = budget;
       if (budget.length) return { available: true, source: "rpc", accounts: budget };
     } catch { /* Not installed, or an older host: try its file. */ }
     return this.fromFile();
@@ -87,8 +92,10 @@ export class UsageReader {
       // Only the tail matters: the newest rows per account.
       const accounts = fromAccountRows(text.length > 400_000 ? text.slice(text.indexOf("\n", text.length - 400_000) + 1) : text)
         .filter(a => a.readAt && this.now() - Date.parse(a.readAt) < FILE_FRESH_MS);
+      this.logins = accounts.filter(a => a.id.endsWith("-main"));
       if (accounts.length) return { available: true, source: "file", accounts };
     }
+    this.logins = [];
     return NO_USAGE;
   }
 }
