@@ -3,17 +3,17 @@ import { SettingsSelect } from "@getpaseo/plugin/client/ui";
 import { useRoutedRpc as useRpc } from "./fleet";
 import { Field } from "./field";
 import { Button, SubmitScope, errorText, type Theme } from "./kit";
-import { FeatureSwitch } from "./features";
+import { FeatureSwitch, useFeature } from "./features";
 import { Lined, MoreRow, SubRow, SwitchRow } from "./settings-rows";
 import { useText } from "./i18n";
 import { pushToast } from "./toast-store";
 import { displayValues, publishDisplay, subscribeDisplay } from "./display-store";
 import { displayRpc, writeDisplay, type DisplayClient } from "../shared/display";
-import { DECISION_ORDER, QUEUES, TRIAGE_LABELS_MAX, TRIAGE_REPOS_MAX, triageSettingsOf, type Decision, type TriageSettings } from "../shared/issue-triage";
+import { DECISION_ORDER, QUEUES, TRIAGE_DEFAULTS, TRIAGE_LABELS_MAX, TRIAGE_REPOS_MAX, triageSettingsOf, type Decision, type TriageSettings } from "../shared/issue-triage";
 
 /**
  * Settings → Pull requests → Issue triage (docs/prs.md#issues): the feature's one switch (off by default, invariant
- * 1012), then the tab's settings, on or off: repositories, what the queue holds, label filter, which decision buttons
+ * 1012), then the tab's settings, in one closed row while it is off: repositories, what the queue holds, label filter, which decision buttons
  * show and look-alikes. Saved per developer in Display `issue_triage` (set_display takes it), so every device and
  * agent reads the same.
  */
@@ -27,8 +27,13 @@ export function IssueTriageSettings({ theme, compact }: { theme: Theme; compact:
     const now = displayValues();
     if (now) publishDisplay({ ...now, issue_triage: next });
     const client: DisplayClient = { rpc: (contract, input) => (contract as unknown) === displayRpc.read ? read(input as never) : write(input as never) };
-    void writeDisplay(client, values => ({ issue_triage: { ...triageSettingsOf(values.issue_triage), ...patch } }))
-      .then(ok => { if (!ok) pushToast("error", tr("issues.settings.saveFailed", { why: "" })); }, e => pushToast("error", tr("issues.settings.saveFailed", { why: errorText(e) })));
+    // Refused: what this changed goes back to what is saved.
+    const refused = (why: string) => {
+      pushToast("error", tr("issues.settings.saveFailed", { why }));
+      const held = displayValues();
+      if (held) publishDisplay({ ...held, issue_triage: { ...triageSettingsOf(held.issue_triage), ...Object.fromEntries(Object.keys(patch).map(k => [k, s[k as keyof TriageSettings]])) } });
+    };
+    void writeDisplay(client, values => ({ issue_triage: { ...triageSettingsOf(values.issue_triage), ...patch } })).then(ok => { if (!ok) refused(""); }, e => refused(errorText(e)));
   };
   const list = (v: string, max: number) => [...new Set(v.split(",").map(x => x.trim()).filter(Boolean))].slice(0, max);
   const [repos, setRepos] = useState(s.repos.join(", "));
@@ -51,8 +56,11 @@ export function IssueTriageSettings({ theme, compact }: { theme: Theme; compact:
   // At least one button stays: the last one's switch holds.
   const button = (d: Decision) => ({ value: s.decisions.includes(d), disabled: s.decisions.length === 1 && s.decisions.includes(d), onChange: (v: boolean) => toggle(d, v) });
 
+  const feature = useFeature("issues");
   return <>
     <FeatureSwitch id="issues" look={{ ...look, lead: true }} />
+    <MoreRow {...look} sub id="issues.options" title={tr("issues.settings.options")} flat={feature.on && !feature.unread}
+      changed={Object.entries(TRIAGE_DEFAULTS).filter(([k, v]) => JSON.stringify(s[k as keyof TriageSettings]) !== JSON.stringify(v)).length}>
     <SubRow {...look} label={tr("issues.settings.repos")} hint={tr("issues.settings.reposHint")} below={textField(tr("issues.settings.repos"), repos, setRepos, tr("issues.settings.reposPlaceholder"),
       repoList.join(",") !== s.repos.join(","), () => save({ repos: repoList }))} />
     <Lined {...look} sub><SettingsSelect<(typeof QUEUES)[number]> label={tr("issues.settings.queue")} value={s.queue}
@@ -67,6 +75,7 @@ export function IssueTriageSettings({ theme, compact }: { theme: Theme; compact:
       <SwitchRow {...look} label={tr("issues.settings.button.not_planned")} hint={tr("issues.tip.not_planned")} {...button("not_planned")} />
       <SwitchRow {...look} label={tr("issues.settings.button.completed")} hint={tr("issues.tip.completed")} {...button("completed")} />
       <SwitchRow {...look} label={tr("issues.settings.button.agent")} hint={tr("issues.tip.agent")} {...button("agent")} />
+    </MoreRow>
     </MoreRow>
   </>;
 }
