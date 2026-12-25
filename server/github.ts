@@ -1054,11 +1054,12 @@ export class Github {
   /**
    * What is known without a read: the last observation, else the stored snapshot (after a restart nothing is in
    * memory), else an error: `why`, or (out of budget) when reads resume.
+   * What the last read said was wrong stays beside the status until a read works, so it doesn't come and go between tries.
    */
   private standIn(p: Pr, owner: string, why?: string): Observation {
     const last = this.last.get(p.key);
     if (last?.snapshot) return { snapshot: { ...last.snapshot }, error: last.error };
-    if (p.snapshot?.complete) return { snapshot: { ...p.snapshot }, error: null };
+    if (p.snapshot?.complete) return { snapshot: { ...p.snapshot }, error: last?.error ?? null };
     if (last) return { snapshot: null, error: last.error };
     if (why) return { snapshot: null, error: why };
     const reset = this.budgetOf(owner)?.resetAt;
