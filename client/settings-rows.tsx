@@ -74,7 +74,7 @@ export function SubRow({ theme, compact, label, hint, children, below, testID, l
   /** For Settings search alone: the fold it sits in, where that row's id is data. */ fold?: string; /** Kept out of search: one thing's own row (a person's messages), not a setting. */ unlisted?: boolean; /** A row of its own, not one under another. */ lead?: boolean; /** As a row's. */ slot?: boolean }) {
   const c = theme.colors; const t = text(c, compact);
   return <View testID={testID} style={[pad(compact), { borderTopWidth: 1, borderTopColor: c.border, gap: 8 }, lead ? null : { paddingLeft: compact ? 22 : 56 }]}>
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+    <View style={{ flexDirection: "row", alignItems: "center", gap: compact ? 6 : 10 }}>
       <View style={{ flex: 1, minWidth: 0, gap: 1 }}><Text style={rowTitle(t)}>{label}</Text>{!!hint && <Text style={t.meta}>{hint}</Text>}</View>
       {children}
       {slot && <View style={{ width: compact ? 44 : 28 }} />}
