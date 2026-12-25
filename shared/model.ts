@@ -300,6 +300,8 @@ export const obligationSchema = lazySchema(() => z.object({
    * hears it: when, by whom (null: Follow-up closed it), and since when an unheard update leaves something to do.
    */
   unheard: z.object({ at: z.string(), by: idSchema.nullable(), wakeAt: z.string().optional() }).optional(),
+  /** PRs this task's agents opened themselves (server/submissions.ts noteOpened), whoever registered them. */
+  opened: z.array(z.string()).optional(),
   /** every-developer-turn-has-a-disposition: the developer turns (4 hex characters) this task records, oldest first, at most 10. */
   turns: z.array(z.string().max(8)).max(10).optional(),
 }));

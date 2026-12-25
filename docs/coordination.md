@@ -303,6 +303,9 @@ only of what that try left open.
 
 - **Why the registering agent, not the task's PR list.** A task also lists PRs it only waits for. A repair to that agent
   would have it push to someone else's branch.
+- **Why also the agent that opened it** (2026-12-25). In practice the main agent registers nearly every PR, so the rule
+  above hardly ever applied. The agent that ran the command that opened a PR says as much as registering it, and a
+  replay never found two for one PR. An agent that registered the PR as its own still comes first.
 - **Why one try.** The agent has the context, so its first try is the cheap one. A second one of the same problem is a
   decision, which is the main agent's.
 
