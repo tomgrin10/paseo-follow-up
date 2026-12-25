@@ -1,1 +1,0 @@
-- Follow-up's sidebar row, and What's new while it's open, no longer redraw on every update, only when the count moves.

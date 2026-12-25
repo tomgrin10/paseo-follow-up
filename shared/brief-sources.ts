@@ -28,7 +28,7 @@ export type Upstream = { host?: SourceHost; connector?: boolean; listed?: boolea
   /** Its CLI's server list failed, so nothing says whether it is reachable now: why. */
   unchecked?: string; /** Another server of its CLI has a name that reads the same there: neither is read, and this says so. */ sameName?: string;
   /** Its listing waits for room in the hour's budget until then (ISO). */
-  heldUntil?: string };
+  heldUntil?: string; /** No reset is known: `heldUntil` is only when it asks again. */ heldRetry?: boolean };
 /** A read-only tool, from `mcpproxy tools list --risk read -o json` or the agent reader's listing: its inputs, and (for Ask's planner and its argument check) each input's type and description. */
 export type ReadTool = { server: string; name: string; description: string; props: string[]; required: string[]; params?: Record<string, ToolParam> };
 /** One input of a read tool: its JSON type, an array's item type, the values it allows (shared/tool-args.ts shapes and checks a call by these). */
@@ -387,6 +387,7 @@ export const briefSourceSchema = lazySchema(() => z.object({
   detail: z.string().nullable(),
   /** Its background read or listing waits for room until then (ISO); `detail` says for what. Held is not failed. */
   heldUntil: z.string().nullable().optional(),
+  heldRetry: z.boolean().optional(),
   /** A command that fixes it (a sign-in), shown to copy. */
   command: z.string().nullable(),
   /** When the brief last read it (ok or not). */
@@ -397,7 +398,7 @@ export const briefSourceSchema = lazySchema(() => z.object({
 }));
 export type BriefSource = z.infer<typeof briefSourceSchema>;
 /** What the store keeps of an Ask: the morning-brief file's `sources.asked[id]`. */
-export type AskedEntry = { at: string; preview: boolean; items: AskItem[]; calls: AskCall[]; error: string | null; /** This morning's ask waits for room until then (ISO), and why; the rest is the ask before it. */ held?: { until: string; why: string; /** When it last asked for room. */ askedAt?: string } | null };
+export type AskedEntry = { at: string; preview: boolean; items: AskItem[]; calls: AskCall[]; error: string | null; /** This morning's ask waits for room until then (ISO), and why; the rest is the ask before it. */ held?: { until: string; why: string; retry?: boolean; /** When it last asked for room. */ askedAt?: string } | null };
 export const ASK_COST = "up to 3 lookups and usually one quick model call a morning";
 
 /** What the last read of a source said, kept by the reader (the ranker, the sweep, a Retry). */
@@ -483,7 +484,7 @@ export function briefSources(input: {
       rows.push({
         id, kind: "ask", recipe: null, label: server, server, via,
         adds: on ? "Asked each workday morning · a fast model picks the reads" : asked ? "Off · previewed, not on yet" : "Not read yet. Preview to see what it would add.",
-        cost: on ? ASK_COST : null, on, canToggle: true, health, live: up.health, detail, ...(held ? { heldUntil: held.until } : {}), command: on && up.health === "sign-in" ? up.command ?? null : null, readAt: asked && !asked.preview ? asked.at : null, readTools: m.readTools,
+        cost: on ? ASK_COST : null, on, canToggle: true, health, live: up.health, detail, ...(held ? { heldUntil: held.until, heldRetry: !!held.retry } : {}), command: on && up.health === "sign-in" ? up.command ?? null : null, readAt: asked && !asked.preview ? asked.at : null, readTools: m.readTools,
         asked: asked ? { at: asked.at, preview: asked.preview, items: asked.items, tools: [...new Set(asked.calls.map(c => c.tool))], error: asked.error, canTurnOn: !asked.error && (input.now ?? Date.now()) - Date.parse(asked.at) <= ASK.previewMs } : null,
       });
     } else {
@@ -494,7 +495,7 @@ export function briefSources(input: {
       const on = found && (input.on[id] ?? false);
       rows.push({
         id, kind: "skipped", recipe: null, label: server, server, via, adds: agent && u?.summary ? u.summary : "Only has tools that change things, so the brief stays away.",
-        cost: null, on, canToggle: found, health: up.health === "ok" ? (on ? "ok" : "off") : up.health, live: up.health, ...(on && up.health === "ok" && u.heldUntil ? { heldUntil: u.heldUntil } : {}), detail: up.health === "ok" && on && u.heldUntil ? u.summary : up.health === "ok" || (agent && up.detail === u?.summary) ? null : up.detail, command: on && up.health === "sign-in" ? up.command ?? null : null, readAt: null, readTools: 0,
+        cost: null, on, canToggle: found, health: up.health === "ok" ? (on ? "ok" : "off") : up.health, live: up.health, ...(on && up.health === "ok" && u.heldUntil ? { heldUntil: u.heldUntil, heldRetry: !!u.heldRetry } : {}), detail: up.health === "ok" && on && u.heldUntil ? u.summary : up.health === "ok" || (agent && up.detail === u?.summary) ? null : up.detail, command: on && up.health === "sign-in" ? up.command ?? null : null, readAt: null, readTools: 0,
       });
     }
   }

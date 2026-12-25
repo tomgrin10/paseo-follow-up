@@ -24,7 +24,7 @@ import { DictatedField } from "./dictation";
 import { hoverTitle } from "./hover-title";
 import { useText } from "./i18n";
 import { dateText } from "../shared/kept-intl";
-import { resetLabel } from "../shared/usage";
+import { heldLine } from "../shared/held";
 
 export const compassKey = ["follow-up", "compass"];
 
@@ -34,7 +34,7 @@ type View_ = {
   readers: { conversation: boolean; history: boolean; doc: boolean; tracker: boolean; calendar: boolean };
   presets: PresetView[];
   blocked: string | null;
-  places: Record<string, { status: string; readAt: string | null; at: string | null; error: string | null; heldUntil?: string | null }>;
+  places: Record<string, { status: string; readAt: string | null; at: string | null; error: string | null; heldUntil?: string | null; heldRetry?: boolean }>;
   notes: CompassNote[];
   workspaces: Record<string, string>;
   unplaced: number;
@@ -180,7 +180,7 @@ function SourceRow({ view, source, busy, onEdit, onRemove, onToggle, theme, comp
   // A place's note that isn't a failure (a busy place's newest 40, a long gap's newest pages) rides under the meta line.
   const info = states.find(p => p && (p.status === "ok" || p.status === "slow-path") && p.error)?.error ?? null;
   const roles = source.roles.map(r => ROLE_INFO[r].label).join(", ");
-  const line = !source.enabled ? tr("settings.connections.off") : bad?.error ?? (held ? tr("settings.hints.heldUntil", { why: held.error!, time: resetLabel(held.heldUntil!, Date.now())! })
+  const line = !source.enabled ? tr("settings.connections.off") : bad?.error ?? (held ? heldLine({ why: held.error!, until: held.heldUntil!, retry: held.heldRetry }, Date.now())
     : [roles, live ? `${live} note${live === 1 ? "" : "s"} live` : "no notes live", slow ? "read by search, slower" : null].filter(Boolean).join(" · "));
   const look = { theme, compact }, kind = source.places[0]?.kind;
   const edit = <Button title={tr("settings.connections.change")} {...look} onPress={onEdit} accessibilityLabel={`Edit ${source.label}`} />;

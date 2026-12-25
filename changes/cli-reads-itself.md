@@ -1,1 +1,0 @@
-- The servers you connected to Pi (1.0.4 or later) can be sources too. Claude Code now reads your sources itself, so a morning's reads use no model there either.

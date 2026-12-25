@@ -8,6 +8,8 @@
    unmarked so the retry runs it. `save` writes the file before memory, so a failed write never leaves someone paired
    in memory only. 2026-12-17, beta.9: Tom tapped the `t.me/<bot>?start=<code>` link (Telegram shows only "/start"),
    was paired, then typed the code too; `handle` checked "paired?" before looking for a code, so the code went to the
-   Assistant as his first message. Guarded by `tests/telegram-pairing.test.ts` (1021: the link then the typed code, a
+   Assistant as his first message. The answers to one chat go
+   out one at a time, in the order they were given, also when one is sent again after a network failure: a later one
+   overtook it. Guarded by `tests/telegram-pairing.test.ts` (1021: the link then the typed code, a
    replayed pairing update, a replayed wrong code costs one try) and `tests/telegram-inbound.test.ts` (1021: a replayed
    `/send`, `/to` or press runs once; `/start` is never delivered).

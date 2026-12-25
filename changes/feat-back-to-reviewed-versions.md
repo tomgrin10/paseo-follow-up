@@ -1,1 +1,0 @@
-- A copy of Follow-up from npm can switch to **Reviewed versions only** in Settings → General. Nothing is downgraded: the next reviewed version that's newer than yours comes from Paseo's plugin list.

@@ -1,5 +1,5 @@
 import { baseProvider, providerKind } from "../shared/provider-support";
-import { FAMILY_LABEL, resetLabel, type Family, type UsageAccount } from "../shared/usage";
+import { FAMILY_LABEL, type Family, type UsageAccount } from "../shared/usage";
 import { USAGE_CEILING_PCT } from "../shared/usage-record";
 import { childEnv } from "./ai-jobs";
 import { claudeEndpoint, codexConfigNamesEndpoint } from "./job-models";
@@ -72,6 +72,3 @@ export function accountHold(read: AccountReadings, job: JobAccount | null, now: 
   if (!all.length || resets.length < all.length) return null;
   return { why: `Waiting: ${all.length === 1 ? `the ${label} account` : `every ${label} account`} is above ${USAGE_CEILING_PCT}% of a usage limit.`, until: iso(Math.min(...resets)) };
 }
-
-/** A held job's words where the worker writes them whole, in the developer's zone. The app adds the time itself. */
-export const heldLine = (held: { why: string; until: string }, now: number, timeZone: string) => `${held.why} It continues at about ${resetLabel(held.until, now, timeZone)}.`;
