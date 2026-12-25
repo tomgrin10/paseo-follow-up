@@ -57,7 +57,7 @@ test("display: a button of the one row leaves the choice alone", async () => {
   try {
     await act(async () => { d.chip("Catch up").props.onPress(); });
     assert.equal(saves[0]!.enable_catch_up_sidebar_row, false);
-    assert.equal(saves[0]!.sidebar_rows, undefined);
+    assert.equal("sidebar_rows" in saves[0]!, false, "left out, not sent as undefined");
   } finally { await d.unmount(); }
 });
 

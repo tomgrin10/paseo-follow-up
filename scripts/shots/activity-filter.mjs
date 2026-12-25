@@ -82,6 +82,7 @@ async function activityFilterShots({ shoot: shootAny, call, seeded }) {
       });
       await shoot(`af-build-settings-${w}-${theme}`, vp, theme, async page => {
         await page.setViewportSize(vp); await openSettingsAt(page, "display", vp);
+        await kit.openSettingsFold(page, /^How far back they go/);
         const row = visible(page.getByText("Home shows workspaces active", { exact: true }));
         await row.waitFor({ timeout: 60_000 }); await row.evaluate(el => el.scrollIntoView({ block: "center" })); await page.waitForTimeout(800);
         await report(page, `af-build-settings-${w}-${theme}`);
