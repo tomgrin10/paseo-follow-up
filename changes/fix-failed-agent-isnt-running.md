@@ -1,1 +1,0 @@
-- Home no longer says "1 running" for a few seconds on an agent that has just finished or failed.

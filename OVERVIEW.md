@@ -7,20 +7,21 @@ Follow-up is organised around your attention instead. The work comes to you, in 
 
 ## What it does
 
-- **Every workspace in one place.** Every project and every Paseo host on one screen, each workspace with its state, a
-  summary, and the issues, threads and docs it's about. Finished ones leave the list, ready to archive together.
-- **One inbox of what needs you, ranked by AI.** Questions, failed checks, reviews and merges from every workspace in
-  one list. Agents ask for decisions as cards with lettered options and a recommendation, answered in seconds from the row. Your other Paseo plugins can ask there too.
+- **Every workspace in one place.** Every project and Paseo host on one screen, each workspace with its state, a
+  summary, and the issues, threads and docs it's about. Finished ones wait to be archived, with an optional
+  weekly AI review.
+- **One inbox of what needs you, ranked by AI.** Questions, failed checks, reviews and merges in one list. Agents ask
+  for decisions as cards with lettered options and a recommendation, answered in seconds. Your other plugins can
+  ask there too. Compact and continue frees a full conversation.
 - **Automatic follow-ups, through merge, deploy and after.** Failed checks, conflicts and review comments go back to
   the agent that made the PR. After the merge, its tasks come due when the PR deploys or on a set day.
 - **Every pull request you're on,** GitHub and GitLab, on one page sorted by what each needs from you. Approve, merge
-  and review from there, or preview any PR link on hover. Merges use your merge queue.
-- **Dispatch starts new work** from a Linear issue, a link or a sentence: Follow-up makes the workspace, starts the
-  agent and tracks it.
-- **An Assistant that knows all of it.** Ask one agent with every workspace's context anything from Home.
-  It answers, or passes your words to the right agent. Each day it has a message for you: what moved and your
-  main tasks. Message it from your phone through your own Telegram bot.
-- **Catch up** after a meeting or a morning away, one card at a time, on desktop or phone.
+  and review there, or preview any PR link on hover. Merges use your merge queue, also one that takes a label.
+- **Dispatch starts new work** from a Linear issue, a link or a sentence, in a workspace with its own agent.
+- **An Assistant that knows all of it.** Ask it anything from Home, or from your phone on Slack or Telegram, set up in
+  Settings. It answers, or asks the right agent and tells you what matters. Each day it has a message for you: what
+  moved and your main tasks.
+- **Catch up** after a meeting or a morning away, one card at a time.
 - **PR statistics** show who opens, merges and reviews PRs, and how long reviews take.
 - **Any provider:** agents on Claude Code, Codex, OpenCode, Pi, Copilot, Cursor and more get every Follow-up feature.
 

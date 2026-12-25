@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { mkdir } from "node:fs/promises";
 import { atomic } from "./overseer";
-import { heldLine } from "./account-room";
+import { heldLine, type HeldWords } from "../shared/held";
 import { askAgainAt, claudeArgs, claudeRunner, type AiJobs, type RunInput } from "./ai-jobs";
 import { NoSourceError, sourceDirectory, type SourceDirectory } from "./source-tools";
 import { chatJsonMessages, chatSearchArgs, parseEvents, parseMail, rangeArgs, type ChatQuery } from "../shared/brief-sources";
@@ -23,6 +23,7 @@ import { clockFor, BRIEF_SETTINGS_DEFAULT, priorityName, zoned, type Clock, type
 
 import { ghAccounts } from "./github-api";
 import { isGithubOff } from "../shared/github-setup";
+import { inTurn } from "./in-turn";
 
 /** The inputs' fingerprint: equal means the model would see the same material. */
 export const inputsHash = (inputs: RankInputs) => createHash("sha256").update(stableInputs(inputs)).digest("hex").slice(0, 32);
@@ -285,9 +286,11 @@ export class Ranker {
   async readPlan(url: string): Promise<RankPlanning> {
     const value = await this.d.sources.planning(url);
     if (!value) throw new Error("The plan couldn't be read.");
-    const s = await this.state();
-    await mkdir(this.d.directory, { recursive: true, mode: 0o700 });
-    await atomic(this.path, { ...s, planning: { url, at: new Date(this.now()).toISOString(), value } });
+    await this.saving(async () => {
+      const s = await this.state();
+      await mkdir(this.d.directory, { recursive: true, mode: 0o700 });
+      await atomic(this.path, { ...s, planning: { url, at: new Date(this.now()).toISOString(), value } });
+    });
     return value;
   }
   /** Today's meetings as the last run read them (the daily brief's day line); null: no calendar read today. */
@@ -299,9 +302,22 @@ export class Ranker {
 
   /** New input that should reach today's rank (the morning's Ask items): the next scheduled tick runs once, cadence or not. */
   private dueNow = false;
+  /** ranker.json's writes, one after the other, each on the state it finds (a run's own on its start's, and it is the newest). */
+  private saving = inTurn();
   /** When a held ranking last asked for room without reading its sources. */
   private askedAt = "";
   markDue(): void { this.dueNow = true; }
+
+  /** What holds the ranking now, kept each time it asks (hourly at most). It isn't a run: when it last ran stays. */
+  private async stillHeld(hold: HeldWords): Promise<void> {
+    const { timeZone } = await this.clock();
+    await this.saving(async () => {
+      const s = await this.state();
+      if (this.running || !s.last?.heldUntil) return;
+      await atomic(this.path, { ...s, last: { ...s.last, heldUntil: hold.until, error: heldLine(hold, this.now(), timeZone) } });
+    });
+    this.onRunChange();
+  }
 
   /** The scheduled run: in the window, at the role's cadence (or once after markDue), only with room to spare. */
   async tick(): Promise<RankResult | null> {
@@ -311,7 +327,8 @@ export class Ranker {
       // Held: it asks for room before its next turn too, and reads its sources only once there is some.
       const until = s.last?.heldUntil;
       if (!until || askAgainAt(until, [s.lastRunAt, this.askedAt].sort().at(-1)) > this.now()) return null;
-      if (await this.d.jobs.hold({ provider: role.provider, model: role.model })) { this.askedAt = new Date(this.now()).toISOString(); return null; }
+      const hold = await this.d.jobs.hold({ provider: role.provider, model: role.model });
+      if (hold) { this.askedAt = new Date(this.now()).toISOString(); await this.stillHeld(hold); return null; }
     }
     if (await this.d.tight?.()) return null;
     return this.run({ trigger: "schedule" });
@@ -392,7 +409,7 @@ export class Ranker {
     const hash = rankKey(inputs, role);
     const inputsMs = this.now() - started;
     const last = (l: Partial<NonNullable<RankerState["last"]>> & { ok: boolean }): NonNullable<RankerState["last"]> => ({ trigger, costUsd: null, durationMs: this.now() - started, skipped: null, error: null, heldUntil: null, provider: role.provider, inputTokens: null, outputTokens: null, top: null, retried: false, timing: null, ...l });
-    const save = async (patch: Partial<RankerState>) => dryRun ? undefined : (await mkdir(this.d.directory, { recursive: true, mode: 0o700 }), atomic(this.path, { ...s, day, runsToday, health, planning: planCache, calendar: calendarKept, slackSince, errors, lastRunAt: new Date(started).toISOString(), ...patch }));
+    const save = async (patch: Partial<RankerState>) => dryRun ? undefined : this.saving(async () => { await mkdir(this.d.directory, { recursive: true, mode: 0o700 }); await atomic(this.path, { ...s, day, runsToday, health, planning: planCache, calendar: calendarKept, slackSince, errors, lastRunAt: new Date(started).toISOString(), ...patch }); });
 
     // Nothing from outside could be read (no logins, mcpproxy down, an isolated test daemon): a ranking would have
     // nothing to go on, so don't spend a model call. The next tick tries again at the cadence.
@@ -452,7 +469,7 @@ export class Ranker {
     const usage = { provider: role.provider, costUsd: cost, inputTokens: inTok, outputTokens: outTok, durationMs, retried, timing };
     // Held by the hourly ceiling or an account near its limit (invariant 203): not a run, so it doesn't count today.
     if (!r.ok && (r.reason === "ceiling" || r.reason === "usage")) {
-      const error = r.heldUntil ? heldLine({ why: r.error, until: r.heldUntil }, this.now(), clock.timeZone) : r.error;
+      const error = r.heldUntil ? heldLine({ why: r.error, until: r.heldUntil, retry: r.heldRetry }, this.now(), clock.timeZone) : r.error;
       await save({ last: last({ ok: false, skipped: "ceiling", error, heldUntil: r.heldUntil ?? null }) });
       return base({ skipped: "ceiling", health, healthLine: healthLine(health), error });
     }

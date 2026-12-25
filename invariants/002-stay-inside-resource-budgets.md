@@ -156,11 +156,13 @@
      else reads. Guarded by `tests/overseer.test.ts` (`a-derived-view-is-built-when-read`).
    - **An ack never waits on the disk** (`an-ack-never-waits-on-the-disk`): no client RPC's reply waits on an fsync,
      and no read queues behind a write in flight. `reviewers.json`, `agents.json`, `pr-workflow.json`,
-     `client-time-zone.json` and `inbox.json` keep their value in memory (validated before the reply) and save through `WriteBehind` (`server/write-behind.ts`),
+     `client-time-zone.json`, `hosts-seen.json` and `inbox.json` keep their value in memory (validated before the reply) and save through `WriteBehind` (`server/write-behind.ts`),
      outside the mutation queue like `Store.flush`: ordered, coalesced, temp + fsync + rename. A failed write logs and
      retries with backoff, and from the third attempt shows on the worker's error line until it lands; stop flushes
      them. `state.json`'s batched write (`Store.flush`) retries and reports the same way. A crash before a write lands loses that save, as for `state.json` and `inbox.json`. 2026-11-13/14 CI:
      `follow.inbox-list` waited 664 ms behind an `inbox.json` write, `follow.save-reviewers` 1458 ms on an fsync.
+     2026-12-24: `follow.hosts-seen` took 563 ms on a busy disk; its file had no fsync, so the slow-fsync test never
+     saw it wait.
      Guarded by `tests/rpc-ack.test.ts` (every fsync 2 s slow) and `tests/ack-disk.test.ts`. A test that asserts a
      save is still pending holds the store's window open (`delayMs`, `HELD`), so only `flush()` or the worker's stop
      writes it: the default 0 ms window writes on its own while the test awaits (2026-12-20 CI: "both saves are still

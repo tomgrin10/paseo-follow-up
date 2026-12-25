@@ -1,1 +1,0 @@
-- Stopping an agent right after Follow-up sent it a message now pauses Follow-up in that workspace, like any other Stop.

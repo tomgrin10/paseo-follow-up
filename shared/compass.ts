@@ -389,6 +389,8 @@ export const compassFileSchema = lazySchema(() => z.object({
     stat: z.string().max(60).nullable().default(null),
     /** `paused` for room in the hour's budget (held-is-not-failed): when it goes on (ISO). Null: any other pause. */
     heldUntil: z.string().nullable().optional(),
+    /** No reset is known: `heldUntil` is only when it asks again. */
+    heldRetry: z.boolean().optional(),
     /** When a held place last asked for room without reading (askAgainAt); absent: at `readAt`. */
     askedAt: z.string().nullable().optional(),
   })).default({}),

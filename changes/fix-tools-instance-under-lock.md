@@ -1,1 +1,0 @@
-- If a second Follow-up starts on a data folder that is already in use, running agents are no longer told that their Follow-up tools stopped working.
