@@ -68,13 +68,16 @@ for (const shell of SHELLS) {
   // 2026-12-25 (CI): bash's wait answered with the signal for a job that exited 3, or with -1 and forgot the exit for good. One job
   // showed it about once in five, so this runs enough of them that the old runner practically never passes.
   test(`a-stopped-job-keeps-its-own-exit: signals landing as jobs end never change the recorded exit (${shell})`, { skip }, async () => {
-    const runs = await Promise.all(Array.from({ length: 24 }, () => start(shell, RUNNER, `trap '' TERM INT HUP; sleep 0.3; : > ready; sleep 0.3; exit 3`)));
+    const runs = await Promise.all(Array.from({ length: 24 }, () => start(shell, RUNNER, `trap '' TERM INT HUP; sleep 0.3; : > ready; until [ -e go ]; do sleep 0.05; done; sleep 0.2; exit 3`)));
     // No SIGINT: at one a millisecond bash itself now and then crashes or loops (rarely, with any runner).
-    const signals = ["SIGTERM", "SIGHUP"] as const; let sent = 0;
+    const signals = ["SIGTERM", "SIGHUP"] as const; const sent = runs.map(() => 0); let tick = 0;
     let timer: NodeJS.Timeout | undefined;
     try {
       await until(() => runs.every(run => existsSync(join(run.directory, "ready")) || run.child.exitCode !== null), "the jobs start");
-      timer = setInterval(() => { sent++; for (const run of runs) if (run.child.exitCode === null) run.child.kill(signals[sent % 2]); }, 1);
+      timer = setInterval(() => { tick++; runs.forEach((run, i) => { if (run.child.exitCode === null && run.child.kill(signals[tick % 2])) sent[i]++; }); }, 1);
+      // No job may end before its runner was signalled, or a slow machine would pass this without testing a stop.
+      await until(() => sent.every(n => n > 0), "every runner is signalled");
+      for (const run of runs) writeFileSync(join(run.directory, "go"), "");
       const receipts = await Promise.all(runs.map(run => run.receipt()));
       assert.deepEqual(receipts, runs.map(() => ({ exitCode: 3 })));
     } finally { clearInterval(timer); await Promise.all(runs.map(run => run.close())); }
