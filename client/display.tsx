@@ -31,7 +31,7 @@ import { type Display, subscribeDisplay, publishDisplay, type DisplayDoc, publis
 const KeyRow = SettingsRow;
 
 /**
- * Settings → General → Language and keys. Language (invariant 199) is Follow-up's own: Same as Paseo follows the app; any
+ * Settings → General → Keys, Language, or both, named for what it shows. Language (invariant 199) is Follow-up's own: Same as Paseo follows the app; any
  * other choice is only Follow-up's, each in its own name, and with English the only language there is no choice, so no
  * row. Then Follow-up's two keys (keys-are-paseo-actions-on-0-20): on Paseo 0.20+ a key is Paseo's action, so it shows as
  * its badge and one last row says where both change; a key set to None keeps the picker, since Paseo's Settings →
@@ -52,7 +52,7 @@ export function LanguageAndKeys({ theme, compact }: Pick<PluginSurfaceProps, "th
   const searchOwned = paseoKeys && searchShortcutOf(values.search_shortcut) !== "none";
   const newOwned = !!newBadge && newShortcutPreset(values.new_shortcut, isDesktopApp()) !== "none";
   const save = (patch: Partial<Display>) => void settings.save({ ...values, ...patch }, settings.revision);
-  return <SettingsSection title={tr("settings.language.andKeys")} info={keys ? tr("settings.display.followUpSKeyNeverTakesOne") : undefined}>
+  return <SettingsSection title={!language ? tr("settings.language.keys") : keys ? tr("settings.language.andKeys") : tr("settings.language.label")} info={keys ? tr("settings.display.followUpSKeyNeverTakesOne") : undefined}>
     <RowsCard theme={theme}>
       {language && <Lined {...look}><SettingsSelect label={tr("settings.language.label")} hint={tr("settings.language.hint")} value={isLanguageChoice(values.language, locales) ? values.language : SAME_AS_PASEO} options={languageOptions(tr, locales, app)} disabled={settings.saving}
         onValueChange={(language: string) => save({ language })} /></Lined>}

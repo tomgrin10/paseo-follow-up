@@ -72,7 +72,7 @@ async function reportLocalShots({ shoot: shootAny, call, seeded, cli }) {
   };
   const developer = async (page, size, hint) => {
     await page.setViewportSize(size); await openSettingsAt(page, "general", size);
-    await kit.openSettingsFold(page, /^(Keep my reports on this computer|Reports go to )/);
+    await kit.openSettingsFold(page, /^(Keep my reports on this computer|Reports go to )|isn.t followed any more/);
     const label = vis(page, "Send Follow-up reports to");
     await label.waitFor({ timeout: 60_000 });
     await vis(page, hint, false).waitFor({ timeout: 30_000 });

@@ -58,7 +58,7 @@ function PullRequestsCategory({ theme, compact, openConnections }: { theme: Them
 }
 
 /**
- * General: updates, language and keys, and help. Setup is the first thing on the page while it isn't finished, and one of
+ * General: updates, keys, and help. Setup is the first thing on the page while it isn't finished, and one of
  * Help's rows after that.
  */
 function GeneralCategory({ theme, compact, setup, openReport, hostLabel }: { theme: Theme; compact: boolean; setup?: { entry: SetupEntry; open: () => void }; openReport?: () => void; hostLabel?: string }) {
@@ -98,7 +98,7 @@ const GITHUB = "github";
  * General → Help, its last fold (invariant 470): where Follow-up's reports go. GitHub issues by default; a followed workspace on
  * this host turns each report into a private task there for its main agent. set_report_destination sets it too.
  */
-function ReportsRow({ theme, compact }: { theme: Theme; compact: boolean }) {
+export function ReportsRow({ theme, compact }: { theme: Theme; compact: boolean }) {
   const tr = useText(); const look = { theme, compact };
   const read = useRpc(reportDestinationRpc); const write = useRpc(setReportDestinationRpc); const cache = useQueryClient(); const toast = useToast();
   const query = useQuery({ queryKey: reportDestinationKey, queryFn: () => read({}) });
@@ -112,13 +112,12 @@ function ReportsRow({ theme, compact }: { theme: Theme; compact: boolean }) {
   const value = v.workspaceId && v.available ? v.workspaceId : GITHUB;
   const options = [{ value: GITHUB, label: tr("settings.developer.gitHubIssues") }, ...v.workspaces.map(w => ({ value: w.id, label: w.title }))];
   // The default's words first: Settings search indexes the first one.
-  const hint = !v.workspaceId
-    ? tr("settings.developer.reportsBecomePublicIssuesAfterTheAgent")
-    : v.available
-      ? tr("settings.developer.eachReportBecomesAPrivateTaskIn")
-      : tr("settings.developer.isnTFollowedAnyMoreSoReports", { workspace: v.title ?? tr("settings.developer.theWorkspaceYouPicked") });
-  // Changed, the fold says where they go; as it came, what it is for.
-  return <MoreRow {...look} id="general.reports" title={value === GITHUB ? tr("settings.developer.keepHere") : tr("settings.developer.goTo", { workspace: v.title ?? "" })} changed={v.workspaceId ? 1 : 0}>
+  const hint = value === GITHUB ? tr("settings.developer.reportsBecomePublicIssuesAfterTheAgent") : tr("settings.developer.eachReportBecomesAPrivateTaskIn");
+  // The closed fold says where they go. The picked workspace gone, reports are public again: said here, not only inside.
+  const gone = !!v.workspaceId && !v.available;
+  const title = gone ? tr("settings.developer.isnTFollowedAnyMoreSoReports", { workspace: v.title ?? tr("settings.developer.theWorkspaceYouPicked") })
+    : v.workspaceId ? tr("settings.developer.goTo", { workspace: v.title ?? tr("settings.developer.thatWorkspace") }) : tr("settings.developer.keepHere");
+  return <MoreRow {...look} id="general.reports" title={title} warn={gone} changed={v.workspaceId && !gone ? 1 : 0}>
     <Lined {...look} sub><SettingsSelect label={tr("settings.developer.sendFollowUpReportsTo")} hint={hint} value={value}
       options={options} onValueChange={next => change.mutate(next === GITHUB ? null : next)} /></Lined>
   </MoreRow>;

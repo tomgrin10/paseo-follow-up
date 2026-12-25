@@ -91,7 +91,7 @@
   `{ values: { view_choices: { stats_period: "30d", prs_repo: null } } }`.
 - **Language** is the Display field `language` (invariant 199, [translations](translations.md)): `app`, Same as Paseo
   (the default when absent), or a language Follow-up ships, each listed in its own name. It changes only Follow-up's
-  screens. Settings → General → Language and keys picks it, a row shown only once Follow-up ships a second language (with
+  screens. Settings → General → Language picks it, a row shown only once Follow-up ships a second language (with
   English alone a picker has one real choice; `languageRowShown`); `display_settings` lists the choices as `languages` and
   `set_display` sets it with `{ values: { language: "en" } }`, refusing a language Follow-up doesn't ship.
 - **New workspace overview** is the Display field `enable_workspace_view_beta` (default off): the workspace view as
@@ -129,13 +129,13 @@
   changing. The header button is one choice: what it opens, or no button.
   A refused save is said in a toast (`useDisplaySettings`): the page is longer than a phone's screen.
 - **Search from anywhere** is the Display field `search_shortcut`: `mod-shift-k` (⌘⇧K on a Mac, Ctrl+Shift+K elsewhere; the
-  default when absent or saved as the retired `mod-slash`), `mod-shift-h` or `none`. Settings → General → Language and keys picks it (web
+  default when absent or saved as the retired `mod-slash`), `mod-shift-h` or `none`. Settings → General → Keys picks it (web
   and desktop only); `set_display` sets it with `{ values: { search_shortcut: "none" } }`. No choice is a key Paseo
   binds (`PASEO_BOUND`, `shared/search-key.ts`; invariant `every-shortcut-is-configurable-and-never-paseo-s`).
 - **Start work from anywhere** is the Display field `new_shortcut`: `mod-shift-n`, `mod-shift-o` or `none`. Unset means the
   host's default: ⌘⇧N (Ctrl+Shift+N) in Paseo's desktop app, ⌘⇧O (Ctrl+Shift+O) in a browser tab, where Chrome keeps
   Ctrl/Cmd+Shift+N for a new incognito window. A pick wins everywhere. It opens Dispatch ([dispatch.md](dispatch.md#the-dialog)).
-- **On Paseo 0.20+** both keys are Paseo actions: Settings → General → Language and keys shows each key as Paseo's badge
+- **On Paseo 0.20+** both keys are Paseo actions: Settings → General → Keys shows each key as Paseo's badge
   and says to change it in Paseo's Settings → Shortcuts; a key set to None keeps the picker, since Paseo lists an
   action there only once it has a key. The two Display fields stay (agents still set
   them) and are each action's default key; a key changed in Paseo wins (AGENTS.md invariant 33,
@@ -192,7 +192,8 @@
   branches start from (only the projects with a branch of their own).
 - **General** (`client/settings.tsx`, `client/updates.tsx`, `LanguageAndKeys` in `client/display.tsx`): setup first while it
   isn't finished; Updates (the version and Check now, when a new one installs, and one fold for Stable or Beta, What's
-  new, the notes and past updates); Language and keys; Help (setup again, Report a problem, what Follow-up reads and
+  new, the notes and past updates); Keys (Language and keys once there is a language to pick); Help (setup again, Report a
+  problem, what Follow-up reads and
   changes, and one fold for where reports go).
 - **Rows** (`client/settings-rows.tsx`): `RowsCard` (`none`: what it says while no row draws anything), `Row`, `OpenRow` (opens in place, kept per device by its `id`),
   `SubRow` (one option of it) and `MoreRow` (the fold that names what is inside and counts what was changed). Settings
