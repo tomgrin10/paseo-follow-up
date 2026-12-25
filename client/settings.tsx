@@ -23,6 +23,7 @@ import { ReviewerSettings } from "./reviewers";
 import { agentSettingsKey } from "./agents";
 import { AgentsCategory, followKey } from "./agents-page";
 import { ShippingSettings } from "./shipping";
+import { RowsCard } from "./settings-rows";
 import { briefSettingsKey, briefSourcesKey } from "./morning-brief-settings";
 import type { SourcesView } from "../shared/brief-sources";
 import { briefSummary, type BriefSettingsView } from "../shared/morning-brief";
@@ -47,8 +48,10 @@ function PullRequestsCategory({ theme, compact, openConnections }: { theme: Them
   const tr = useText();
   return <>
     <GithubSignInLink open={openConnections} />
-    <PrsSettings theme={theme} compact={compact} />
-    <IssueTriageSettings theme={theme} compact={compact} />
+    <SettingsSection title={tr("settings.prsPage.title")}><RowsCard theme={theme}>
+      <PrsSettings theme={theme} compact={compact} />
+      <IssueTriageSettings theme={theme} compact={compact} />
+    </RowsCard></SettingsSection>
     <ShippingSettings theme={theme} compact={compact} />
     <SettingsSection title={tr("settings.reviewers.reviewerLists")} info={tr("settings.reviewers.whoAddReviewersAsksOnAPR")}><ReviewerSettings theme={theme} compact={compact} /></SettingsSection>
     <PrStatsSettings theme={theme} compact={compact} />

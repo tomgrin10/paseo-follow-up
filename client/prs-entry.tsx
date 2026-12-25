@@ -1,16 +1,16 @@
 import { useSyncExternalStore } from "react";
 import { type PluginClientContext, type PluginSidebarItemProps } from "@getpaseo/plugin/client";
 import { useRoutedRpc as useRpc } from "./fleet";
-import { SettingsCard, SettingsSection, SettingsSwitch } from "@getpaseo/plugin/client/ui";
 import { OwnedSidebarRow } from "./sidebar-mark";
-import { text, type Theme } from "./kit";
+import { Switch, type Theme } from "./kit";
 import { hashKey, replaceEqualDeep, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { SubRow } from "./settings-rows";
 import { Text } from "./text";
 import { useText } from "./i18n";
 import { displayValues, subscribeDisplay } from "./display-store";
-import { FeatureBody, FeatureSwitch, featureOnNow, useFeatureOn } from "./features";
+import { FeatureSwitch, featureOnNow, useFeatureOn } from "./features";
 import { sidebarVisibility } from "./sidebar-visibility";
-import { ROW_POINTER, ROW_ICONS, ownedTitle, rowRegistered, sidebarBadges } from "../shared/sidebar-rows";
+import { ROW_ICONS, ownedTitle, rowRegistered, sidebarBadges } from "../shared/sidebar-rows";
 import { prInboxBadgeRpc } from "../shared/contracts";
 import { buildInbox, olderView, pageNoun, pageOffered, reviewCount, type PageNoun, type PrInboxView } from "../shared/pr-inbox";
 import { useCallback, useEffect } from "react";
@@ -153,14 +153,15 @@ export function contributePrsRow(client: Pick<PluginClientContext, "addSidebarHe
  * every other Follow-up row in Settings → Display → In the sidebar (invariant 332); this tab points there.
  */
 export function PrsSettings({ theme, compact }: { theme: Theme; compact: boolean }) {
-  const t = text(theme.colors, compact); const tr = useText();
+  const tr = useText();
   // The page's own Display menu has the same choice (client/prs-display.tsx).
   const [sidebar, setSidebar] = useViewChoice<string | null>("prs_sidebar", null);
-  return <SettingsSection title="Pull requests">
-    <FeatureSwitch id="prs" />
-    <FeatureBody id="prs">
-      <SettingsCard><SettingsSwitch label={tr("settings.prsPage.hideSidebar")} hint={tr("settings.prsPage.hideSidebarHint")} value={sidebar === "hidden"} onValueChange={on => setSidebar(on ? "hidden" : null)} /></SettingsCard>
-      <Text style={[t.meta, { paddingHorizontal: 4 }]}>{ROW_POINTER}</Text>
-    </FeatureBody>
-  </SettingsSection>;
+  const look = { theme, compact, lead: true };
+  const on = useFeatureOn("prs");
+  return <>
+    <FeatureSwitch id="prs" look={look} />
+    {on && <SubRow {...look} label={tr("settings.prsPage.hideSidebar")} hint={tr("settings.prsPage.hideSidebarHint")}>
+      <Switch theme={theme} compact={compact} label="" accessibilityLabel={tr("settings.prsPage.hideSidebar")} value={sidebar === "hidden"} onChange={hide => setSidebar(hide ? "hidden" : null)} />
+    </SubRow>}
+  </>;
 }

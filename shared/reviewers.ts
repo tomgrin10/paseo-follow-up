@@ -7,7 +7,7 @@ import { parsePrKey, refOf } from "./forge";
 import { lazySchema } from "./lazy-schema";
 
 /**
- * Who "Add reviewers" asks, per repository, set by the developer in Settings → Pull requests → Reviewer lists or remembered from the
+ * Who "Add reviewers" asks, per repository, set by the developer in Settings → Pull requests → Reviewers or remembered from the
  * picker. A login is a GitHub user (`octocat`) or a team as `org/team-slug`. Nothing is hardcoded: a repository
  * with no list falls back to the default list (DEFAULT_LIST), and with neither the button opens the picker.
  */
@@ -20,7 +20,7 @@ export const reviewerLoginFits = (login: string, gitlab: boolean) => gitlab ? GI
 /** A repository whose reviewers are set here: GitHub's `owner/name` or a GitLab project (suggestions stay GitHub-only). */
 export { REPO } from "./forge";
 export const MAX_REVIEWERS = 15;
-/** The default list's name in Settings → Pull requests → Reviewer lists: whole words, as the Repositories fold under it says them (P3-21). */
+/** The default list's name in Settings → Pull requests → Reviewers: whole words, as the Repositories fold under it says them (P3-21). */
 export const DEFAULT_LIST = "Default for every repository";
 
 export const reviewerLoginSchema = lazySchema(() => z.string().trim().max(255).refine(v => USER_LOGIN.test(v) || TEAM_SLUG.test(v) || GITLAB_USER.test(v), "A reviewer is a GitHub login, an org/team slug or a GitLab username."));

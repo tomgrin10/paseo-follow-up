@@ -13,11 +13,13 @@ import {
   type MergeMethod, type PrWorkflowSetting, type ReviewFix, type ReviewMode,
 } from "../shared/pr-workflow";
 import {
-  repoWorkflowLine, reposShippingSummary, ruleHint, setupValue, setupWrite, workflowSummary, type setPrWorkflowInputSchema,
+  repoWorkflowLine, ruleHint, setupValue, setupWrite, workflowLine, workflowSummary, type setPrWorkflowInputSchema,
   type PrWorkflowView, type RepoWorkflowView, type WorkflowView,
 } from "../shared/workflows";
 import { Button, errorText, text, type Theme, SubmitScope } from "./kit";
 import { Disclosure } from "./settings-shell";
+import { Lined, MoreRow, OpenRow, RowsCard, SubRow } from "./settings-rows";
+import { RepoAdd } from "./repo-add";
 import { useOptimisticSetting } from "./optimistic-setting";
 import type { SettingSpec } from "./setting-mutation";
 import { shippingShown } from "./settings-shown";
@@ -38,8 +40,8 @@ export function shippingInfo(view: PrWorkflowView | undefined): string {
   return graphite ? `${base} It picks Graphite where the gt CLI is signed in and the repository is initialised, and only reads files to decide.` : base;
 }
 
-/** Where a nested fold's title starts (Disclosure: 36 in, 14 chevron, 8 gap) less a settings row's own 16 padding. */
-const REPO_INSET = 36 + 14 + 8 - 16;
+/** A repository's own options start where every row's do (client/settings-rows.tsx). */
+const REPO_INSET = 40;
 const ago = (at: number, now = Date.now()) => { const m = Math.round((now - at) / 60_000); return m < 1 ? "just now" : m < 60 ? `${m}m ago` : `${Math.round(m / 60)}h ago`; };
 
 /** The review rules a view implies, set at once after a change so Needs you agrees before reviewer-settings is read again. */
@@ -50,8 +52,9 @@ function viewRules(v: PrWorkflowView) {
 }
 
 /**
- * Settings → Pull requests → Shipping PRs: the workflows (one fold each), the rule that gives new repositories one, then
- * every repository with its workflow picker. Invariant a-no-review-repo-never-asks-for-review-or-merge.
+ * Settings → Pull requests → How they ship: the workflow your own repositories get, everyone else's, then only the
+ * repositories set differently (a pick, a merge queue you set, a deploy check that fails), with a search to add one, and
+ * the workflows themselves in one fold. Invariant a-no-review-repo-never-asks-for-review-or-merge.
  */
 export function ShippingSettings({ theme, compact }: { theme: Theme; compact: boolean }) {
   const tr = useText();
@@ -70,41 +73,39 @@ export function ShippingSettings({ theme, compact }: { theme: Theme; compact: bo
   const change = useOptimisticSetting(saving); const remake = useOptimisticSetting(saving);
   const data = query.data;
   const checked = query.dataUpdatedAt ? ago(query.dataUpdatedAt) : null;
-  return <SettingsSection title="Shipping PRs" info={shippingInfo(data)}>
-    {query.isPending && <SettingsSkeleton rows={1} control="select" c={c} label="Loading how PRs ship" />}
+  // A repository picked from the search stays in the list until the page closes, so it can be set right there.
+  const [added, setAdded] = useState<readonly string[]>([]);
+  const look = { theme, compact };
+  const listed = (r: RepoWorkflowView) => r.workflowFrom === "repo" || !!r.queueSetting || !!r.deployFailing || added.includes(r.repo);
+  const shown = data?.repos.filter(listed) ?? [];
+  return <SettingsSection title={tr("settings.shipping.title")} info={shippingInfo(data)}>
+    {query.isPending && <SettingsSkeleton rows={2} control="select" c={c} label="Loading how PRs ship" />}
     {query.error && <SettingsCard><SettingsAction label="Couldn't load how PRs ship" hint={errorText(query.error)} actionLabel="Retry" onPress={() => void query.refetch()} /></SettingsCard>}
-    {data && <>
-      <Text style={[t.label, { marginTop: 4 }]}>Workflows</Text>
-      <SettingsCard>
-        {data.workflows.map((w, i) => <View key={w.id} style={{ borderTopWidth: i ? 1 : 0, borderTopColor: c.border }}>
-          <Disclosure framed={false} id={`shipping.workflow.${w.id}`} title={w.name} summary={workflowSummary(w)} defaultOpen={false} theme={theme} compact={compact}>
-            <WorkflowFields w={w} view={data} theme={theme} compact={compact} busy={remake.isPending} change={(input, label) => (input.define || input.delete ? remake : change).mutate({ ...input, toast: label })} />
-          </Disclosure>
-        </View>)}
-      </SettingsCard>
-      <Text style={[t.label, { marginTop: 8 }]}>Repositories with no pick</Text>
-      <SettingsCard>
-        <SettingsSelect<string> label="Your own repositories" hint={ruleHint(data.logins)} value={data.rule.own}
-          options={data.workflows.map(w => ({ value: w.id, label: w.name }))}
-          onValueChange={id => change.mutate({ rule: { own: id }, toast: `Your own repositories: ${nameOf(data, id)}` })} />
-        <SettingsSelect<string> label="Other repositories" hint={tr("settings.hints.otherRepositories")} value={data.rule.other}
-          options={data.workflows.map(w => ({ value: w.id, label: w.name }))}
-          onValueChange={id => change.mutate({ rule: { other: id }, toast: `Other repositories: ${nameOf(data, id)}` })} />
-      </SettingsCard>
-      {signInWarning(data) && <Text accessibilityRole="alert" style={[t.meta, { color: c.statusWarning }]}>{signInWarning(data)}</Text>}
-      {data.repos.length ? <Disclosure id="shipping.repos" title="Repositories" summary={reposShippingSummary(data.repos)}
-        defaultOpen={data.repos.length <= 6} theme={theme} compact={compact}>
-        <PagedRows items={data.repos} theme={theme} compact={compact} noun="repositories" row={(row, i) => <RepoRow key={row.repo} row={row} first={!i} view={data} theme={theme} compact={compact}
-          change={(input, label) => change.mutate({ ...input, repo: row.repo, toast: `${row.repo}: ${label}` })} />} />
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 12, borderTopWidth: 1, borderTopColor: c.border, paddingHorizontal: compact ? 16 : 14, paddingVertical: 8 }}>
-          <Text style={[t.meta, { flex: 1 }]}>{`${checked ? `Checked ${checked}` : "Not checked yet"} · looks at what's installed and how each repository is set up.`}</Text>
+    {data && <RowsCard theme={theme}>
+      <Lined {...look}><SettingsSelect<string> label="Your own repositories" hint={data.logins.length ? shipsWith(data, data.rule.own) : ruleHint(data.logins)} value={data.rule.own}
+        options={data.workflows.map(w => ({ value: w.id, label: w.name }))}
+        onValueChange={id => change.mutate({ rule: { own: id }, toast: `Your own repositories: ${nameOf(data, id)}` })} /></Lined>
+      <Lined {...look}><SettingsSelect<string> label="Everyone else's" hint={shipsWith(data, data.rule.other)} value={data.rule.other}
+        options={data.workflows.map(w => ({ value: w.id, label: w.name }))}
+        onValueChange={id => change.mutate({ rule: { other: id }, toast: `Everyone else's repositories: ${nameOf(data, id)}` })} /></Lined>
+      <PagedRows items={shown} theme={theme} compact={compact} noun="repositories" row={row => <RepoRow key={row.repo} row={row} view={data} theme={theme} compact={compact}
+        change={(input, label) => { setAdded(old => [...old, row.repo]); change.mutate({ ...input, repo: row.repo, toast: `${row.repo}: ${label}` }); }} />} />
+      <RepoAdd {...look} id="shipping.add" label={tr("settings.shipping.add")} repos={data.repos.filter(r => !listed(r)).map(r => r.repo)} onPick={repo => setAdded(old => [...old, repo])} />
+      <MoreRow {...look} id="shipping.workflows" title={`${tr("settings.shipping.ways")} · ${data.workflows.map(w => w.name).join(", ")}`}>
+        {data.workflows.map(w => <OpenRow {...look} key={w.id} id={`shipping.workflow.${w.id}`} title={w.name} line={workflowSummary(w)}>
+          <WorkflowFields w={w} view={data} theme={theme} compact={compact} busy={remake.isPending} change={(input, label) => (input.define || input.delete ? remake : change).mutate({ ...input, toast: label })} />
+        </OpenRow>)}
+        <SubRow {...look} lead label={tr("settings.shipping.check")} hint={tr("settings.shipping.checkHint", { when: checked ?? "—" })}>
           <Button theme={theme} compact={compact} title="Check again" disabled={recheck.isPending} loading={recheck.isPending} onPress={() => recheck.mutate()} />
-        </View>
-      </Disclosure> : <Text style={t.meta}>Repositories show here once Follow-up sees a PR in them or a project with a GitHub remote.</Text>}
-    </>}
+        </SubRow>
+      </MoreRow>
+    </RowsCard>}
+    {data && signInWarning(data) && <Text accessibilityRole="alert" style={[t.meta, { color: c.statusWarning }]}>{signInWarning(data)}</Text>}
   </SettingsSection>;
 }
 
+/** What a repository gets from its workflow, in one line: "GitHub · squash · no review". */
+const shipsWith = (view: PrWorkflowView, id: string) => { const w = view.workflows.find(x => x.id === id); return w ? workflowLine(w) : undefined; };
 const RULE = "__rule";
 const SET_QUEUE = "__queue";
 
@@ -113,18 +114,18 @@ const SET_QUEUE = "__queue";
  * detected or the developer set one; invariant 829). Elsewhere the workflow select ends with "Set merge queue…",
  * which opens the same line, so a long list of repositories without queues stays one row each.
  */
-function RepoRow({ row, first, view, theme, compact, change }: { row: RepoWorkflowView; first: boolean; view: PrWorkflowView; theme: Theme; compact: boolean; change: (input: { workflow?: string | null; mergeQueue?: MergeQueueSetting | null }, label: string) => void }) {
-  const c = theme.colors; const tr = useText();
+function RepoRow({ row, view, theme, compact, change }: { row: RepoWorkflowView; view: PrWorkflowView; theme: Theme; compact: boolean; change: (input: { workflow?: string | null; mergeQueue?: MergeQueueSetting | null }, label: string) => void }) {
+  const tr = useText();
   const [opened, setOpened] = useState(false);
   const github = forgeOf(row.repo) === "github";
   const queueShown = github && (opened || queueLineShown(row));
-  return <View style={{ borderTopWidth: first ? 0 : 1, borderTopColor: c.border }}>
+  return <Lined theme={theme} compact={compact}>
     <SettingsSelect<string> label={row.repo} hint={repoHint(row)} value={row.workflowFrom === "repo" ? row.workflow : RULE}
       options={[{ value: RULE, label: `By the rule · ${nameOf(view, row.workflowFrom === "own" ? view.rule.own : row.workflowFrom === "other" ? view.rule.other : ruleFor(view, row))}` }, ...view.workflows.map(w => ({ value: w.id, label: w.name })),
         ...(github && !queueShown ? [{ value: SET_QUEUE, label: tr("prs.queue.settings.open") }] : [])]}
       onValueChange={id => { if (id === SET_QUEUE) { setOpened(true); return; } change({ workflow: id === RULE ? null : id }, id === RULE ? "back to the rule" : nameOf(view, id)); }} />
     {queueShown && <QueueSelect row={row} theme={theme} compact={compact} onSave={(mergeQueue, label) => change({ mergeQueue }, label)} />}
-  </View>;
+  </Lined>;
 }
 const nameOf = (view: PrWorkflowView, id: string) => view.workflows.find(w => w.id === id)?.name ?? id;
 /** The rule's workflow for a repository that picked its own: its owner decides which half of the rule. */
@@ -147,24 +148,24 @@ function WorkflowFields({ w, view, theme, compact, busy, change }: { w: Workflow
   const ruled = [view.rule.own === w.id ? "your own repositories" : "", view.rule.other === w.id ? "other repositories" : ""].filter(Boolean);
   // Refuse up front, with the reason, what the server would refuse (invariant 8).
   const cantDelete = view.workflows.length === 1 ? "The last workflow stays: every repository needs one." : ruled.length ? `The rule uses it for ${ruled.join(" and ")}. Pick another there first.` : null;
-  const rule = <View style={{ height: 1, backgroundColor: c.border, marginLeft: 16 }} />;
-  return <View style={{ paddingLeft: REPO_INSET, paddingBottom: 4 }}>
-    <SettingsSelect<PrWorkflowSetting> label="Ship with" hint={PR_WORKFLOW_LABELS[w.ship].hint} value={w.ship}
+  const sub = { theme, compact, sub: true };
+  return <>
+    <Lined {...sub}><SettingsSelect<PrWorkflowSetting> label="Ship with" hint={PR_WORKFLOW_LABELS[w.ship].hint} value={w.ship}
       options={PR_WORKFLOWS.map(s => ({ value: s, label: PR_WORKFLOW_LABELS[s].label }))}
-      onValueChange={v => edit({ ship: v }, `ship with ${PR_WORKFLOW_LABELS[v].label}`)} />
-    {w.ship !== "graphite" && <View>{rule}<SettingsSelect<"default" | MergeMethod> label="Merge method"
+      onValueChange={v => edit({ ship: v }, `ship with ${PR_WORKFLOW_LABELS[v].label}`)} /></Lined>
+    {w.ship !== "graphite" && <Lined {...sub}><SettingsSelect<"default" | MergeMethod> label="Merge method"
       hint={tr("settings.hints.mergeMethod")}
       value={w.mergeMethod ?? "default"}
       options={[{ value: "default", label: "Repository default" }, ...MERGE_METHODS.map(m => ({ value: m, label: MERGE_METHOD_LABELS[m] }))]}
-      onValueChange={v => edit({ mergeMethod: v === "default" ? null : v }, v === "default" ? "each repository's default merge method" : MERGE_METHOD_LABELS[v])} /></View>}
-    <View>{rule}<SettingsSelect<ReviewMode> label="Review" hint={REVIEW_MODE_LABELS[w.review].hint} value={w.review}
+      onValueChange={v => edit({ mergeMethod: v === "default" ? null : v }, v === "default" ? "each repository's default merge method" : MERGE_METHOD_LABELS[v])} /></Lined>}
+    <Lined {...sub}><SettingsSelect<ReviewMode> label="Review" hint={REVIEW_MODE_LABELS[w.review].hint} value={w.review}
       options={REVIEW_MODES.map(m => ({ value: m, label: REVIEW_MODE_LABELS[m].label }))}
-      onValueChange={v => edit({ review: v }, REVIEW_MODE_LABELS[v].label.toLowerCase())} /></View>
-    <View>{rule}<ReviewCommentsSelect value={w.reviewComments}
+      onValueChange={v => edit({ review: v }, REVIEW_MODE_LABELS[v].label.toLowerCase())} /></Lined>
+    <Lined {...sub}><ReviewCommentsSelect value={w.reviewComments}
         onChange={v => { if (v) edit({ reviewComments: v }, `review comments: ${REVIEW_COMMENTS_LABELS[v].label}`); }} />
       {w.reviewComments !== "off" && <ReviewFixSelect label="Fix with" value={w.reviewFix} theme={theme} compact={compact}
-        onSave={fix => { if (fix) edit({ reviewFix: fix }, `fix review comments with ${reviewFixLabel(fix)}`); }} />}</View>
-    {rule}
+        onSave={fix => { if (fix) edit({ reviewFix: fix }, `fix review comments with ${reviewFixLabel(fix)}`); }} />}</Lined>
+    <Lined {...sub}>
     {naming ? <SubmitScope enabled={nameOk} onSubmit={() => { edit({ name: name.trim() }, `renamed to ${name.trim()}`); setNaming(false); }}
       style={compact ? { gap: 8, paddingHorizontal: 16, paddingVertical: 12 } : { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14, paddingVertical: 10 }}>
       <Field accessibilityLabel={`Name for ${w.name}`} value={name} onChangeText={setName} maxLength={40} autoFocus placeholderTextColor={c.foregroundMuted}
@@ -181,7 +182,8 @@ function WorkflowFields({ w, view, theme, compact, busy, change }: { w: Workflow
     </View>}
     {naming && taken && <Text style={[t.meta, { color: c.statusDanger, paddingHorizontal: compact ? 16 : 14, paddingBottom: 10 }]}>There is already a workflow with that name.</Text>}
     {!naming && cantDelete && view.workflows.length > 1 && <Text style={[t.meta, { paddingHorizontal: compact ? 16 : 14, paddingBottom: 10 }]}>{cantDelete}</Text>}
-  </View>;
+    </Lined>
+  </>;
 }
 /** Only when a repository is on Graphite and the CLI can't merge for it; a missing gt is normal otherwise. */
 function signInWarning(view: PrWorkflowView): string | null {
@@ -280,7 +282,7 @@ function QueueSelect({ row, theme, compact, onSave }: { row: RepoWorkflowView; t
       {left.map(l => <Button key={l} theme={theme} compact={compact} kind="secondary" title={l} onPress={() => pick(l)} />)}
     </View>;
   };
-  return <View style={{ paddingLeft: REPO_INSET }}>
+  return <View style={{ paddingLeft: compact ? 8 : REPO_INSET }}>
     <SettingsSelect<"auto" | "none" | "github" | "graphite" | "label" | "other"> label={tr("prs.queue.settings.title")} hint={hint} value={shown}
       options={[{ value: "auto" as const, label: tr("prs.queue.settings.auto") }, { value: "none" as const, label: tr("prs.queue.settings.pickNone") }, { value: "github" as const, label: tr("prs.queue.settings.pickGithub") },
         { value: "graphite" as const, label: setting?.kind === "graphite" ? `${tr("prs.queue.settings.pickGraphite")} · ${setting.label}` : tr("prs.queue.settings.pickGraphite") },
@@ -324,7 +326,7 @@ export function ShippingStep({ theme, compact }: { theme: Theme; compact: boolea
   const read = useRpc(prWorkflowRpc); const write = useRpc(setPrWorkflowRpc);
   const query = useQuery({ queryKey: shippingKey, queryFn: () => read({}), staleTime: 60_000 });
   const change = useOptimisticSetting({ queryKey: shippingKey, write: (input: Write) => write(input), apply: shippingShown });
-  const later = <Text style={t.meta}>Change this later in Settings → Pull requests → Shipping PRs.</Text>;
+  const later = <Text style={t.meta}>Change this later in Settings → Pull requests → How they ship.</Text>;
   if (query.isPending) return <SettingsSkeleton rows={2} control="none" c={c} label="Checking how your repositories ship PRs" />;
   if (query.error) return <Text accessibilityRole="alert" style={[t.meta, { color: c.statusDanger }]}>{errorText(query.error)}</Text>;
   const data = query.data!;

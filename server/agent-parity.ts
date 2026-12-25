@@ -117,7 +117,7 @@ export const RPC_TOOLS: readonly RpcTool[] = [
   { name: "project_settings", rpc: "follow.project-settings", kind: "read", input: none },
   { name: "set_project_tracking", rpc: "follow.set-project-tracking", kind: "planned", before: { rpc: "follow.project-settings" },
     input: z.strictObject({ projectId: id.optional(), enable_default_tracking: z.boolean().optional(), ...confirm }) },
-  // Settings -> Pull requests -> Shipping PRs (workflow, merge method and review fixes, per repository or the default)
+  // Settings -> Pull requests -> How they ship (workflow, merge method and review fixes, per repository or the default)
   { name: "pr_workflow", rpc: "follow.pr-workflow", kind: "read", input: z.strictObject({ refresh: z.boolean().optional() }) },
   { name: "set_pr_workflow", rpc: "follow.set-pr-workflow", kind: "planned", before: { rpc: "follow.pr-workflow" }, input: setPrWorkflowInputSchema.extend(confirm) },
   // PR statistics (docs/pr-stats.md): the page's model, Settings -> PR statistics, and its writes. Turning a repository
@@ -166,7 +166,7 @@ export const RPC_TOOLS: readonly RpcTool[] = [
   { name: "retry_job", rpc: "follow.retry-job", kind: "planned", before: { rpc: "follow.plugin-activity", input: () => ({ period: "window" }) }, input: z.strictObject({ job: z.enum(JOB_IDS), ...confirm }) },
   { name: "pr_stats_settings", rpc: "follow.pr-stats-settings", kind: "read", input: z.strictObject({ repo: statsRepoName.optional(), estimate: z.boolean().optional() }) },
   { name: "set_pr_stats", rpc: "follow.set-pr-stats", kind: "planned", before: { rpc: "follow.pr-stats-settings", input: a => ({ ...(a.repo ? { repo: a.repo } : {}), estimate: a.enable === true }) }, input: setPrStatsInputSchema.extend(confirm) },
-  // Settings -> Pull requests -> Reviewer lists
+  // Settings -> Pull requests -> Reviewers
   { name: "reviewer_settings", rpc: "follow.reviewer-settings", kind: "read", input: none },
   { name: "reviewer_suggestions", rpc: "follow.reviewer-suggestions", kind: "read", input: z.strictObject({ repo }) },
   { name: "save_reviewers", rpc: "follow.save-reviewers", kind: "planned", before: { rpc: "follow.reviewer-settings" },

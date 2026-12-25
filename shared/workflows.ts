@@ -375,12 +375,14 @@ export function applyChange(config: PrWorkflowConfig, input: SetPrWorkflowInput,
 
 // ---- Summary lines.
 
-/** A workflow's folded line: "Auto · Team review · Fix and reply · 3 repositories". */
-export function workflowSummary(w: WorkflowView): string {
+/** What a workflow does, in one line: "GitHub · Squash · No review". */
+export function workflowLine(w: Pick<WorkflowView, "ship" | "mergeMethod" | "review" | "reviewComments">): string {
   const method = w.mergeMethod ? MERGE_METHOD_SHORT[w.mergeMethod] : "";
   const comments = w.reviewComments === "reply" ? "" : w.reviewComments === "off" ? "Review comments off" : "Fix only";
-  return [PR_WORKFLOW_LABELS[w.ship].label, method, REVIEW_MODE_LABELS[w.review].label, comments, `${w.repos} ${w.repos === 1 ? "repository" : "repositories"}`].filter(Boolean).join(" · ");
+  return [PR_WORKFLOW_LABELS[w.ship].label, method, REVIEW_MODE_LABELS[w.review].label, comments].filter(Boolean).join(" · ");
 }
+/** The same, with how many repositories are on it. */
+export const workflowSummary = (w: WorkflowView): string => `${workflowLine(w)} · ${w.repos} ${w.repos === 1 ? "repository" : "repositories"}`;
 /** A repository's line under its picker: why it's on its workflow and what it ships with. */
 export function repoWorkflowLine(row: RepoWorkflowView): string {
   const why = row.workflowFrom === "repo" ? "Picked here" : row.workflowFrom === "own" ? "Your own repo, by the rule" : "By the rule";

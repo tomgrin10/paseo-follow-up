@@ -193,7 +193,7 @@ still controls focus. `tests/move-testids.test.ts` pins the strings, every rende
 | `client/agents-page.tsx` | Settings → Agents: what Follow-up does by itself (which workspaces, fixes, Keep tasks moving and its parts, approvals, questions, the fold with Wait). |
 | `client/agents.tsx` | Settings → Agents: the shared job rows, with what only Settings has under each model. |
 | `client/job-rows.tsx` | The job rows Settings → Agents and setup's step share (`JobRows`, `RolePickers`). |
-| `client/shipping.tsx` | Settings → Pull requests → Shipping PRs. |
+| `client/shipping.tsx` | Settings → Pull requests → How they ship. |
 | `client/review-mode.tsx` | Per-repository review mode: the Settings Review row (its menu uses `MenuItemContent`), the Needs-you reviewers row's "Let the agent merge in <repo>" link, and the Undo toast both share. See [docs/prs.md](prs.md#review-mode). |
 | `client/onboarding.tsx` | Getting started: the steps and their moves. |
 | `client/onboarding-read.ts` | `useOnboarding`: the one read of setup's state (once per installed version), shared by setup, Home and the job rows (the install kind). |
