@@ -1,12 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { AfterDelay, SkeletonRows, Spinner, skeletonColor } from "./motion";
 import { useRoutedRpc } from "./fleet";
 import { openLinkQuietly } from "./open-link";
-import { Platform, View } from "react-native";
+import { View } from "react-native";
 import { Icon, SettingsSelect, useToast } from "@getpaseo/plugin/client/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pressable, Text } from "./text";
-import { Button, IconButton, SubmitScope, Switch, errorText, text, type Theme } from "./kit";
+import { Button, SubmitScope, Switch, errorText, text, type Theme } from "./kit";
 import { RichText } from "./rich-text";
 import { tint } from "./theme";
 import { Lined, OpenRow, SubBody, SubRow } from "./settings-rows";
@@ -90,7 +90,7 @@ export function CompassRows({ theme, compact, view }: Look & { view: View_ }) {
 export function NewCompassSource({ theme, compact, view, onDone }: Look & { view: View_; onDone: () => void }) {
   const c = theme.colors; const t = text(c, compact);
   const change = useCompassChange();
-  if (view.blocked) return <SubBody theme={theme} compact={compact}><Line icon="TriangleAlert" tone={c.statusWarning} text={view.blocked} theme={theme} compact={compact} /></SubBody>;
+  if (view.blocked) return <SubBody theme={theme} compact={compact}><Warning text={view.blocked} theme={theme} compact={compact} /></SubBody>;
   if (view.settings.sources.length >= COMPASS.sources) return <SubBody theme={theme} compact={compact}><Text style={t.meta}>{`You can have ${COMPASS.sources} sources. Remove one to add another.`}</Text></SubBody>;
   return <SourceEditor view={view} busy={change.isPending} theme={theme} compact={compact} onCancel={onDone} onSave={input => void change.mutateAsync(input).then(onDone, () => undefined)} />;
 }
@@ -159,11 +159,15 @@ function statusLine(v: View_): string {
   return parts.join(" · ");
 }
 
-function Line({ icon, tone, text: line, theme, compact }: { icon: string; tone: string; text: string; theme: Theme; compact: boolean }) {
-  const t = text(theme.colors, compact);
+/** An amber line: the icon stays beside the first line, the text wraps under itself, an action follows it. */
+export function Warning({ text: line, action, theme, compact }: { text: string; action?: ReactNode; theme: Theme; compact: boolean }) {
+  const c = theme.colors; const t = text(c, compact);
   return <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6 }}>
-    <View style={{ paddingTop: compact ? 4 : 3 }}><Icon name={icon} size={12} color={tone} /></View>
-    <Text style={[t.meta, { color: tone, flex: 1, minWidth: 0 }, Platform.OS === "web" ? { overflowWrap: "anywhere", wordBreak: "break-word" } as object : null]}>{line}</Text>
+    <View style={{ paddingTop: compact ? 4 : 3 }}><Icon name="TriangleAlert" size={12} color={c.statusWarning} /></View>
+    <View style={{ flex: 1, minWidth: 0, flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 8 }}>
+      <Text style={[t.meta, { color: c.statusWarning, flexShrink: 1 }]}>{line}</Text>
+      {action}
+    </View>
   </View>;
 }
 
