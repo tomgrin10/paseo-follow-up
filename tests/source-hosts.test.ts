@@ -269,7 +269,7 @@ test("viewing never spends: opening Sources settings lists servers with their CL
   brief = testStore(MorningBriefStore, h.dir);
   const sources = new BriefSources({ store: brief, tools: h.tools, deviceZone: () => "UTC", ranker: async () => ({ lastRunAt: null, health: {}, errors: {} }), sweep: async () => null, githubAccounts: async () => ["alice"], probe: async () => {} });
 
-  // The briefSourcesRpc as Settings -> Compass opens it, twice: the servers come from `claude mcp list`, no turn runs.
+  // The briefSourcesRpc as Settings -> Connections opens it, twice: the servers come from `claude mcp list`, no turn runs.
   await sources.view({ check: true }); await sources.settled();
   const v = await sources.view({ check: true }); await sources.settled();
   assert.equal(h.reader.turns, 0, "opening the settings made a model call");

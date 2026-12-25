@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { type PluginClientContext, type PluginSidebarItemProps } from "@getpaseo/plugin/client";
 import { useRoutedRpc as useRpc } from "./fleet";
-import { SettingsSection } from "@getpaseo/plugin/client/ui";
+import { SettingsCard, SettingsSection, SettingsSwitch } from "@getpaseo/plugin/client/ui";
 import { OwnedSidebarRow } from "./sidebar-mark";
 import { text, type Theme } from "./kit";
 import { hashKey, replaceEqualDeep, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
@@ -10,11 +10,12 @@ import { useText } from "./i18n";
 import { displayValues, subscribeDisplay } from "./display-store";
 import { FeatureBody, FeatureSwitch, featureOnNow, useFeatureOn } from "./features";
 import { sidebarVisibility } from "./sidebar-visibility";
-import { PRS_ROW_POINTER, ROW_ICONS, ownedTitle, rowRegistered, sidebarBadges } from "../shared/sidebar-rows";
+import { ROW_POINTER, ROW_ICONS, ownedTitle, rowRegistered, sidebarBadges } from "../shared/sidebar-rows";
 import { prInboxBadgeRpc } from "../shared/contracts";
 import { buildInbox, olderView, pageNoun, pageOffered, reviewCount, type PageNoun, type PrInboxView } from "../shared/pr-inbox";
 import { useCallback, useEffect } from "react";
 import { subscribeClock } from "./home-data";
+import { useViewChoice } from "./view-choice";
 import { sharedRead } from "./shared-read";
 
 /** The Pull requests page's Paseo screen (`addScreen`), beside Home's. */
@@ -149,14 +150,17 @@ export function contributePrsRow(client: Pick<PluginClientContext, "addSidebarHe
 
 /**
  * Settings → Pull requests: the page's one switch (invariant 242). Its sidebar row's switch lives with
- * every other Follow-up row in Settings → Chats & display → In the sidebar (invariant 332); this tab points there.
+ * every other Follow-up row in Settings → Display → In the sidebar (invariant 332); this tab points there.
  */
 export function PrsSettings({ theme, compact }: { theme: Theme; compact: boolean }) {
-  const t = text(theme.colors, compact);
+  const t = text(theme.colors, compact); const tr = useText();
+  // The page's own Display menu has the same choice (client/prs-display.tsx).
+  const [sidebar, setSidebar] = useViewChoice<string | null>("prs_sidebar", null);
   return <SettingsSection title="Pull requests">
     <FeatureSwitch id="prs" />
     <FeatureBody id="prs">
-      <Text style={[t.meta, { paddingHorizontal: 4 }]}>{PRS_ROW_POINTER}</Text>
+      <SettingsCard><SettingsSwitch label={tr("settings.prsPage.hideSidebar")} hint={tr("settings.prsPage.hideSidebarHint")} value={sidebar === "hidden"} onValueChange={on => setSidebar(on ? "hidden" : null)} /></SettingsCard>
+      <Text style={[t.meta, { paddingHorizontal: 4 }]}>{ROW_POINTER}</Text>
     </FeatureBody>
   </SettingsSection>;
 }

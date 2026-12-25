@@ -12,7 +12,7 @@ import { isLight, raised, type Colors } from "./theme";
 
 /**
  * Send to Paseo on the pull request (invariant 260, shared/send-to-paseo.ts): one card, the same in setup's last group
- * and in Settings → Chats & display → On pull requests. What it gives in one line, one picture, then two steps, each
+ * and in Settings → Connections → On pull requests. What it gives in one line, one picture, then two steps, each
  * with its own detected state: the plugin (one-click Install, or Turn on), then the Chrome extension and pairing.
  * Once it works, Settings shows only the quiet Working line.
  *

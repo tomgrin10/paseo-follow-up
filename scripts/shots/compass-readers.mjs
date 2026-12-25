@@ -14,7 +14,7 @@ export default {
 };
 
 /**
- * Compass PR 5 (`--only compass-readers`, docs/compass.md#readers): every reader in Settings → Compass, desktop and
+ * Compass PR 5 (`--only compass-readers`, docs/compass.md#readers): every reader in Settings → Connections, desktop and
  * phone, light and dark. Sources of every kind in one list (a person's DM, everyone in a team channel, a Linear
  * project, a notes file on this machine, the calendar), the eight presets, the doc and file pickers, the tracker picker
  * over the queue's own projects, and Connections with a failing input. Fictional names only: Dana, #platform-team,

@@ -566,12 +566,12 @@ export const stateSchema = lazySchema(() => z.object({
   migrations: z.array(z.string()).optional(),
   /**
    * Days without a user message to the main agent before a followed workspace goes dormant and its repairs wait for the
-   * developer's Send (Q177; Settings -> Following -> Advanced). Absent means 3.
+   * developer's Send (Q177; Settings -> Agents -> Advanced). Absent means 3.
    */
   activeWindowDays: z.number().int().min(1).max(60).optional(),
-  /** Invariant 133: the most Auto-send turns running at once, machine-wide (Settings -> Following -> Advanced). Absent means 2. */
+  /** Invariant 133: the most Auto-send turns running at once, machine-wide (Settings -> Agents -> Advanced). Absent means 2. */
   maxAutoSends: z.number().int().min(1).max(10).optional(),
-  /** The weekly archive review's day and hour (Settings -> Following). Absent means Off; only the developer's choice writes it. */
+  /** The weekly archive review's day and hour (Settings -> Agents). Absent means Off; only the developer's choice writes it. */
   archive_review: archiveReviewSettingSchema.optional(),
   /** Workspaces whose auto-send the active-scope migration turned off; it turns back on when they become active. */
   autoSendsParked: z.array(idSchema).optional(),

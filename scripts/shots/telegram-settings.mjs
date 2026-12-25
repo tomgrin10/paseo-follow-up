@@ -1,4 +1,4 @@
-// --only telegram-settings: Settings → Agents → Telegram (docs/channels.md#settings-and-tools), every step of its setup
+// --only telegram-settings: Settings → Connections → Telegram (docs/channels.md#settings-and-tools), every step of its setup
 // against a local fake Telegram (tests/support/fake-telegram.ts, every id, name and token invented): the one row, the
 // steps, checking, a token refused, Telegram out of reach, the one-time code, a wrong code, used up, ran out, connected
 // (and its Details), one more person, reconnecting, another program on the bot, and a token revoked later. 1440 light
@@ -59,7 +59,7 @@ async function telegramSettingsShots({ shoot, call, out }) {
     for (const [device, vp, themes] of [["1440", DESKTOP, ["light", "dark"]], ["phone", PHONE, ["dark"]]]) for (const theme of themes) {
       const shot = `telegram-settings-${name}-${device}-${theme}`;
       await shoot(shot, vp, theme, async page => {
-        await openSettingsAt(page, "agents", vp);
+        await openSettingsAt(page, "connections", vp);
         await heading(page).waitFor({ timeout: 60_000 });
         if (act) await act(page);
         await visible(page.getByText(waitFor, { exact: false })).waitFor({ timeout: 30_000 });

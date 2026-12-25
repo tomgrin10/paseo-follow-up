@@ -14,7 +14,7 @@ export default {
 /**
  * Display's Active filter (`--only activity-filter`, invariant 294), review only: Home on Last month and the sidebar
  * view on Last week at once (each surface its own), Home on a 390 phone, the Display menu on its root and on the
- * Active page (desktop and phone), and Settings → Chats & display's two Active rows, light and dark, the full Paseo
+ * Active page (desktop and phone), and Settings → Display's two Active rows, light and dark, the full Paseo
  * window. Logs each surface's Active line and status counts; fails on sideways scroll.
  */
 async function activityFilterShots({ shoot: shootAny, call, seeded }) {

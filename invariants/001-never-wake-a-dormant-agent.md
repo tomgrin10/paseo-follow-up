@@ -8,7 +8,7 @@
    (`summaryHistory`). Sending is not reading: whether Paseo has an agent
    loaded never decides an Auto-send (Q177; Paseo unloads after an idle hour, so 106 of 118 main agents read unloaded
    and Auto-send almost never sent), and a send resumes it. What decides is use: a main agent not in use within the
-   active window (`activeWindowDays`, Settings → Following → Advanced) gets its repairs on the developer's Send only
+   active window (`activeWindowDays`, Settings → Agents → Advanced) gets its repairs on the developer's Send only
    (`sendWait` `stale`, "this agent hasn't been in use lately, so it waits for you"), and the limit of invariant 133
    paces the rest. **A working agent is in use** (`a-working-agent-is-in-use`): use is the developer's last message or
    the main agent's own work (`recentlyUsed`, `Workspace.mainUseAt`, marked hourly at most by `markInUse`): its own

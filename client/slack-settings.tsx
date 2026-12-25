@@ -53,7 +53,7 @@ export function slackStatusLine(s: SlackStatus | null | undefined, tr: Tr): stri
 }
 
 /**
- * Settings → Agents → Slack (docs/channels.md#slack): the line's one switch, off by default (invariant 1110). On, it is
+ * Settings → Connections → Slack (docs/channels.md#slack): the line's one switch, off by default (invariant 1110). On, it is
  * three steps on one card (create the app, paste its two tokens, send it a code), then one line with everything else
  * under Details. Off: nothing is read. The manifest, the links and the words for Slack's errors come with the status, so
  * none ships in the client.

@@ -29,7 +29,7 @@ export class CompassStore extends JsonFileStore<CompassFile> {
 }
 
 export type CompassDeps = {
-  /** morning-brief.json: Compass's settings live beside the brief's (Settings -> Morning brief, the Compass card). */
+  /** morning-brief.json: Compass's settings live beside the brief's (Settings -> Connections, the Compass card). */
   settings: MorningBriefStore;
   store: CompassStore;
   tools: SourceDirectory;

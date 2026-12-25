@@ -255,7 +255,7 @@ async function newShots({ shoot, call, out, home, billing }) {
       check(`${theme}: Ctrl+Shift+N opens New in the desktop app`, true);
     }, { init: () => { const ua = navigator.userAgent; Object.defineProperty(navigator, "userAgent", { get: () => `${ua} Electron/38.0.0` }); } });
     await shoot(`new-settings-${theme}`, DESKTOP, theme, async page => {
-      await openSettingsAt(page, "display", DESKTOP);
+      await openSettingsAt(page, "general", DESKTOP);
       const r = page.getByText("Dispatch from anywhere", { exact: true }).filter({ visible: true }).first(); await r.waitFor(); await r.evaluate(el => el.scrollIntoView({ block: "center" }));
     });
     // Settings → New work, whole (a tall window, so every section is in one frame), and Agents → New work.
@@ -307,9 +307,9 @@ async function newShots({ shoot, call, out, home, billing }) {
   }
 
   // The sidebar row is optional (new-row-is-optional, docs/dispatch.md#the-sidebar-row-is-optional): its switch and
-  // the Paseo tip in Settings → Dispatch, the sidebar with the row off (Home's + Dispatch still opens
+  // the Paseo tip in Settings → Display, the sidebar with the row off (Home's + Dispatch still opens
   // it), and on again. `--shot '^new-row'` runs only these.
-  const rowSwitch = page => page.getByRole("switch", { name: "Dispatch in the sidebar" }).filter({ visible: true }).first();
+  const rowSwitch = page => page.getByRole("switch", { name: "Dispatch", exact: true }).filter({ visible: true }).first();
   // Sets the switch rather than flipping it, so the wide re-drive of a shot leaves it where the shot wants it. The
   // switch draws before its setting loads (a fresh page can read off, then show on), so it must hold the state twice.
   const setRowSwitch = async (page, on) => {
@@ -319,23 +319,22 @@ async function newShots({ shoot, call, out, home, billing }) {
       await page.waitForTimeout(500);
       if (await isOn() === on) return;
     }
-    throw new Error(`new: the Dispatch in the sidebar switch never stayed ${on ? "on" : "off"}`);
+    throw new Error(`new: the sidebar's Dispatch switch never stayed ${on ? "on" : "off"}`);
   };
   const sideRow = page => page.getByRole("button", { name: "Dispatch", exact: true }).filter({ visible: true });
   const tip = page => page.getByText(/Paseo's own New workspace row starts an empty workspace/).filter({ visible: true });
   for (const theme of ["light", "dark"]) {
     for (const [device, vp] of [["desktop", DESKTOP], ["phone", PHONE]]) {
       await shoot(`new-row-settings-${device}-${theme}`, vp, theme, async page => {
-        await page.setViewportSize(vp); await openSettingsAt(page, "new", vp);
+        await page.setViewportSize(vp); await openSettingsAt(page, "display", vp);
         await rowSwitch(page).waitFor();
-        check(`${theme} ${device}: Settings → Dispatch shows the row's switch, on`, await rowSwitch(page).getAttribute("aria-checked") === "true");
+        check(`${theme} ${device}: Settings → Display shows the row's switch, on`, await rowSwitch(page).getAttribute("aria-checked") === "true");
         check(`${theme} ${device}: the tip names where to hide Paseo's New workspace`, await tip(page).count() > 0 && await page.getByText(/Paseo Settings → Sidebar → Header/).filter({ visible: true }).count() > 0);
-        // The section is the tab's last; show it with the Bases above it.
         await rowSwitch(page).scrollIntoViewIfNeeded();
       });
     }
     await shoot(`new-row-off-${theme}`, DESKTOP, theme, async page => {
-      await openSettingsAt(page, "new", DESKTOP);
+      await openSettingsAt(page, "display", DESKTOP);
       await setRowSwitch(page, false);
       check(`${theme}: off, the tip goes too`, await tip(page).count() === 0);
       await openHome(page); await openChat(page, billing.title, billing.prompt); await page.waitForTimeout(800);
@@ -345,7 +344,7 @@ async function newShots({ shoot, call, out, home, billing }) {
       await page.keyboard.press("Escape");
     });
     await shoot(`new-row-on-${theme}`, DESKTOP, theme, async page => {
-      await openSettingsAt(page, "new", DESKTOP);
+      await openSettingsAt(page, "display", DESKTOP);
       await setRowSwitch(page, true);
       await openHome(page); await openChat(page, billing.title, billing.prompt); await sideRow(page).first().waitFor();
       check(`${theme}: on again, one Dispatch row`, await sideRow(page).count() === 1);

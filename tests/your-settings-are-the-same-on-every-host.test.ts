@@ -205,7 +205,7 @@ test("481: two hosts through the app: changes converge both ways, the first meet
   assert.deepEqual(state.offer.map(o => o.label), ["dev-box", "laptop"], "the host with most tracked workspaces first");
   // Agents read the same through settings_hosts (the summary the app handed each copy).
   const summary = await lap.sync.summary();
-  assert.deepEqual(summary!.differ.map(d => [d.setting, d.values.map(v => `${v.host}: ${v.value}`)]), [["Chats & display · Home's order", ["dev-box: recent", "laptop: name"]]]);
+  assert.deepEqual(summary!.differ.map(d => [d.setting, d.values.map(v => `${v.host}: ${v.value}`)]), [["Display · Home's order", ["dev-box: recent", "laptop: name"]]]);
   // The pick (the card's button, or use_host_settings): laptop's everywhere.
   clock.now += 1000;
   await chooseSettingsHost("srv-lap", clock.now);

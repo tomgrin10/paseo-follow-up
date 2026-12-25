@@ -2550,7 +2550,7 @@ export default function contribute(host: PluginServerContext) {
   const lineGoesHere = async (line: { status(): Promise<{ connected: boolean }> }) => {
     await fleet.load();
     if (oneHost() || (await line.status()).connected) return;
-    throw new Error(`The Assistant runs on ${fleet.record()?.assistantLabel || "another host"}. Set this up there, in Follow-up's settings under Agents. Nothing was read or saved here.`);
+    throw new Error(`The Assistant runs on ${fleet.record()?.assistantLabel || "another host"}. Set this up there, in Follow-up's settings under Connections. Nothing was read or saved here.`);
   };
   handle(rpc.telegramStatusRpc, async () => telegram.status());
   // a-line-waits-for-the-lock: what changes or starts a line waits for this worker's lock; the status answers meanwhile.
@@ -3804,14 +3804,14 @@ export default function contribute(host: PluginServerContext) {
     // The workspace's copy of its card list, for cards shown before it existed (or a migrated spec card).
     for (const w of state.workspaces) if (w.shownCards?.length || (await cards.list(w.id)).cards.length) await stampCards(w.id);
   }).catch(() => undefined);
-  // Settings -> Morning brief (server/morning-brief.ts): the queue's settings, the brief's clock and this week's plan
+  // Settings -> Connections (server/morning-brief.ts): the queue's settings, the brief's clock and this week's plan
   // link. The plan reader is the ranker's (built below); the skill registry is imported once.
   // One store for the brief's settings and its sources (morning-brief.json).
   const morningBriefStore = new MorningBriefStore(directory);
   // The chat search follows the brief's Chat switch: a chat source turned off isn't searched.
   const chatAllowed = async () => {
     const g = await briefSources!.gate("chat");
-    if (!g.on) throw new Error("Chat is off in Settings → Morning brief.");
+    if (!g.on) throw new Error("Chat is off in Settings → Connections.");
     return g.allowed;
   };
   morningBrief = new MorningBrief({
@@ -3892,7 +3892,7 @@ export default function contribute(host: PluginServerContext) {
     const r = await agentSettings.role("ranker");
     return { provider: r.provider, model: r.model, thinking: r.thinking, dailyCap: r.dailyCap ?? RANKER_ROLE_DEFAULT.dailyCap, maxPromptChars: r.maxPromptChars ?? RANKER_ROLE_DEFAULT.maxPromptChars, cadenceMinutes: r.cadenceMinutes ?? RANKER_ROLE_DEFAULT.cadenceMinutes };
   };
-  // Every outside source is gated by Settings -> Morning brief's switches (shared/brief-sources.ts).
+  // Every outside source is gated by Settings -> Connections's switches (shared/brief-sources.ts).
   // Compass off closes every input at once (invariant 242): AI priority then ranks from Paseo alone.
   // Review requests (invariant 373): the Pull requests page's search, shared. The reader loads on the first ask, as
   // the page does (invariant 328), and with the feature off it reads GitHub alone, so there is one search, never two.
@@ -3978,11 +3978,11 @@ export default function contribute(host: PluginServerContext) {
         issueWorkspace: key => holders.get(key.toUpperCase())?.workspaceId ?? null,
       };
     },
-    // Each reader honours its input's switch in Settings -> Compass (a chat, docs or calendar server turned off isn't read).
+    // Each reader honours its input's switch in Settings -> Connections (a chat, docs or calendar server turned off isn't read).
     allowed: async recipeId => {
       if (recipeId === "chat") return chatAllowed();
       const g = await briefSources!.gate(recipeId);
-      if (!g.on) throw new Error(`${recipeId === "doc" ? "Your docs are" : "Your calendar is"} off in Settings → Compass.`);
+      if (!g.on) throw new Error(`${recipeId === "doc" ? "Your docs are" : "Your calendar is"} off in Settings → Connections.`);
       return g.allowed;
     },
     tight: () => !governor.allowsBackground(), appOpen: () => appOpen(),
@@ -4031,7 +4031,7 @@ export default function contribute(host: PluginServerContext) {
     const failed: Record<string, string> = {};
     const reviews = await rankSources.github().then(r => { sources.push("GitHub"); return r; }, e => { if (!(e instanceof SourceOffError)) { errors.push(sourceErrorLine("GitHub", e)); failed[GITHUB_SOURCE] = errors[errors.length - 1]; } return []; });
     if (kept) sources.push("Calendar");
-    // Each source that is on and what its read did (invariant 472): Settings -> Sources' own rows, which keep each read.
+    // Each source that is on and what its read did (invariant 472): Settings -> Connections' own rows, which keep each read.
     const reads = briefSources ? briefReads((await briefSources.view({ check: false }).catch(() => null))?.sources ?? [], failed) : undefined;
     return { linear, merged, reviews, cleared: { line: signed.length ? `${signed.length} cleared on their own` : null, titles: signed.map(r => r.title).filter(Boolean).slice(0, 3) as string[] },
       needs: model.groups.find(g => g.id === "needs")?.items ?? [], others: model.groups.filter(g => g.id === "running" || g.id === "waiting").flatMap(g => g.items), nobody: queue?.needs ?? [], meetings: kept?.events ?? null, sources, readAt: sources.length ? new Date(now).toISOString() : null, errors, reads };
@@ -4116,7 +4116,7 @@ export default function contribute(host: PluginServerContext) {
       line: multiHost && r ? assistantHereLine(r.assistantLabel) : null,
     };
   });
-  // Settings -> Compass and `compass`: every priority input in one view (one-place-for-priority-inputs): the Compass
+  // Settings -> Connections and `compass`: every priority input in one view (one-place-for-priority-inputs): the Compass
   // sources, the built-in and mcpproxy inputs, this week's plan, and the brief's clock.
   const setInputs = async (input: SourcesChange) => {
     if ((input.retry || input.check || input.preview) && !await gate("compass:read")) throw new Error(featureOffMessage("compass"));
@@ -4166,7 +4166,7 @@ export default function contribute(host: PluginServerContext) {
     return compassAll();
   });
   handle(rpc.readCompassRpc, async (_input, context) => { await requireReady(); if (!await gate("compass:read")) throw new Error(featureOffMessage("compass")); const r = await compass!.readWithin(actorOf(context).kind === "agent" ? "agent" : "manual"); return { ...r, view: await compassAll() }; });
-  // Compass off: Settings -> Compass opening asks the host nothing, and Retry, Check again and Preview are refused.
+  // Compass off: Settings -> Connections opening asks the host nothing, and Retry, Check again and Preview are refused.
   handle(rpc.briefSourcesRpc, async ({ check }) => { await requireReady(); return briefSources!.view({ check: !!check && await gate("compass:read") }); });
   handle(rpc.endpointKeyRpc, async input => { await requireReady(); return briefSources!.setKey(input); });
   handle(rpc.setBriefSourcesRpc, async input => { await requireReady(); return setInputs(input); });
@@ -4174,7 +4174,7 @@ export default function contribute(host: PluginServerContext) {
   // A scan lists only; a test is one read the developer's setup asked for.
   handle(rpc.sourcesScanRpc, async () => { await requireReady(); return sourceSetup!.scan(); });
   handle(rpc.sourceTestRpc, async ({ server }) => { await requireReady(); return sourceSetup!.test(server); });
-  // The connect card, in the Assistant's chat and in Settings → Sources: its rows, and one press on a row. Sources
+  // The connect card, in the Assistant's chat and in Settings → Connections: its rows, and one press on a row. Sources
   // turned off by the developer: no card and no look. Off only by a fresh install's default: the card turns it on.
   const sourcesUsable = async () => await gate("compass:read") || await sourceSetup!.heldOff();
   handle(rpc.connectToolsRpc, async ({ look }) => { await requireReady(); return await sourcesUsable() ? connectTools!.view({ look: !!look }) : { way: null, looking: false, rows: [] }; });
@@ -4185,7 +4185,7 @@ export default function contribute(host: PluginServerContext) {
     if ("address" in input) return connectTools!.finish(input.service, input.address);
     return input.cancel ? connectTools!.cancel(input.service) : connectTools!.start(input.service);
   });
-  // Set up (the invite, Settings -> Sources, New's Linear line, the message's footer): this click is the consent to
+  // Set up (the invite, Settings -> Connections, New's Linear line, the message's footer): this click is the consent to
   // start the Overseer; it is asked to set up the developer's sources and the panel opens in setup.
   handle(rpc.sourceSetupStartRpc, async ({ ask }, { paseo }) => {
     await requireReady(); seen(paseo);
@@ -4729,7 +4729,7 @@ export default function contribute(host: PluginServerContext) {
     const review = await archiveReview.view();
     return review ? [{ source: REVIEW_SOURCE, key: REVIEW_KEY, workspaceId: null, agentId: null, title: reviewTitle(review), detail: null, severity: "warning" as const, action: null, since: review.at, expiresAt: "9999-12-31T00:00:00.000Z", failed: null, review }] : [];
   };
-  const reviewOn = async () => { await requireReady(); if (!(await store.snapshot()).archive_review) throw new Error("The weekly archive review is off. The developer turns it on in Settings → Following."); };
+  const reviewOn = async () => { await requireReady(); if (!(await store.snapshot()).archive_review) throw new Error("The weekly archive review is off. The developer turns it on in Settings → Agents."); };
   handle(rpc.archiveReviewRpc, async () => { await requireReady(); const setting = (await store.snapshot()).archive_review ?? null; return { setting, review: await archiveReview.view(), evidence: setting ? await archiveReview.evidence() : {} }; });
   handle(rpc.archiveReviewActRpc, async ({ action, workspaceIds = [] }, context) => {
     await reviewOn();

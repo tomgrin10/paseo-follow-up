@@ -261,12 +261,12 @@ RPCs the agent tools `set_dispatch_actions` and `set_dispatch_settings` run.
   it or remove it), Add a rule (a team key and a project), and each team whose history points at one project without a
   rule, offered as "Make it a rule".
 - **Bases**: the base branch per project that can take a worktree; empty is the repository's default branch.
-- **Sidebar** (last, after the tab's real work): Dispatch in the sidebar, the Display switch
-  `enable_new_sidebar_row` (on by default; the same switch as Chats & display → In the sidebar, which this section points to), and while it's on, one line on hiding Paseo's own New workspace row ([below](#paseos-new-workspace)); agents change it with `set_display`.
+- **Its sidebar row** switches in Settings → Display → In the sidebar, where the last line points; there, while it's on,
+  one line says how to hide Paseo's own New workspace row ([below](#paseos-new-workspace)). Agents: `set_display`.
 
 The agent Dispatch starts for an action without its own is **Settings → Agents → Dispatch** (role `dispatch`). Its default
 is "Same as the Assistant": the Assistant's provider, model, mode and effort. A pick of its own is a normal row (provider,
-model, effort, permissions). The Dispatch-from-anywhere key is in Settings → Chats & display ([settings.md](settings.md)).
+model, effort, permissions). The Dispatch-from-anywhere key is in Settings → General → Keyboard ([settings.md](settings.md)).
 
 ### The sidebar row is optional
 

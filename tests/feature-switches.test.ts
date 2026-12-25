@@ -111,7 +111,7 @@ test("the switches are in Settings with plain labels", async () => {
   assert.match(display, /label=\{tr\("settings\.display\.showFollowUpBesideTheChat"\)\}[^\n]*enable_dock_beside_chat/);
   assert.match(display, /label=\{tr\("settings\.display\.screenshotsAndReportsFromAgents"\)\}[^\n]*enable_cards/);
   assert.match(display, /label=\{tr\("settings\.display\.questionsYouAskInChat"\)\}[^\n]*enable_chat_questions/);
-  // 2.7: grouped by what they touch, in Chats & display's In your chats beside the pill and Cards in chats. 2.9: the
+  // 2.7: grouped by what they touch, in Display's In your chats beside the pill and Cards in chats. 2.9: the
   // nudge moved to Agents → With your agents, beside the other things Follow-up does with agents.
   const chats = display.slice(display.indexOf('title={tr("settings.display.inYourChats")}'), display.indexOf('title={tr("settings.display.whereItShows")}'));
   for (const key of ["pillAboveTheMessageBox", "cardsInChats", "screenshotsAndReportsFromAgents", "questionsYouAskInChat"]) assert.ok(chats.includes(`label={tr("settings.display.${key}")}`), key);

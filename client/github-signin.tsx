@@ -19,13 +19,9 @@ const KEY = ["follow-up", "github-signin"] as const;
 /** While the login is looked at, while GitHub is asked, and while a gh installed or signed in elsewhere is waited for. */
 const LOOKING_MS = 500, SOON_MS = 1_500, IDLE_MS = 5_000;
 
-/**
- * Settings → Pull requests → GitHub (docs/prs.md#signing-in-from-settings). Drawn only while this computer has no
- * GitHub login that works: one row, then the one-time code, then a tick. Nothing runs before Sign in is pressed.
- */
-export function GithubSignIn({ theme, compact }: { theme: Theme; compact: boolean }) {
-  const tr = useText(); const c = theme.colors; const t = text(c, compact);
-  const call = useRoutedRpc(githubSignInRpc); const cache = useQueryClient();
+/** The login on this computer, read by Connections' section and by the row on Pull requests that leads to it. */
+function useSignIn() {
+  const call = useRoutedRpc(githubSignInRpc);
   const read = useQuery({
     queryKey: KEY, staleTime: 0, retry: false, refetchOnWindowFocus: true, queryFn: () => call({ action: "read" }),
     refetchInterval: q => {
@@ -33,6 +29,26 @@ export function GithubSignIn({ theme, compact }: { theme: Theme; compact: boolea
       return !v ? false : v.looking ? LOOKING_MS : v.step?.state === "code" || v.step?.state === "starting" ? SOON_MS : v.login === "missing" || v.login === "signed-out" ? IDLE_MS : false;
     },
   });
+  return { call, read };
+}
+
+/** Settings → Pull requests, while no GitHub login works: one row to where that is fixed (Connections). */
+export function GithubSignInLink({ open }: { open: () => void }) {
+  const tr = useText();
+  const login = (useSignIn().read.data as GithubSignInView | undefined)?.login;
+  if (!login || login === "on") return null;
+  return <SettingsSection title={tr("githubSignIn.section")}>
+    <SettingsCard><SettingsAction label={tr("githubSignIn.off")} hint={tr("githubSignIn.offHint")} actionLabel={tr("githubSignIn.openConnections")} onPress={open} /></SettingsCard>
+  </SettingsSection>;
+}
+
+/**
+ * Settings → Connections → GitHub (docs/prs.md#signing-in-from-settings). Drawn only while this computer has no
+ * GitHub login that works: one row, then the one-time code, then a tick. Nothing runs before Sign in is pressed.
+ */
+export function GithubSignIn({ theme, compact }: { theme: Theme; compact: boolean }) {
+  const tr = useText(); const c = theme.colors; const t = text(c, compact);
+  const { call, read } = useSignIn(); const cache = useQueryClient();
   const act = useMutation({ mutationFn: (action: "check" | "start" | "cancel") => call({ action }), onSuccess: v => cache.setQueryData(KEY, v), onError: e => notice(errorText(e)) });
   const v = read.data;
   // Signed in while this page was open, here or in a terminal: say so once instead of vanishing.

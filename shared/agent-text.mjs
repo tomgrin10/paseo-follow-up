@@ -301,7 +301,7 @@ export function workspaceText({ contributor = false, workflow, native = false, c
  * a missing or unreadable document means on (invariant 7). `values` is the Display document or brief.json.
  */
 export const FEATURE_TOOLS = { enable_cards: "show_card", enable_chat_questions: "note_question", enable_summaries: "workspace_about",
-  // Not a switch of its own: the worker says false while Settings -> Following -> Weekly archive review is Off (review-ships-off).
+  // Not a switch of its own: the worker says false while Settings -> Agents -> Weekly archive review is Off (review-ships-off).
   enable_archive_review: ["archive_review", "archive_review_act"] };
 export function featuresOff(values) {
   // Plus the big features' tools (shared/features.mjs, invariant 242): one registry for the worker, the hook and the bridge.

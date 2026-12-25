@@ -25,7 +25,7 @@ export const ROW_ICONS: { catchUp: RowIcon; dispatch: typeof NEW_ICON; prs: stri
 
 /**
  * Every row Follow-up registers in Paseo's sidebar, each with the one Display field that switches it (invariant 332):
- * Settings → Chats & display → In the sidebar draws a switch per row, and a row registered anywhere else fails
+ * Settings → Display → In the sidebar draws a switch per row, and a row registered anywhere else fails
  * tests/sidebar-rows.test.ts. Dispatch's and Pull requests' rows also follow their feature's switch.
  */
 export const SIDEBAR_CARD_ROWS = [
@@ -43,7 +43,7 @@ export const SIDEBAR_CARD_ROWS = [
 export const MARKED_ROWS = SIDEBAR_CARD_ROWS.map(r => r.id).filter(id => id !== "follow-up-overview");
 
 /** Settings → Pull requests' pointer to its row's switch (one switch per row, invariant 332). */
-export const PRS_ROW_POINTER = "Its sidebar row, with Follow-up's other rows, is in Settings → Chats & display → In the sidebar.";
+export const ROW_POINTER = "Its sidebar row, with Follow-up's other rows, is in Settings → Display → In the sidebar.";
 
 /** Paseo's Settings → Sidebar lists plugin rows by title alone; the title names whose row it is. */
 export const ownedTitle = (name: string) => `Follow-up: ${name}`;

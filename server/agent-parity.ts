@@ -92,7 +92,7 @@ const confirm = { planId: id.optional(), confirm: z.boolean().optional() };
 const none = z.strictObject({});
 
 export const RPC_TOOLS: readonly RpcTool[] = [
-  // Settings -> Following
+  // Settings -> Agents
   { name: "follow_settings", rpc: "follow.follow-settings", kind: "read", input: none },
   { name: "set_follow_settings", rpc: "follow.set-follow-settings", kind: "planned", before: { rpc: "follow.follow-settings" },
     input: z.strictObject({ enable_follow_every: z.boolean().optional(), enable_auto_sends_default: z.boolean().optional(), activeWindowDays: z.number().int().min(1).max(60).optional(),
@@ -290,7 +290,7 @@ export const RPC_TOOLS: readonly RpcTool[] = [
   // PR sheet: what the merge controls see (Send to Paseo, Graphite in Chrome)
   { name: "pr_controls", rpc: "follow.pr-control-status", kind: "read", input: z.strictObject({ workspaceId: id, prKey: prKeySchema() }) },
   { name: "browser_status", rpc: "follow.browser-status", kind: "read", input: none },
-  // Setup's Send to Paseo card and Settings -> Chats & display -> On pull requests (shared/send-to-paseo.ts)
+  // Setup's Send to Paseo card and Settings -> Connections -> On pull requests (shared/send-to-paseo.ts)
   { name: "send_to_paseo_status", rpc: "follow.send-to-paseo", kind: "read", input: z.strictObject({ fresh: z.boolean().optional() }) },
   { name: "set_up_send_to_paseo", rpc: "follow.set-up-send-to-paseo", kind: "planned", before: { rpc: "follow.send-to-paseo", input: () => ({}) },
     input: z.strictObject({ action: z.enum(["install", "turn-on"]).optional(), ...confirm }) },
@@ -346,7 +346,7 @@ export const RPC_TOOLS: readonly RpcTool[] = [
   // The Morning brief's Linear queue (docs/morning-brief.md). An agent reads without `open`, so it never moves the
   // developer's "since" (a-change-is-against-what-you-last-saw).
   { name: "linear_queue", rpc: "follow.linear-queue", kind: "read", input: linearQueueInputSchema.omit({ open: true }) },
-  // Settings -> Morning brief: the queue's settings and this week's plan. set_brief_plan's dry run reads the new link's
+  // Settings -> Connections: the queue's settings and this week's plan. set_brief_plan's dry run reads the new link's
   // title first (brief_plan with link).
   { name: "brief_settings", rpc: "follow.brief-settings", kind: "read", input: none },
   { name: "set_brief_settings", rpc: "follow.set-brief-settings", kind: "planned", before: { rpc: "follow.brief-settings", input: () => ({}) }, input: queueChangeSchema.extend(confirm) },
@@ -386,10 +386,10 @@ export const PARITY: Record<string, { tools: readonly string[]; note?: string } 
   // Turn on Paseo's tools (tools-turn-on-waits-for-a-person): the agent's confirm only files an Approve in Needs you.
   "follow.turn-on-tools": { tools: ["turn_on_paseo_tools"] },
   "follow.recover": { tools: ["run_recovery"] },
-  // Settings -> Agents -> Telegram: the card's buttons are the tools the Assistant uses.
+  // Settings -> Connections → Telegram: the card's buttons are the tools the Assistant uses.
   "follow.telegram-status": { tools: ["telegram_status"] },
   "follow.telegram-act": { tools: ["telegram_act"] },
-  // Settings -> Agents -> Slack: the status line and Connect/member/Disconnect are the same tools the Assistant uses.
+  // Settings -> Connections → Slack: the status line and Connect/member/Disconnect are the same tools the Assistant uses.
   "follow.slack-status": { tools: ["slack_status"] },
   "follow.slack-act": { tools: ["slack_act"] },
   "follow.refresh": { tools: ["refresh"] },

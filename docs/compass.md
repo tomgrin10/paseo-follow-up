@@ -9,9 +9,9 @@ Files: `shared/compass.ts` (the model, validation, dates, matching, a note's lif
 extraction job, `compass.json`), `client/compass-settings.tsx` and `client/morning-brief-settings.tsx` (Settings →
 Compass).
 
-## Settings → Compass: one place for priority inputs
+## Settings → Connections: one place for priority inputs
 
-Settings → Compass (it was Settings → Morning brief; the category id `brief` stays, so links land here) is the one
+Settings → Connections (it was Settings → Connections; the category id `brief` stays, so links land here) is the one
 place for everything AI priority reads (invariant 108, `one-place-for-priority-inputs`):
 
 - **What sets your priorities:** one list. First the Compass sources (the people and places the developer picked),
@@ -93,7 +93,7 @@ key is its issue, its workspace by the one predicate Dispatch reads), and the ca
   before anything else.
 - **expiry** (undated days 7, grace 1, decay 3 workdays) is editable. **routing** (where suggestions go: urgent ones to
   Needs you and the rest to Dispatch, Dispatch only, or off; how strong and how soon is urgent) and **cadence** (the daytime
-  read: Off, 1 h, 2 h, 4 h; default 2 h) are in Settings → Compass → When and `set_compass`.
+  read: Off, 1 h, 2 h, 4 h; default 2 h) are in Settings → Connections → When and `set_compass`.
 
 ## Reading
 

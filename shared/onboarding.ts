@@ -215,7 +215,7 @@ export function ghCheck(r: GhResult): Check {
   // Never a failure (works-without-github): without it, everything but GitHub's own parts works. Said as what it's for.
   const optional = `Needed for pull requests on GitHub: ${GITHUB_ADDS}. Everything else works without it.`;
   if (r.error === "missing") return { id: "gh", label, state: "off", detail: `The GitHub CLI isn't installed. ${optional}`, fix: fix("To turn it on, install the GitHub CLI on the computer running Paseo, then sign in there. Follow-up picks it up on its own.", GITHUB_LOGIN_COMMAND, null, GITHUB_CLI_URL) };
-  if (r.error === "signed-out") return { id: "gh", label, state: "off", detail: `The GitHub CLI isn't signed in. ${optional}`, fix: fix("To turn it on, sign in from Settings, or run this on the computer running Paseo. Follow-up picks it up on its own.", GITHUB_LOGIN_COMMAND, "reviewers") };
+  if (r.error === "signed-out") return { id: "gh", label, state: "off", detail: `The GitHub CLI isn't signed in. ${optional}`, fix: fix("To turn it on, sign in from Settings, or run this on the computer running Paseo. Follow-up picks it up on its own.", GITHUB_LOGIN_COMMAND, "brief") };
   return { id: "gh", label, state: "warn", detail: `Couldn't reach GitHub${r.message ? `: ${r.message}` : "."}`, fix: fix("Check that computer's network, then check again.") };
 }
 

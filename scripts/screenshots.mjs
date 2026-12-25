@@ -673,7 +673,7 @@ if (tool === "get_issue") {
   const i = issues[args.id];
   reply(i ? JSON.stringify({ id: args.id, identifier: args.id, title: i.title, status: i.status, url: "https://linear.app/example/issue/" + args.id }) : "Issue not found");
 }
-// Settings → Morning brief's chat search (fictional): the reply chat-fixture.json says, the pickers' fixed results.
+// Settings → Connections's chat search (fictional): the reply chat-fixture.json says, the pickers' fixed results.
 if (/search_public_and_private$/.test(tool)) {
   let chat = {}; try { chat = JSON.parse(require("fs").readFileSync(require("path").join(require("path").dirname(${JSON.stringify(file)}), "chat-fixture.json"), "utf8")); } catch {}
   if (chat.error) { console.error("Command failed: chat search timed out"); process.exit(1); }
@@ -1407,7 +1407,7 @@ const PROGRESS_STATES = [
  * grow or re-render it, so scroll until two reads in a row sit at the bottom of a height that stopped changing.
  */
 /** The one step's scroller at a fraction of its height (setup-popup's setup-mid-<n> frames: the whole step, page by page). */
-async function scrollStepTo(page, fraction, anchor = "Settings → Chats & display") {
+async function scrollStepTo(page, fraction, anchor = "Settings → Display") {
   await page.evaluate(([fraction, anchor]) => {
     const last = anchor
       ? [...document.querySelectorAll("*")].filter(e => e.childElementCount === 0 && e.textContent.includes(anchor) && e.getClientRects().length).at(-1)
@@ -1421,7 +1421,7 @@ async function scrollStepTo(page, fraction, anchor = "Settings → Chats & displ
 async function scrollStepToEnd(page, anchor = null) {
   // The scroller is the step's own: the nearest scrolling ancestor of `anchor` (a line in the step), or with none of the
   // step's title (its 20 px heading), so it is found the same way in the desktop dialog and in Paseo's phone sheet
-  // (which is no [role="dialog"]). The default was the line "Settings → Chats & display", which setup's pages stopped
+  // (which is no [role="dialog"]). The default was the line "Settings → Display", which setup's pages stopped
   // ending on in e8232b0a0; every step's -end frame then failed.
   // scrollTop, never el.scrollTo(0, y): React Native Web replaces a ScrollView node's scrollTo with its own
   // scrollTo({ x, y }), so scrollTo(0, y) reads as no position and scrolls to the top. Every setup-end frame before
@@ -3351,8 +3351,9 @@ async function activityLinkBox(page, key, testId) {
 async function openSettingsAt(page, category, vp = page.viewportSize()) {
   // Names a scene may use besides a category's id. "prs" is the Pull requests page (its id is still Reviewers' from
   // before 2.9): the PR switch, Shipping PRs (workflows, deploy checks), reviewer lists and PR statistics moved there
-  // from Following and Reviewers in e8232b0a0, and scenes that kept opening Following waited forever.
-  const SETTINGS_ALIASES = { prs: "reviewers" };
+  // from Following and Reviewers in e8232b0a0, and scenes that kept opening Following waited forever. Following's own
+  // sections lead Agents and Sources is Connections since 2.11.
+  const SETTINGS_ALIASES = { prs: "reviewers", following: "agents", connections: "brief" };
   category = SETTINGS_ALIASES[category] ?? category;
   if (!(category in SETTINGS_SCREENS)) throw new Error(`openSettingsAt: no settings category "${category}"; there are ${[...Object.keys(SETTINGS_SCREENS), ...Object.keys(SETTINGS_ALIASES)].join(", ")}`);
   // A shot's page opens at desktop width (capture): a phone caller passes PHONE, so narrow to it here, or the "phone" shot
@@ -6512,7 +6513,7 @@ async function dictationBoxesShots({ shoot, call, seeded, home }) {
     await run("report-issue", sized(reportBox, [{ ...DB_KEYBOARD, open: page => reportBox(page, PHONE) }]));
   }
 
-  // ---- compass-readers' seed: Compass's reading notes (Settings → Compass). ----
+  // ---- compass-readers' seed: Compass's reading notes (Settings → Connections). ----
   if (only.includes("compass-readers")) {
     await run("compass-notes", sized(async (page, size) => {
       await page.setViewportSize(size); await openSettingsAt(page, "brief", size);
@@ -8824,7 +8825,7 @@ try {
     await call("follow.set-onboarding", { action: "restart" });
   }
   // send-setup (invariant 260, send-to-paseo-setup-says-what-is-true): Send to Paseo's card in setup's step and in
-  // Settings → Chats & display → On pull requests, in each detected state: not installed, Install clicked (the real
+  // Settings → Connections → On pull requests, in each detected state: not installed, Install clicked (the real
   // one-click path, installing scripts/send-to-paseo-stub.ts through FOLLOW_UP_SEND_TO_PASEO_SOURCE), installed and not
   // paired, working (the stub says paired) and installed but turned off in Paseo. Desktop and 390x844, light and dark.
   if (only.includes("send-setup")) {
@@ -8843,7 +8844,7 @@ try {
     };
     const inSettings = async (page, vp) => {
       // Open at desktop size, then narrow: the phone layout keeps the tab it opened on.
-      await openSettingsAt(page, "display", DESKTOP);
+      await openSettingsAt(page, "connections", DESKTOP);
       if (vp.width < 768) await page.setViewportSize(vp);
       await settle(() => page.getByText("On pull requests", { exact: true }).filter({ visible: true }).first(), l => l.scrollIntoViewIfNeeded());
     };

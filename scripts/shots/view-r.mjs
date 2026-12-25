@@ -447,7 +447,7 @@ async function viewRShots({ shoot: shootAny, call, seeded }) {
       await page.waitForTimeout(3000); await notNew(page, "r-updated-default-phone"); await sideways(page, "r-updated-default-phone");
     });
   }
-  // Settings → Chats & display with the beta switch, off (the default) and on.
+  // Settings → Display with the beta switch, off (the default) and on.
   const settingsShot = (name, theme) => shoot(name, TAB, theme, async page => {
     await page.setViewportSize(TAB); await openSettingsAt(page, "display", TAB);
     const r = page.getByText("New workspace view (beta)", { exact: true }).filter({ visible: true }).first(); await r.waitFor(); await r.evaluate(el => el.scrollIntoView({ block: "center" })); await rest(page);

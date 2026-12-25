@@ -1,5 +1,5 @@
 // --only connect-card: the one card that connects the developer's tools (docs/morning-brief.md#setup-by-conversation), in
-// the Assistant's chat and in Settings → Sources, desktop and phone. Every state comes from the real worker: a stand-in
+// the Assistant's chat and in Settings → Connections, desktop and phone. Every state comes from the real worker: a stand-in
 // Claude Code (`connectorsClaude`) lists what `claude-world.json` says is connected on claude.ai and answers the reads,
 // so Connect is pressed and the row turns green by itself, as it does for a person. No model runs; all names are invented.
 import * as fs from "node:fs/promises";

@@ -22,7 +22,7 @@ export default {
  * PATH. Writes settings-tabs.json; any failed check fails the run.
  */
 /**
- * Settings → Morning brief (docs/morning-brief.md#settings), every state, desktop and phone, light and dark: the
+ * Settings → Connections (docs/morning-brief.md#settings), every state, desktop and phone, light and dark: the
  * Sources card (all read; one failed with Retry, one waiting for a sign-in, mail off until turned on), every plan state
  * (found, the channel picker open, not found, a failed search, a pasted link, off, nothing picked) and the Linear queue
  * section. The fake mcpproxy's servers are fictional and found by their tools (sources-fixture.json changes their state). Fictional only: alice, #planning, made-up artifact links. The chat search is the fake mcpproxy's

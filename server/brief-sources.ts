@@ -51,7 +51,7 @@ export type BriefSourcesDeps = {
 const oneLine = (e: unknown) => String((e as Error)?.message ?? e).split("\n")[0].replace(/\s+/g, " ").slice(0, 200);
 
 /**
- * Settings → Morning brief's Sources (docs/morning-brief.md#sources): what the host has (mcpproxy, or the developer's
+ * Settings → Connections's Sources (docs/morning-brief.md#sources): what the host has (mcpproxy, or the developer's
  * agent CLI: sources-need-no-proxy), which recipe each server matches, the developer's switches and each source's
  * health. The host is asked when Settings opens (`view({check})`), on Check sources again, and once on a workday
  * morning with the sweep (`tick`); never on its own timer. The RPCs answer at once from what's known: a check or a

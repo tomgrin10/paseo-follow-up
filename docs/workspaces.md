@@ -3,7 +3,7 @@
 ## Discovery and following
 
 - **Follow every workspace (default since 1.3.0-beta.2).** Every Paseo workspace with an agent is followed, except
-  opt-outs. Settings → Following holds the switches and the per-project and per-workspace exceptions
+  opt-outs. Settings → Agents holds the switches and the per-project and per-workspace exceptions
   (`shared/settings.ts`: `followsByDefault`, `optedOut`, `migrateFollowEvery`).
 - **A workspace needs no project** (invariant `a-workspace-needs-no-project`). Paseo 0.22 makes workspaces with no
   project (`projectId: null`, a folder Paseo manages). They are followed, enrolled and tracked like any other.
@@ -15,7 +15,7 @@
     never "none", which would make a parent look like it runs on another host. Register handlers on that server, never on Paseo's own.
   - Whether a workspace is followed by default reads its own project id (`projectFollowed`, `shared/settings.ts`), never
     the project list, so a project missing from that list doesn't stop it either.
-  - They share one switch, the **No project** row last in Settings → Following (`NO_PROJECT_ID`), shown while there is
+  - They share one switch, the **No project** row last in Settings → Agents (`NO_PROJECT_ID`), shown while there is
     such a workspace or the switch was set.
   - Rows, groups, filters and tools say "No project" (`projectLabel`, `shared/project-label.ts`), Paseo's own words.
   - Their repository, when their folder has one, comes from the checkout.
@@ -41,7 +41,7 @@
   with `write`: `ask_question`, `update_obligation`, `register_pr`, ...) refuses with why and what to call
   (`archivedAskError`: `needs_you` kind=decision, and ask the developer to unarchive it), never an ok that records an
   ask nobody sees; `enroll_workspace` still reopens it with a new goal. Tests: `tests/archived-asks.test.ts`.
-- **Dormant.** A workspace whose agents had no use (a user message, or the main agent's own work: `recentlyUsed`) within the active window (Settings → Following, `activeWindowDays`)
+- **Dormant.** A workspace whose agents had no use (a user message, or the main agent's own work: `recentlyUsed`) within the active window (Settings → Agents, `activeWindowDays`)
   is dormant. It stays listed but gets no PR or agent observation until it's active again.
 - **PR submission discovery** (`server/submissions.ts`):
   - Uses only completed shell-tool receipts from workspace root sessions. Never a repository-wide worktree scan,
@@ -135,7 +135,7 @@ Tests: `tests/main-claim.test.ts`, `tests/main-handover.test.ts`.
    - Auto-send is on, nothing is held, and the agent isn't dormant or gone.
    - The batch has no completion check.
    - The main agent was in use within the active window (the developer's message or its own work, invariant 1;
-     `activeWindowDays`, Settings → Following → Advanced; else
+     `activeWindowDays`, Settings → Agents → Advanced; else
      `sendWait` is `stale` and it waits for their Send). Whether Paseo has it loaded doesn't matter (Q177): the send
      resumes it.
    - Fewer than `maxAutoSends` Auto-send turns run across all workspaces (invariant 133; else `sendWait` is `limit`,
@@ -1064,7 +1064,7 @@ Agents: `finish_status` (read, `follow.finish-status`) lists ready workspaces an
 
 ### The weekly archive review
 
-Off for everyone until the developer picks a day and hour in Settings → Following → Finished workspaces (or an agent
+Off for everyone until the developer picks a day and hour in Settings → Agents → Finished workspaces (or an agent
 does, with `set_follow_settings archive_review`, on their ask). Off means no row, no read, no agent and no tools
 (`review-ships-off`, invariant 1223.4); an update or a second host with no choice of its own writes nothing. The hour is
 on the developer's clock, the one the morning brief and Compass use.

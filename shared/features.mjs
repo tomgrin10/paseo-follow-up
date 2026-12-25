@@ -10,7 +10,7 @@
 // its switch fails there. Off keeps every setting and every saved record; on again picks up where it was.
 
 /**
- * `store`: "display" is Settings → Chats & display's host document (the Display feed reaches every screen live);
+ * `store`: "display" is Settings → Display's host document (the Display feed reaches every screen live);
  * "agents" is agents.json (Settings → Agents). `field` is the key there; only an explicit false is off, except AI
  * priority, whose unset value is the install's default (`rankerEnabled`, fresh-installs-start-ranker-off).
  */
@@ -34,7 +34,7 @@ export const FEATURES = [
     ],
   },
   {
-    id: "prs", label: "Pull requests", category: "following", store: "display", field: "enable_prs", default: true,
+    id: "prs", label: "Pull requests", category: "reviewers", store: "display", field: "enable_prs", default: true,
     does: "One page of every open pull request you're on, by what each needs from you, with one-click Approve, Merge and Auto-merge: its sidebar row, Home's icon, ⌘K and the badge.",
     off: "Off: no page, sidebar row, icon, ⌘K item or badge, and nothing is searched on GitHub. Sections and read marks are kept; PR stats stays in Settings.",
     tools: ["pr_inbox", "pr_detail", "pr_patch", "pr_batch", "pr_send_to_agent", "pr_reply", "pr_resolve", "pr_review", "set_pr_sections"],
@@ -72,7 +72,7 @@ export const FEATURES = [
       { id: "compass:note", kind: "background", where: "index.server.ts", guards: ["compass!.note(", "compass!.why("], what: "pinning, telling and explaining notes (compass_note, why_suggested)" },
       { id: "compass:panel", kind: "surface", where: "client/why-it-matters.tsx", what: "the panel's Why it matters" },
       { id: "compass:since", kind: "surface", where: "client/overseer-panel.tsx", what: "the Assistant panel's read of the queue (moving its since) and the message's link to the queue screen" },
-      { id: "compass:summary", kind: "surface", where: "client/settings.tsx", what: "Settings → Compass's line under the tab" },
+      { id: "compass:summary", kind: "surface", where: "client/settings.tsx", what: "Settings → Connections's line under the tab" },
     ],
   },
   {
@@ -88,7 +88,7 @@ export const FEATURES = [
   {
     // Off by default (niche-features rule; Tom 12-20, Q341: the Assistant on Slack, next to Telegram). Off: no Settings
     // section, no slack_* tools, and nothing of the line loads or is read, not even its files (invariant 1110).
-    id: "slack", label: "Slack line", category: "agents", store: "display", field: "enable_slack", default: false,
+    id: "slack", label: "Slack line", category: "brief", store: "display", field: "enable_slack", default: false,
     does: "Talk to your Assistant in a Slack DM. It's your own Slack app, and it answers only you.",
     off: "Off: nothing connects to Slack. Turn it on to set it up in three short steps, then talk to your Assistant in a Slack DM. Tokens you added stay.",
     tools: ["slack_status", "slack_act", "slack_send"],

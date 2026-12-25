@@ -1,6 +1,6 @@
 // a-failure-links-to-its-story (AGENTS.md invariant 440): a failure shown outside Follow-up activity links to its
 // story there. Home's hold line "Why →", the Pull requests page's limit or failed-read line "See GitHub use →", a
-// failed source in Settings → Sources "History →" and a rolled-back install's "Details →". 2026-12-13: each of those
+// failed source in Settings → Connections "History →" and a rolled-back install's "Details →". 2026-12-13: each of those
 // lines said what failed and stopped there. Rendered under the phone's rules (tests/support/native, invariant 51).
 import test from "node:test";
 import assert from "node:assert/strict";

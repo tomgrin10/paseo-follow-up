@@ -1,4 +1,4 @@
-// --only slack-settings: Settings → Agents → Slack (docs/channels.md#slack), every step of its setup against a local
+// --only slack-settings: Settings → Connections → Slack (docs/channels.md#slack), every step of its setup against a local
 // fake Slack (tests/support/fake-slack.ts, every id, name and token invented): off (the switch alone, nothing read),
 // create (the name, the button that opens Slack), pressed (Create was: the app's icon), the two boxes (one good, one wrong), checking, the one-time code, a
 // wrong code, five of them, a code that ran out, tokens of two apps, another app's token over a working line (waiting with Change, then dropped), both boxes at once, connected (its Details, and the home-screen help before and after the first message), reconnecting, and a token revoked later. 1440 light and dark, and the phone (light too where the icon is the point).
@@ -61,7 +61,7 @@ async function slackSettingsShots({ shoot, call, out }) {
     return boxes;
   };
   const open = async (page, vp, waitFor) => {
-    await openSettingsAt(page, "agents", vp);
+    await openSettingsAt(page, "connections", vp);
     const head = visible(page.getByText("Slack", { exact: true }));
     await head.waitFor({ timeout: 60_000 });
     await visible(page.getByText(waitFor, { exact: false })).waitFor({ timeout: 30_000 });
