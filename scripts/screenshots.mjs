@@ -5041,7 +5041,7 @@ async function shootAll({ shoot, seeded, plugin, home, cli, call }) {
        */
       const PENDING = (() => { const [major, minor] = WHATS_NEW_TO.split(".").map(Number); return `${major}.${minor + 1}.0`; })();
       const pendingAt = phone => async page => {
-        // Settings → Plugins → Follow-up → General → Release notes, See all (as --notes-review's releaseNotesAt).
+        // Settings → Plugins → Follow-up → General → Updates → Release notes, See all (as --notes-review's releaseNotesAt).
         if (phone) await page.setViewportSize(PHONE);
         await page.goto(`${ORIGIN}/settings/hosts/${SERVER_ID}/plugins/follow-up/projects`);
         // The phone lists Follow-up's settings tabs first: open General, whose card holds Release notes.
@@ -5076,7 +5076,7 @@ async function shootAll({ shoot, seeded, plugin, home, cli, call }) {
           if (!scroller) { el.scrollIntoView({ block: "center" }); return; }
           scroller.scrollTop += el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - off;
         }, offset);
-        /** The phone's way in: Settings → General → Release notes, See all (as pendingAt, with no update out). */
+        /** The phone's way in: Settings → General → Updates → Release notes, See all (as pendingAt, with no update out). */
         const phoneNotes = async page => {
           await page.setViewportSize(PHONE);
           await page.goto(`${ORIGIN}/settings/hosts/${SERVER_ID}/plugins/follow-up/projects`);
@@ -5172,7 +5172,7 @@ async function shootAll({ shoot, seeded, plugin, home, cli, call }) {
           await page.getByText("What's new in Follow-up", { exact: true }).last().waitFor();
           await images(page);
         };
-        /** Settings → Plugins → Follow-up → General → Release notes, See all. */
+        /** Settings → Plugins → Follow-up → General → Updates → Release notes, See all. */
         const releaseNotesAt = vp => async page => {
           await page.setViewportSize(vp);
           await page.goto(`${ORIGIN}/settings/hosts/${SERVER_ID}/plugins/follow-up/projects`);
@@ -8184,13 +8184,8 @@ async function whatsNewReview({ shoot, seeded, plugin, home, cli, call }) {
   const serverId = (await fs.readFile(join(home, "server-id"), "utf8")).trim();
   const LABEL = "Show What's new after updates";
   const general = phone => async page => {
-    await page.goto(`${new URL(page.url()).origin}/settings/hosts/${serverId}/plugins/follow-up/projects`);
-    if (phone) {
-      await page.setViewportSize(PHONE);
-      const row = page.getByText("General", { exact: true }).filter({ visible: true });
-      await row.or(page.getByText(LABEL)).first().waitFor({ state: "visible" });
-      if (!(await page.getByText(LABEL).first().isVisible())) await row.first().click();
-    }
+    await openSettingsAt(page, "general", phone ? PHONE : DESKTOP);
+    await openSettingsFold(page, / versions · /);
     const label = page.getByText(LABEL).first();
     await label.waitFor();
     await label.evaluate(el => el.scrollIntoView({ block: "center" }));
@@ -8208,7 +8203,7 @@ async function whatsNewReview({ shoot, seeded, plugin, home, cli, call }) {
 /**
  * Invariant 198 (`install-scoped-reads-follow-the-installed-version`), end to end: a live update under an open web
  * client whose client code didn't change (an rc or beta becoming its stable). The app stays open across the update
- * (checked by a mark on window); What's new must open by itself on Home, and Settings → General → Release notes must
+ * (checked by a mark on window); What's new must open by itself on Home, and Settings → General → Updates → Release notes must
  * show the new version on top with its Installed tag. Invented versions and notes. Frames and `notes-after-update.json`
  * go to `--out`; fails when either surface still shows the old version's notes.
  */
@@ -8848,7 +8843,7 @@ try {
     await call("follow.set-onboarding", { action: "restart" });
   }
   // send-setup (invariant 260, send-to-paseo-setup-says-what-is-true): Send to Paseo's card in setup's step and in
-  // Settings → Connections → On pull requests, in each detected state: not installed, Install clicked (the real
+  // Settings → Connections → Works well with, in each detected state: not installed, Install clicked (the real
   // one-click path, installing scripts/send-to-paseo-stub.ts through FOLLOW_UP_SEND_TO_PASEO_SOURCE), installed and not
   // paired, working (the stub says paired) and installed but turned off in Paseo. Desktop and 390x844, light and dark.
   if (only.includes("send-setup")) {

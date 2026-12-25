@@ -690,7 +690,7 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
     1165.2; `shared/still-needed.ts`, `client/still-needed.tsx`). A task can wait weeks on purpose, so nothing drops one
     by itself, but a task nobody touched for weeks usually outlived its reason and keeps its workspace from finishing.
     An open task with no change for the setting's days (Settings → Agents → Ask about tasks
-    untouched for: 1 week, 2 weeks, 30 days, 60 days or Never; 2 weeks by default; the host document `questions`,
+    nobody touched for: 1 week, 2 weeks, 30 days, 60 days or Never; 2 weeks by default; the host document `questions`,
     `still_needed_after`) is quiet. Never turns it off like any other surface: no row, no task read
     (`stillNeededList` reads nothing), and tasks are left alone as before the setting. A change is any agent write (`updatedAt`: every status move goes through
     `update_obligation`), a new ask (`blockedAt`), a trigger that went out (`trigger.sentAt`), an outside wait
@@ -1064,7 +1064,7 @@ Agents: `finish_status` (read, `follow.finish-status`) lists ready workspaces an
 
 ### The weekly archive review
 
-Off for everyone until the developer picks a day and hour in Settings → Agents → Finished workspaces (or an agent
+Off for everyone until the developer picks a day and hour in Settings → Agents → Review finished workspaces (or an agent
 does, with `set_follow_settings archive_review`, on their ask). Off means no row, no read, no agent and no tools
 (`review-ships-off`, invariant 1223.4); an update or a second host with no choice of its own writes nothing. The hour is
 on the developer's clock, the one the morning brief and Compass use.

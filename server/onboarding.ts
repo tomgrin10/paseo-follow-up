@@ -9,7 +9,7 @@ import { cacheAge } from "../shared/cache-age";
 /**
  * Getting started's progress, in `onboarding.json` beside state.json. Created the first time the worker starts with
  * this version: a host with any Follow-up data already on disk is an existing install and is never shown the flow
- * unless the developer asks (Settings → Set up Follow-up again). Resumes from the saved step after a reload.
+ * unless the developer asks (Settings → General → Set up Follow-up again). Resumes from the saved step after a reload.
  */
 export class OnboardingStore {
   private tail: Promise<unknown> = Promise.resolve();

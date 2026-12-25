@@ -733,7 +733,7 @@ pages"). One component, `client/paged-list.tsx`: `usePagedList` returns the rows
 - **Every adopter**: Activity (timeline and questions), Agent's tasks, Messages to the agent, Needs you (items and
   question cards), Pull requests (stacks, 10 a page, and each stack's rows), held merges, other agents, Catch up's
   rail, Done while you were away, Settings → Agents (projects, workspaces, repositories, PR statistics),
-  Reviewers (repositories, the default's chips), New work (rules, learned teams, bases), Compass's sources and
+  Reviewers (repositories, the default's chips), Dispatch (rules, learned teams, bases), Compass's sources and
   servers, the queue screen and Nobody's on it, What's new (5 versions a page; a preview's bullets), PR stats
   (people, a person's PRs and reviews) and onboarding's workspaces. Linked items stay whole: the store keeps at most
   50. `tests/paged-lists.test.ts` fails on a "Show all" or "Show N more" that draws every row anywhere else.

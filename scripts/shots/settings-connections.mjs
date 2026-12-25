@@ -4,6 +4,7 @@
 // Checks: no sideways scroll, and no service in both lists. Every name is invented. Writes settings-connections.json.
 import * as fs from "node:fs/promises";
 import { join } from "node:path";
+import { keepSettings } from "../keep-settings.mjs";
 
 /** The screenshot script's helpers and run state (scripts/screenshots.mjs `kit`), set before the scene runs. */
 let kit;
@@ -13,7 +14,7 @@ export default {
   review: true,
   traits: ["compass-claude"],
   init: k => { kit = k; },
-  run: ctx => connectionsShots(ctx),
+  run: ctx => keepSettings(ctx.call, () => connectionsShots(ctx).finally(() => fs.rm(join(ctx.home, "sources-fixture.json"), { force: true }))),
 };
 
 async function connectionsShots({ shoot, call, home, out }) {

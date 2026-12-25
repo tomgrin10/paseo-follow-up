@@ -254,13 +254,14 @@ Settings → Dispatch has four sections. It reads `follow.dispatch-actions` and 
 opens and never polls; every change goes through `follow.set-dispatch-actions` and `follow.set-dispatch-settings`, the
 RPCs the agent tools `set_dispatch_actions` and `set_dispatch_settings` run.
 
-- **Actions**: every action in Dispatch's order, with its key (⌘↵, ⌥↵ and ⌥⇧↵ for the first three shown for an issue, Ctrl and Alt off a Mac), "PRs
-  only", "Edited" or "Added by an agent". Each row moves up or down and shows or hides; an edited built-in has Reset to
-  built-in, an added one has Delete (asked twice). Reset all to built-in restores the shipped list.
-- **Where work goes**: the no-team rule ("The project you used last" or "Ask which project"), each team's rule (change
-  it or remove it), Add a rule (a team key and a project), and each team whose history points at one project without a
+- **What it offers, in this order**: every action in Dispatch's order, with its key (⌘↵, ⌥↵ and ⌥⇧↵ for the first three shown for an issue, Ctrl and Alt off a Mac), "PRs
+  only", "Edited" or "Added". Each row drags to its place and shows or hides; open, it has Move up, Move down, and Reset to
+  built-in for an edited built-in or Delete (asked twice) for an added one. Reset all to built-in restores the shipped list.
+- **Where work goes**: the no-team rule ("The project I used last" or "Ask which project"), each team's rule (change
+  it or remove it), A Linear team (adds a rule: a team key and a project), and each team whose history points at one project without a
   rule, offered as "Make it a rule".
-- **Bases**: the base branch per project that can take a worktree; empty is the repository's default branch.
+- **New branches start from**: a base branch per project that can take a worktree, each project with one of its own on a row, Another
+  project to add one; the rest start from the repository's default branch.
 - **Its sidebar row** switches in Settings → Display → Sidebar, where the last line points; there, while it's on,
   the section's info tip says how to hide Paseo's own New workspace row ([below](#paseos-new-workspace)). Agents: `set_display`.
 

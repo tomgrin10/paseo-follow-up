@@ -214,7 +214,7 @@ export const obligationSchema = lazySchema(() => z.object({
   /** Background the task carries for whoever works it: Make a task from Your questions puts the question and its answer here. */
   note: z.string().max(2000).optional(),
   /**
-   * A plugin report delivered to this workspace (Settings -> General -> Developer, invariants 470 and 471): the same
+   * A plugin report delivered to this workspace (Settings -> General -> Help, invariants 470 and 471): the same
    * bug's fingerprint (kind and title), the local file holding every occurrence's full record, and how many came in.
    */
   report: z.object({ fingerprint: z.string().max(64), file: z.string().max(4096), occurrences: z.number().int().positive(), lastAt: z.string() }).optional(),
@@ -566,17 +566,17 @@ export const stateSchema = lazySchema(() => z.object({
   migrations: z.array(z.string()).optional(),
   /**
    * Days without a user message to the main agent before a followed workspace goes dormant and its repairs wait for the
-   * developer's Send (Q177; Settings -> Agents -> Advanced). Absent means 3.
+   * developer's Send (Q177; Settings -> Agents -> What Follow-up does by itself). Absent means 3.
    */
   activeWindowDays: z.number().int().min(1).max(60).optional(),
-  /** Invariant 133: the most Auto-send turns running at once, machine-wide (Settings -> Agents -> Advanced). Absent means 2. */
+  /** Invariant 133: the most Auto-send turns running at once, machine-wide (Settings -> Agents -> What Follow-up does by itself). Absent means 2. */
   maxAutoSends: z.number().int().min(1).max(10).optional(),
   /** The weekly archive review's day and hour (Settings -> Agents). Absent means Off; only the developer's choice writes it. */
   archive_review: archiveReviewSettingSchema.optional(),
   /** Workspaces whose auto-send the active-scope migration turned off; it turns back on when they become active. */
   autoSendsParked: z.array(idSchema).optional(),
   /**
-   * Settings -> General -> Developer: the workspace on this host Follow-up's reports go to instead of GitHub issues
+   * Settings -> General -> Help: the workspace on this host Follow-up's reports go to instead of GitHub issues
    * (invariant 470). Absent: GitHub. A workspace no longer followed, or archived, reads as GitHub.
    */
   reportWorkspaceId: idSchema.optional(),

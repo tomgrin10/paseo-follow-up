@@ -11,7 +11,7 @@ export default {
 };
 
 /**
- * own-repos (Workflows, own-repos-are-opt-in): Settings → Pull requests → Shipping PRs with the rule giving your own
+ * own-repos (Workflows, own-repos-are-opt-in): Settings → Pull requests → How they ship with the rule giving your own
  * repositories Agent merges (the fake gh signed in as dana-dev): the Workflows list with Agent merges open, New
  * repositories (the rule) naming the account, and each repository's workflow picker, dana-dev/notes on Agent merges
  * "Your own repo, by the rule" and example/app on Team review. Desktop and phone, light and dark. Fails when a row
