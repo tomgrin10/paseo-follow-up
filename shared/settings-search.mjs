@@ -19,6 +19,9 @@ import { SETTINGS_INDEX_CATEGORIES } from "./settings-index.mjs";
  * fails when an id here no longer exists, so a renamed setting can't leave its words behind.
  */
 export const SYNONYMS = {
+  "new.what-it-offers-in-this-order": "dispatch actions create pr plan investigate reorder hide",
+  "new.where-work-goes": "linear team rules routing project",
+  "new.new-branches-start-from": "base bases branch worktree",
   "general.language.show-follow-up-in": "language locale translation",
   "general.how-follow-up-updates": "auto-update upgrade version install",
   "general.how-follow-up-updates.when-a-new-version-is-out": "auto-update automatic upgrade install",

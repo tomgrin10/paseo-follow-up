@@ -6,7 +6,7 @@ import { join } from "node:path";
 /** The screenshot script's helpers and run state (scripts/screenshots.mjs `kit`), set before the scene runs. */
 let kit;
 /** Each page and the last thing it draws. */
-const PAGES = [["general", "Developer"], ["connections", "Works well with"], ["agents", "Usage"], ["prs", "Statistics"], ["new", "Bases"], ["display", "New, still changing"]];
+const PAGES = [["general", "Developer"], ["connections", "Works well with"], ["agents", "Usage"], ["prs", "Statistics"], ["new", "New branches start from"], ["display", "New, still changing"]];
 
 export default {
   names: ["settings-pages"],

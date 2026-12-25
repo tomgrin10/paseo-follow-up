@@ -42,9 +42,6 @@ export const SIDEBAR_CARD_ROWS = [
  */
 export const MARKED_ROWS = SIDEBAR_CARD_ROWS.map(r => r.id).filter(id => id !== "follow-up-overview");
 
-/** Settings → Pull requests' pointer to its row's switch (one switch per row, invariant 332). */
-export const ROW_POINTER = "Its sidebar row, with Follow-up's other rows, is in Settings → Display → Sidebar.";
-
 /** Paseo's Settings → Sidebar lists plugin rows by title alone; the title names whose row it is. */
 export const ownedTitle = (name: string) => `Follow-up: ${name}`;
 

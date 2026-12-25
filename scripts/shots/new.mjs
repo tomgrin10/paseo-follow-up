@@ -267,8 +267,10 @@ async function newShots({ shoot, call, out, home, billing }) {
         await openSettingsAt(page, "new", vp);
         await page.getByText("Where work goes", { exact: true }).filter({ visible: true }).first().waitFor();
         await page.getByText("Create PR", { exact: true }).filter({ visible: true }).first().waitFor();
-        check(`${theme} ${device}: Settings → New work lists the actions with their keys`, await page.getByText("⌥↵", { exact: true }).filter({ visible: true }).count() > 0);
-        check(`${theme} ${device}: an added action says so`, await page.getByText("Try elsewhere", { exact: true }).filter({ visible: true }).count() > 0 && await page.getByText("Added", { exact: true }).filter({ visible: true }).count() > 0);
+        // The keys are a computer's, written its way; a phone's rows show none.
+        if (device === "desktop") check(`${theme} ${device}: Settings → New work lists the actions with their keys`, await page.getByText("Alt ↵", { exact: true }).filter({ visible: true }).count() > 0);
+        check(`${theme} ${device}: an added action says so`, await page.getByText("Try elsewhere", { exact: true }).filter({ visible: true }).count() > 0 && await page.getByText(/(^| · )Added$/).filter({ visible: true }).count() > 0);
+        await kit.openSettingsFold(page, /^A Linear team$/);
         // A name is never cut: Add a rule's "Pick a project" shows whole (it once rendered "Pi…" squeezed beside the key).
         const pick = page.getByText("Pick a project", { exact: true }).filter({ visible: true }).first();
         check(`${theme} ${device}: Add a rule's project select shows "Pick a project" whole`, await pick.evaluate(el => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().width >= 60).catch(() => false));
@@ -284,8 +286,9 @@ async function newShots({ shoot, call, out, home, billing }) {
         await call("follow.set-dispatch-actions", { change: { op: "upsert", action: { ...edit, instructions: pr.instructions + "\nRun the linter before the PR." } } });
         await page.setViewportSize(vp);
         await openSettingsAt(page, "new", vp);
+        await kit.openSettingsRow(page, "Create PR"); await kit.openSettingsRow(page, "Try elsewhere"); await kit.openSettingsFold(page, /^A Linear team$/);
         await page.getByText("Reset to built-in", { exact: true }).filter({ visible: true }).first().waitFor();
-        check(`${theme} ${device}: an edited built-in says Edited and offers Reset`, await page.getByText("Edited", { exact: true }).filter({ visible: true }).count() > 0);
+        check(`${theme} ${device}: an edited built-in says Edited and offers Reset`, await page.getByText(/(^| · )Edited$/).filter({ visible: true }).count() > 0);
         await page.getByRole("button", { name: "Delete", exact: true }).filter({ visible: true }).first().click();
         check(`${theme} ${device}: Delete asks in place`, await page.getByRole("button", { name: "Keep it", exact: true }).filter({ visible: true }).count() > 0);
         await page.getByRole("textbox", { name: "Team key" }).filter({ visible: true }).first().fill("ops");

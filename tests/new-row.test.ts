@@ -73,10 +73,10 @@ test("off still leaves Dispatch reachable: Home's + New, ⌘K and the key open i
   const display = await readFile(join(root, "client/display.tsx"), "utf8"), page = await readFile(join(root, "client/new-settings.tsx"), "utf8");
   // Never while Dispatch is off (it would recommend what isn't there). The tip also says where the order is set.
   assert.match(display, /const dispatchOn = useFeatureOn\("dispatch"\)/);
-  assert.match(display, /inTheSidebar"\)\} info=\{\[tr\("app\.sidebarRows\.info"\), tr\("app\.sidebarRows\.paseoOrder"\), dispatchOn && values\.enable_new_sidebar_row !== false && tr\("app\.sidebarRows\.paseoNewRow"/);
-  assert.match(english("app.sidebarRows.paseoOrder"), /To reorder these rows.*Paseo Settings → Sidebar/);
+  assert.match(display, /inTheSidebar"\)\} info=\{!dispatchOn \|\| values\.enable_new_sidebar_row === false \? tr\("app\.sidebarRows\.info"\) : `[^`]*tr\("app\.sidebarRows\.paseoNewRow"/);
+  assert.match(english("app.sidebarRows.info"), /To reorder these rows.*Paseo Settings → Sidebar/);
   assert.match(english("app.sidebarRows.paseoNewRow", { dispatch: NEW_NAME }), /Paseo Settings → Sidebar → Header/);
-  assert.match(page, /ROW_POINTER/); assert.doesNotMatch(page, /enable_new_sidebar_row|useNewRowSetting/);
+  assert.doesNotMatch(page, /enable_new_sidebar_row|useNewRowSetting/);
 });
 
 /**

@@ -20,7 +20,7 @@
      `enable_dispatch` and `enable_compass`; never a second switch for one feature). Its settings and records are kept
      and on again restores them. Every gate asks the switch through the registry (`gate("<feature>:<what>")` on the
      worker, `useFeatureOn` on a screen), live without a reload. Settings (the first card of the feature's section, the
-     rest muted under it), the usage page and the agent action `set_feature` (planned and confirmed) write through one
+     rest drawn only while it is on), the usage page and the agent action `set_feature` (planned and confirmed) write through one
      RPC, `follow.set-feature`. `follow.features`'s contract takes its ids and categories from the registry
      (`FEATURE_IDS`, `FEATURE_CATEGORIES`), never a list of its own: a hand-written category enum missed Pull requests'
      "following", and the screens' read failed its own schema on every call (2026-12-09,

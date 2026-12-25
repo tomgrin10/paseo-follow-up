@@ -195,9 +195,7 @@ export default texts(() => ({
         "Shown when Paseo refused that switch; followed by Paseo's picker location in an emphasized span, then a full stop. Keep the trailing space."],
       followUpIsYourSidebarNow: ["Follow-up is your sidebar now.",
         "Shown after \"Use Follow-up's view\" worked; followed by the line on switching back."],
-      paseoOrder: ["To reorder these rows, or hide one on this device only: Paseo Settings → Sidebar.",
-        "Settings → Display → Sidebar, in the section's info tip after what the rows are. Paseo's own Sidebar settings reorder or hide a row on this device."],
-      info: ["Follow-up's rows at the top of Paseo's sidebar, the same on every device. A row you switch off goes; what it opens stays on Home and in ⌘K.",
+      info: ["Follow-up's rows at the top of Paseo's sidebar, the same on every device. A row you switch off goes; what it opens stays on Home and in ⌘K. To reorder these rows, or hide one on this device only: Paseo Settings → Sidebar.",
         "Information beside In the sidebar in Display settings; explains that hiding a sidebar row leaves its destination accessible on Home and in Command Center."],
     },
     live: {

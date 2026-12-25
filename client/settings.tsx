@@ -206,7 +206,7 @@ export function FollowSettings({ theme, layout, host, openSetup, openReport, ope
     : category === "reviewers" ? <PullRequestsCategory theme={theme} compact={compact} openConnections={() => go("brief")} />
     : category === "agents" ? <AgentsCategory theme={theme} compact={compact} openUsage={openUsage} />
     : category === "brief" ? <ConnectionsCategory theme={theme} compact={compact} />
-    : category === "new" ? <NewWorkCategory theme={theme} compact={compact} openAgents={() => go("agents")} />
+    : category === "new" ? <NewWorkCategory theme={theme} compact={compact} />
     : <DisplaySections theme={theme} compact={compact} />;
   // Phones: the shared gutter and the bottom inset (the gesture bar), like every other Follow-up surface.
   const page = { padding: compact ? space(true).gutter : 24, gap: 18, maxWidth: 720, width: "100%" as const, alignSelf: "center" as const, paddingBottom: 40 };
