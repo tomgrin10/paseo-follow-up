@@ -733,8 +733,12 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
     reads and routes as before, and "later" is sent as an answer.
   - **A repair goes to the PR's own agent** (`a-repair-goes-to-the-prs-agent`; `shared/owner-repairs.ts` the rule,
     `server/owner-repairs.ts` the queue kind `pr-repair`). A PR's own agent (`prAgents`) is the `workingAgentId` of the
-    one open handed-off task whose agents, it or one linked to the task, registered the PR; a task that only lists the
-    PR in `afterPrs` may just wait for it. What Auto-send would send the main agent about that PR goes to that agent
+    one open handed-off task whose agents, it or one linked to the task, registered the PR, or opened it when
+    the main agent registered it or nobody did; a task that only lists the PR in `afterPrs` may just wait for it. Who
+    opened it comes from the turn's end (`server/submissions.ts` `noteOpened`): only for an agent of an open handed-off
+    task, its ended turn is read once, and the PRs its own finished `gh pr create`, `gt submit` (those it created) or
+    `glab mr create` printed are kept on the task (`Obligation.opened`, the newest 50). A PR opened another way, or whose
+    checks fail before that turn ends, goes by who registered it. What Auto-send would send the main agent about that PR goes to that agent
     instead, in whatever workspace it runs, once it is free by the main agent's own rule (Q96 = A: its turn, its own job
     while Wait for background jobs is on, a permission prompt, a Guard pause; never agents it awaits): `planOwnerRepairs` keeps it on
     `Workspace.ownerRepairs` (queued, sending, sent, then done or returned), and `tasksFor` leaves those conditions out
