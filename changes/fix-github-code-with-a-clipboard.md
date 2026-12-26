@@ -1,0 +1,1 @@
+- Signing in to GitHub from Settings shows the one-time code with GitHub CLI 2.101 and newer too, where it was missed on a computer with a clipboard.
