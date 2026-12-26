@@ -81,7 +81,7 @@ import { agentOpenWork, agentOpenWorkRpc, turnsGoOut } from "./shared/agent-open
 import { LogRing } from "./server/report-issue/diagnostics";
 import { followUpReporter } from "./server/report-issue-adapter";
 import { reportDestinationView, reportTarget } from "./server/report-local";
-import { githubApi } from "./server/github-api";
+import { githubApi, hasKeyring } from "./server/github-api";
 import { githubSetup } from "./server/github-setup";
 import { GithubSignIn } from "./server/github-signin";
 import { GithubOffError, githubOffText } from "./shared/github-setup";
@@ -5190,6 +5190,7 @@ export default function contribute(host: PluginServerContext) {
       const user = await githubApi().restAs(listed[0] ?? null, "user") as { login?: unknown } | null;
       return { login: listed.length ? listed.join(", ") : typeof user?.login === "string" ? user.login : "" };
     },
+    keyring: () => hasKeyring(),
     glab: () => glabSetupStatus(),
     catalog: () => providerCatalog.read(),
     use: async () => {

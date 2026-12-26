@@ -4,6 +4,7 @@
 // tokens are invented) and no login of this computer is read. 1440 light and dark, and the phone.
 // --only github-signin-variable: the same section when GitHub refuses a GH_TOKEN Paseo was started with.
 // --only github-signin-locked: the same section, and the Pull requests page's row, when gh gives no token (a locked keyring).
+// --only github-signin-no-keyring: the same when Paseo has no session bus, so gh can't reach the keyring at all.
 // Checks: no sideways scroll, no token on the page, no sign-in before a press. Writes github-signin.json, with the
 // pixels of what each shot is about, so scripts can draw a box around it.
 import * as fs from "node:fs/promises";
@@ -14,6 +15,8 @@ import { join } from "node:path";
 let kit;
 let gh = null;
 const GOOD = "invented-good-token", OLD = "invented-refused-token", CODE = "ACME-1234";
+/** The scene in which gh gives no token: its shots are named after it. */
+const silentGh = () => ["locked", "no-keyring"].find(n => kit.only.includes(`github-signin-${n}`));
 const active = () => kit?.only?.some(n => n.startsWith("github-signin"));
 
 /** gh as the scene sets it: `login` is on, refused or signed-out; `next` is what the next sign-in does. It starts on: the seed's PRs are read first. */
@@ -38,7 +41,7 @@ setInterval(() => {
 `;
 
 export default {
-  names: ["github-signin", "github-signin-variable", "github-signin-locked"],
+  names: ["github-signin", "github-signin-variable", "github-signin-locked", "github-signin-no-keyring"],
   review: true,
   traits: ["seed-audit-billing-email"],
   init: k => { kit = k; },
@@ -61,7 +64,9 @@ export default {
     });
     await new Promise(done => server.listen(0, "127.0.0.1", done));
     gh = { path, set, refuse: () => { refuse = true; }, revoke: () => { good = false; }, runs: async () => (await fs.readFile(join(dir, "runs"), "utf8").catch(() => "")).split("\n").filter(Boolean).length, close: () => { server.closeAllConnections(); server.close(); } };
-    return { FOLLOW_UP_GH_BIN: path, FOLLOW_UP_GITHUB_API: `http://127.0.0.1:${server.address().port}`, ...(kit.only.includes("github-signin-variable") ? { GH_TOKEN: OLD } : {}) };
+    return { FOLLOW_UP_GH_BIN: path, FOLLOW_UP_GITHUB_API: `http://127.0.0.1:${server.address().port}`, ...(kit.only.includes("github-signin-variable") ? { GH_TOKEN: OLD } : {}),
+      // A session bus address nobody listens on: Paseo has one, and nothing of this computer is reached.
+      ...(silentGh() === "locked" ? { DBUS_SESSION_BUS_ADDRESS: "unix:path=/nonexistent/github-signin-bus" } : {}) };
   },
   run: ctx => active() ? signInShots(ctx) : undefined,
 };
@@ -77,7 +82,7 @@ async function signInShots({ shoot, call, out, seeded, billing }) {
     return boxes;
   };
   const each = async (name, marks, open, before) => {
-    for (const [device, vp, themes] of [["1440", DESKTOP, ["light", "dark"]], ["phone", PHONE, kit.only.includes("github-signin-locked") ? ["light", "dark"] : ["dark"]]]) for (const theme of themes) {
+    for (const [device, vp, themes] of [["1440", DESKTOP, ["light", "dark"]], ["phone", PHONE, silentGh() ? ["light", "dark"] : ["dark"]]]) for (const theme of themes) {
       const shot = `github-signin-${name}-${device}-${theme}`;
       await before?.();
       await shoot(shot, vp, theme, async page => {
@@ -106,12 +111,14 @@ async function signInShots({ shoot, call, out, seeded, billing }) {
   try {
     gh.refuse();
     if (kit.only.includes("github-signin-variable")) { await ask("check"); await state("variable", "github-variable"); if (await gh.runs()) fail("github-signin: signed in over a GH_TOKEN"); return; }
-    if (kit.only.includes("github-signin-locked")) {
+    const silent = silentGh();
+    if (silent) {
       await gh.set("login", "locked"); gh.revoke(); // the token the worker kept from its start no longer works: it asks gh for one
-      if ((await ask("check")).login !== "no-token") fail("github-signin: a gh that gives no token wasn't noticed");
-      await state("locked", "github-no-token");
-      const said = page => visible(page.getByText("The GitHub CLI didn't hand over its login", { exact: true }));
-      await each("locked-pull-requests-page", [said], async (page, vp) => { await openSettingsAt(page, "prs", vp); await said(page).waitFor({ timeout: 60_000 }); });
+      const said = await ask("check");
+      if (said.login !== "no-token" || said.keyring !== (silent === "locked")) fail("github-signin: a gh that gives no token wasn't noticed");
+      await state(silent, "github-no-token");
+      const title = page => visible(page.getByText("The GitHub CLI didn't hand over its login", { exact: true }));
+      await each(`${silent}-pull-requests-page`, [title], async (page, vp) => { await openSettingsAt(page, "prs", vp); await title(page).waitFor({ timeout: 60_000 }); });
       if (await gh.runs()) fail("github-signin: signed in over a login gh didn't hand over");
       return;
     }

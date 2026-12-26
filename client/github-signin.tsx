@@ -70,7 +70,7 @@ export function GithubSignIn({ theme, compact, place, children }: { theme: Theme
   const start = () => act.mutate("start");
   /** One state: what is so, and its button. */
   const row = (id: string, words: { title?: string; hint: string }, button: { title: string; press: () => void; icon?: "ExternalLink"; primary?: boolean } | null, more?: { title: string; press: () => void }) =>
-    <Row {...look} title={title} mark={mark} testID={`github-${id}`} tone={words.title ? "warn" : null} line={words.title ? `${words.title}. ${words.hint}` : words.hint} wide={!!button && !!more} controls={(button || more) && <>
+    <Row {...look} title={title} mark={mark} testID={`github-${id}`} tone={words.title ? "warn" : null} line={words.title ? `${words.title}. ${words.hint}` : words.hint} wide={!!more} controls={(button || more) && <>
       {more && <Button theme={theme} compact={compact} title={more.title} loading={act.isPending || v.looking} onPress={more.press} />}
       {button && <View testID="github-action"><Button theme={theme} compact={compact} kind="primary" icon={button.icon} title={button.title} loading={act.isPending && button.press === start} onPress={button.press} /></View>}
     </>} />;
@@ -79,7 +79,7 @@ export function GithubSignIn({ theme, compact, place, children }: { theme: Theme
     if (starting) return <Row {...look} title={title} mark={mark} testID="github-starting" line={tr("githubSignIn.starting")} controls={<Spinner color={c.foregroundMuted} size={14} label={tr("githubSignIn.starting")} />} />;
     if (step?.state === "code" && step.code) return <><Row {...look} title={title} mark={mark} line={tr("githubSignIn.enter")} /><SubBody {...look}><Code theme={theme} compact={compact} code={step.code} minutes={step.minutes ?? 1} computer={computer} busy={act.isPending} cancel={() => act.mutate("cancel")} /></SubBody></>;
     if (v.login === "missing") return row("missing", { title: tr("githubSignIn.missing"), hint: tr("githubSignIn.missingHint", { computer }) }, { title: tr("githubSignIn.install"), icon: "ExternalLink", press: () => openLinkQuietly(GITHUB_CLI_URL) }, check);
-    if (v.login === "no-token") return row("no-token", { title: tr("githubSignIn.noToken"), hint: tr("githubSignIn.noTokenHint", { computer }) }, null, check);
+    if (v.login === "no-token") return row("no-token", { title: tr("githubSignIn.noToken"), hint: v.keyring ? tr("githubSignIn.noTokenHint", { computer }) : tr("githubSignIn.noKeyringHint", { computer }) }, null, check);
     if (v.login === "variable") return row("variable", { title: tr("githubSignIn.variable"), hint: tr("githubSignIn.variableHint", { computer }) }, null);
     if (step?.state === "expired") return row("expired", { title: tr("githubSignIn.expired"), hint: tr("githubSignIn.expiredHint") }, again);
     if (step?.state === "denied") return row("denied", { title: tr("githubSignIn.denied"), hint: tr("githubSignIn.deniedHint") }, again);

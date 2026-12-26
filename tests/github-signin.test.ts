@@ -10,7 +10,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
-import { GithubAuthError, ghAccountToken, ghTokens, httpApi } from "../server/github-api";
+import { DEAD_BUS, GithubAuthError, ghAccountToken, ghTokens, hasKeyring, httpApi } from "../server/github-api";
 import { Github } from "../server/github";
 import { GithubSetup, type SetupState } from "../server/github-setup";
 import { DONE_MS, GithubSignIn, LOOK_AGAIN_MS, ghEnded, ghWhy } from "../server/github-signin";
@@ -25,12 +25,12 @@ const FIRST = `! First copy your one-time code: ${CODE}\nOpen this URL to contin
 const OFF: SetupState = { on: false, off: "signed-out" }, ON: SetupState = { on: true, explicit: false };
 
 /** `works`: the accounts GitHub accepts ("" is gh's active one); `silent`: those gh gives no token for; `net: false`: GitHub can't be reached. */
-function rig(o: { state?: SetupState; works?: string[]; silent?: string[]; accounts?: string[]; net?: boolean; env?: NodeJS.ProcessEnv; computer?: string } = {}) {
+function rig(o: { state?: SetupState; works?: string[]; silent?: string[]; accounts?: string[]; net?: boolean; env?: NodeJS.ProcessEnv; computer?: string; keyring?: boolean } = {}) {
   const r = { state: o.state ?? OFF, works: o.works ?? [], net: o.net ?? true, now: 1_700_000_000_000, asked: 0, forgotten: 0, on: 0, runs: [] as { bin: string; args: string[]; env: NodeJS.ProcessEnv; say(text: string): void; end(code: number): void; killed: boolean }[] };
   const signIn = new GithubSignIn({
     setup: { current: async () => r.state, check: async () => r.state, binary: () => "/fake/gh" },
     api: { accounts: async () => o.accounts ?? [], forget: () => { r.forgotten++; }, restAs: async account => { r.asked++; if (!r.net) throw new Error("fetch failed"); if (o.silent?.includes(account ?? "")) throw new GithubAuthError("No GitHub token", true); if (!r.works.includes(account ?? "")) throw new GithubAuthError("GitHub refused the token (HTTP 401)"); return {}; } },
-    computer: () => o.computer ?? null, onSignedIn: () => { r.on++; }, env: o.env ?? { PATH: "/fake" }, now: () => r.now,
+    computer: () => o.computer ?? null, onSignedIn: () => { r.on++; }, env: o.env ?? { PATH: "/fake" }, now: () => r.now, keyring: () => o.keyring ?? true,
     start: (bin, args, env) => {
       const child = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough(), kill: () => { run.killed = true; child.emit("close", null); } });
       const run = { bin, args, env, killed: false, say: (text: string) => void child.stderr.write(text), end: (code: number) => void child.emit("close", code) };
@@ -54,7 +54,7 @@ test("github sign-in: nothing runs before the press; then gh's own sign-in, its 
   const looked = await r.known("check");
   assert.deepEqual([r.runs.length, looked.login, looked.step], [0, "signed-out", null]);
   const up = githubSignInSchema.parse(await r.press());
-  assert.deepEqual(up, { login: "signed-out", looking: false, computer: "dev-box", accounts: [], step: { state: "code", code: CODE, minutes: 15, login: null, why: null } });
+  assert.deepEqual(up, { login: "signed-out", looking: false, computer: "dev-box", accounts: [], keyring: true, step: { state: "code", code: CODE, minutes: 15, login: null, why: null } });
   const [run] = r.runs;
   // No scopes and no --git-protocol: gh asks for the least it takes, and leaves git's settings alone.
   assert.deepEqual([run!.bin, run!.args], ["/fake/gh", ["auth", "login", "--hostname", "github.com", "--web"]]);
@@ -89,6 +89,19 @@ test("github sign-in: a login that works is never touched, whichever account it 
     const r = rig(given);
     assert.deepEqual([(await r.refusedPress()).login, r.runs.length], [login, 0], name);
   }
+});
+
+test("github sign-in: a login not handed over says whether Paseo can reach the computer's keyring at all", async () => {
+  const bus = "unix:path=/fake/bus";
+  for (const [env, platform, reach] of [[{ DBUS_SESSION_BUS_ADDRESS: bus }, "linux", true], [{}, "linux", false], [{ DBUS_SESSION_BUS_ADDRESS: "" }, "linux", false],
+    [{ DBUS_SESSION_BUS_ADDRESS: "disabled:" }, "linux", false], [{ DBUS_SESSION_BUS_ADDRESS: DEAD_BUS }, "linux", false], [{}, "darwin", true], [{}, "win32", true]] as const)
+    assert.equal(hasKeyring(env, platform), reach, `${platform} ${JSON.stringify(env)}`);
+  for (const keyring of [true, false]) {
+    const view = await rig({ state: ON, silent: [""], accounts: ["alice"], keyring }).known();
+    assert.deepEqual([view.login, view.keyring], ["no-token", keyring]);
+  }
+  const { keyring: _, ...older } = rig().signIn.view();
+  assert.equal(githubSignInSchema.parse(older).keyring, true, "a worker that doesn't say");
 });
 
 test("github sign-in: a gh that stops answering is not a refusal; signed out and refused are still told apart", async () => {

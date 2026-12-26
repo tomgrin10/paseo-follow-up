@@ -88,6 +88,8 @@ export type CheckDeps = {
   /** `gh api user --jq .login` on the daemon host. */
   /** GitHub on the host: the signed-in login, or why it is off (optional; never a failure). */
   gh: () => Promise<GhResult>;
+  /** Whether gh, run from here, can reach the computer's keyring; absent means it can. */
+  keyring?: () => boolean;
   /** GitLab on the host (`glab auth status`): signed in, or why not. Optional; absent means no GitLab row. */
   glab?: () => Promise<GlabResult>;
   catalog: () => Promise<{ providers: ProviderInfo[]; error: string | null } | null>;
@@ -116,7 +118,7 @@ export class ReadinessChecks {
       let result: GhResult;
       try { result = await this.deps.gh(); }
       catch (error) { result = classifyGhError(error); }
-      return [ghCheck(result)];
+      return [ghCheck(result, this.deps.keyring?.())];
     };
     const glab = async (): Promise<Check[]> => this.deps.glab ? [glabCheck(await this.deps.glab().catch(() => ({ error: "missing" as const })))] : [];
     const providers = async (): Promise<Check[]> => providerChecks(await this.deps.catalog().catch(e => ({ providers: [], error: e instanceof Error ? e.message : String(e) })), await this.deps.use().catch(() => ({})));

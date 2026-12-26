@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { cacheAge } from "../shared/cache-age";
 import { GithubOffError, isGithubOff } from "../shared/github-setup";
 import { GITHUB_CODE_MS, type GithubLogin, type GithubSignInView, type GithubStep } from "../shared/github-signin";
-import { DEAD_BUS, GithubAuthError, type AccountReads } from "./github-api";
+import { DEAD_BUS, GithubAuthError, hasKeyring, type AccountReads } from "./github-api";
 import type { GithubSetup } from "./github-setup";
 
 /**
@@ -30,6 +30,8 @@ type Deps = {
   /** GitHub just came on: read the PRs now. */
   onSignedIn?: () => void;
   env?: NodeJS.ProcessEnv;
+  /** Whether gh, run from here, can reach the computer's keyring. */
+  keyring?: () => boolean;
   now?: () => number;
   start?: (bin: string, args: string[], env: NodeJS.ProcessEnv) => Child;
   /** gh's host; a test signs in to its own. */
@@ -105,7 +107,7 @@ export class GithubSignIn {
     if (this.step?.state === "done" && (login !== "on" || cacheAge(this.now(), this.doneAt) >= DONE_MS)) this.step = null;
     const left = this.until - this.now();
     const now = this.step?.state === "code" ? { ...this.step, minutes: Math.max(1, Math.ceil(left / 60_000)) } : this.step;
-    return { login, looking: login === null || this.checking !== null, computer: this.d.computer?.() ?? null, accounts: login === "on" ? this.names : [], step: now };
+    return { login, looking: login === null || this.checking !== null, computer: this.d.computer?.() ?? null, keyring: (this.d.keyring ?? (() => hasKeyring(this.env)))(), accounts: login === "on" ? this.names : [], step: now };
   }
   /** Check again: asks gh and GitHub now; the answer says `looking` until they said. */
   check(): GithubSignInView {
