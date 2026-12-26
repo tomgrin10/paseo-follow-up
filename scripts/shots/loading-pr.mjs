@@ -19,7 +19,7 @@ export default {
  */
 /**
  * loading-pr (invariant 819): the two Pull requests settings that drew a bare spinner or a "…" line, held loading by
- * withholding their reads past AfterDelay: the Settings → Pull requests category's PR statistics card,
+ * withholding their reads past AfterDelay: the Settings → Pull requests page's Statistics section,
  * its reviewer lists and the Turn on sheet while it counts the repository's PRs. 1440 and 390, light and dark. Run it on
  * the base commit too for the before shots.
  */

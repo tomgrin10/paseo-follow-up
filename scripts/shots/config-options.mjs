@@ -13,9 +13,8 @@ export default {
 };
 
 /**
- * More config options (`--only config-options`, off-means-fully-off): Settings → Display (In your chats, Where it
- * shows) and Settings → Agents (Summaries with its switch and cost), all on and then off; Billing retries' chat with
- * the panel docked beside it (desktop) and alone (phone) with the pill and the chat's cards on, then Cards in chats and
+ * More config options (`--only config-options`, off-means-fully-off): Settings → Display (Chats) and Settings → Agents (Summaries with its switch and cost), all on and then off; Billing retries' chat with
+ * the panel docked beside it (desktop) and alone (phone) with the pill and the chat's cards on, then Cards in the chat and
  * the pill off; the panel's Spec, agent and recovery card with and without its Summary row; Home's row menu with and
  * without Rewrite summary; and the new workspace view docked beside the chat, on and off. Desktop 1440 and 390, light and dark. Each off shot fails on what the switch should remove,
  * and every shot on sideways scroll.
@@ -102,7 +101,7 @@ async function configOptionShots({ shoot, call, seeded }) {
         await page.getByPlaceholder(/^(Message the agent|Message, @files)/).filter({ visible: true }).first().waitFor({ timeout: 60_000 });
         await page.waitForTimeout(2500);
         if (state === "on") { await pill(page).first().waitFor({ timeout: 30_000 }); if (!await cards(page).count()) throw new Error("cfg-chat-on: no Follow-up card in the chat"); }
-        else { if (await pill(page).count()) throw new Error("cfg-chat-off: the pill shows with it off"); if (await cards(page).count()) throw new Error(`cfg-chat-off: a Follow-up card shows with Cards in chats off: ${await cards(page).first().innerText()}`); }
+        else { if (await pill(page).count()) throw new Error("cfg-chat-off: the pill shows with it off"); if (await cards(page).count()) throw new Error(`cfg-chat-off: a Follow-up card shows with Cards in the chat off: ${await cards(page).first().innerText()}`); }
         await noSideways(page, "cfg-chat");
       });
       await shoot(`cfg-panel-${state}-${device}-${theme}`, size, theme, async page => {
@@ -129,7 +128,7 @@ async function configOptionShots({ shoot, call, seeded }) {
         // The view is drawn: its index rows, or on a phone the Overview's Needs-you card (invariant 343).
         await askPlace(page);
         if (state === "off" && await pill(page).count()) throw new Error("cfg-newview-off: the pill shows with it off");
-        if (state === "off" && await cards(page).count()) throw new Error("cfg-newview-off: a Follow-up card shows with Cards in chats off");
+        if (state === "off" && await cards(page).count()) throw new Error("cfg-newview-off: a Follow-up card shows with Cards in the chat off");
         if (await page.getByText(/^Summary$|Writing a summary/).filter({ visible: true }).count() && state === "off") throw new Error("cfg-newview-off: a Summary shows");
         await noSideways(page, "cfg-newview");
       });

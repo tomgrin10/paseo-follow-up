@@ -15,7 +15,7 @@ import { landedSettingsSchema, releaseSourceSchema, type LandedSettingsFile } fr
  * - `ranker`: AI priority, the ranker behind Home's Priority sort, a one-shot job.
  * - `overseer`: the long-lived Overseer agent in Paseo.
  * - `recovery`: the agent Follow-up starts to rebuild a workspace's tracking; "Same as main agent" by default.
- * - `dispatch`: "New work", the agent New starts for an action without its own; "Same as the Overseer" by default.
+ * - `dispatch`: "Dispatch", the agent Dispatch starts for an action without its own; "Same as the Overseer" by default.
  *
  * Every entry is optional and parsed on its own: a missing or invalid entry (or field) falls back to today's default,
  * so nothing changes for anyone who never opens the screen.

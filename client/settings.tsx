@@ -8,22 +8,21 @@ import { Text } from "./text";
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { useRoutedRpc as useRpc } from "./fleet";
 import { SettingsAction, SettingsCard, SettingsRow, SettingsSection, SettingsSelect, useToast } from "@getpaseo/plugin/client/ui";
-import { ADDS } from "./setup-dialog";
 import { openLink } from "./open-link";
 import { GithubSignInLink } from "./github-signin";
 import { DATA_ACCESS_URL } from "../shared/github-setup";
 import { ScrollView } from "./keyboard";
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { reportDestinationRpc, setReportDestinationRpc } from "../shared/contracts";
-import { bottomInset, space, text, type Theme } from "./kit";
+import { Button, bottomInset, space, text, type Theme } from "./kit";
 import { useOptimisticSetting } from "./optimistic-setting";
-import { DisplaySections, KeyboardSection, LanguageSection } from "./display";
+import { DisplaySections, LanguageAndKeys } from "./display";
 import { ConnectionsCategory } from "./connections";
 import { ReviewerSettings } from "./reviewers";
 import { agentSettingsKey } from "./agents";
 import { AgentsCategory, followKey } from "./agents-page";
 import { ShippingSettings } from "./shipping";
-import { RowsCard } from "./settings-rows";
+import { Lined, MoreRow, RowsCard, SubRow } from "./settings-rows";
 import { briefSettingsKey, briefSourcesKey } from "./morning-brief-settings";
 import type { SourcesView } from "../shared/brief-sources";
 import { briefSummary, type BriefSettingsView } from "../shared/morning-brief";
@@ -59,51 +58,48 @@ function PullRequestsCategory({ theme, compact, openConnections }: { theme: Them
 }
 
 /**
- * General: setup and the installed version with its release notes. Auto-update adds its Updates section here.
- * "Set up Follow-up again" is the first row, so it's on the first screen Settings opens on.
+ * General: updates, keys, and help. Setup is the first thing on the page while it isn't finished, and one of
+ * Help's rows after that.
  */
 function GeneralCategory({ theme, compact, setup, openReport, hostLabel }: { theme: Theme; compact: boolean; setup?: { entry: SetupEntry; open: () => void }; openReport?: () => void; hostLabel?: string }) {
-  const tr = useText();
+  const tr = useText(); const look = { theme, compact };
   return <>
-    {setup && <SettingsSection title={tr("settings.general.setup")}>
-      <SettingsCard><SettingsAction label={setup.entry.label} hint={setup.entry.hint} actionLabel={setup.entry.action} onPress={setup.open} /></SettingsCard>
-    </SettingsSection>}
-    <LanguageSection theme={theme} />
-    <KeyboardSection theme={theme} />
+    {setup?.entry.resume && <SettingsSection title={tr("settings.general.setup")}><RowsCard theme={theme}><SetupRow {...look} setup={setup} /></RowsCard></SettingsSection>}
     <UpdatesSections theme={theme} compact={compact} hostLabel={hostLabel} />
-    {/* What it changes and how to undo it (setup-says-what-it-changes, invariant 436): the welcome page's words, here for good. */}
-    <SettingsSection title={tr("settings.general.whatFollowUpChanges")} info={tr("settings.hints.undoLine")}>
-      <SettingsCard>
-        <SettingsRow label={tr("settings.general.toYourAgents")} hint={ADDS[0].line} />
-        <SettingsRow label={tr("settings.general.toYourChats")} hint={ADDS[1].line} />
-        <SettingsRow label={tr("settings.general.toYourPullRequests")} hint={ADDS[2].line} />
-        <SettingsAction label={tr("settings.general.dataAndAccess")} hint={tr("settings.general.exactlyWhatItReadsAndWritesAnd")} actionLabel={tr("settings.general.open")} onPress={() => void openLink(DATA_ACCESS_URL).catch(() => undefined)} />
-      </SettingsCard>
-    </SettingsSection>
-    {/* Report an issue (docs/report-issue.md): findable where people look for it, next to the version and release notes. */}
-    {openReport && <SettingsSection title={tr("settings.general.help")}>
-      <HelpCard openReport={openReport} />
-    </SettingsSection>}
-    <DeveloperSection />
+    <LanguageAndKeys theme={theme} compact={compact} />
+    <SettingsSection title={tr("settings.general.help")} info={tr("settings.hints.undoLine")}><RowsCard theme={theme}>
+      {setup && !setup.entry.resume && <SetupRow {...look} setup={setup} />}
+      {openReport && <ReportRow {...look} openReport={openReport} />}
+      {/* The welcome page's lines on what it changes (setup-says-what-it-changes, invariant 436) are in setup; this is the page that says all of it. */}
+      <SubRow {...look} lead label={tr("settings.general.readsAndChanges")} hint={tr("settings.general.exactlyWhatItReadsAndWritesAnd")}>
+        <Button {...look} icon="ExternalLink" title={tr("settings.general.read")} onPress={() => void openLink(DATA_ACCESS_URL).catch(() => undefined)} />
+      </SubRow>
+      <ReportsRow {...look} />
+    </RowsCard></SettingsSection>
   </>;
 }
 
+function SetupRow({ theme, compact, setup }: { theme: Theme; compact: boolean; setup: { entry: SetupEntry; open: () => void } }) {
+  const look = { theme, compact };
+  return <SubRow {...look} lead label={setup.entry.label} hint={setup.entry.hint}><Button {...look} kind={setup.entry.resume ? "primary" : "secondary"} title={setup.entry.action} onPress={setup.open} /></SubRow>;
+}
+
 const reportDestinationKey = ["follow-up", "report-destination"] as const;
-/** Help's Report an issue: its hint says where reports go, so local mode never promises a GitHub issue (invariant 470). */
-function HelpCard({ openReport }: { openReport: () => void }) {
+/** Report a problem: its hint says where reports go, so local mode never promises a GitHub issue (invariant 470). */
+function ReportRow({ openReport, theme, compact }: { openReport: () => void; theme: Theme; compact: boolean }) {
   const tr = useText();
   const read = useRpc(reportDestinationRpc);
   const v = useQuery({ queryKey: reportDestinationKey, queryFn: () => read({}) }).data;
   const to = v?.workspaceId && v.available ? v.title : null;
-  return <SettingsCard><SettingsAction label={tr("settings.help.reportAnIssue")} hint={!to ? tr("settings.hints.report") : tr("settings.hints.reportTo", { to })} actionLabel={tr("settings.help.report")} onPress={openReport} /></SettingsCard>;
+  return <SubRow theme={theme} compact={compact} lead label={tr("settings.help.reportAnIssue")} hint={!to ? tr("settings.hints.report") : tr("settings.hints.reportTo", { to })}><Button theme={theme} compact={compact} title={tr("settings.help.report")} onPress={openReport} /></SubRow>;
 }
 const GITHUB = "github";
 /**
- * General → Developer (invariant 470): where Follow-up's reports go. GitHub issues by default; a followed workspace on
+ * General → Help, its last fold (invariant 470): where Follow-up's reports go. GitHub issues by default; a followed workspace on
  * this host turns each report into a private task there for its main agent. set_report_destination sets it too.
  */
-function DeveloperSection() {
-  const tr = useText();
+export function ReportsRow({ theme, compact }: { theme: Theme; compact: boolean }) {
+  const tr = useText(); const look = { theme, compact };
   const read = useRpc(reportDestinationRpc); const write = useRpc(setReportDestinationRpc); const cache = useQueryClient(); const toast = useToast();
   const query = useQuery({ queryKey: reportDestinationKey, queryFn: () => read({}) });
   const change = useOptimisticSetting({
@@ -116,17 +112,15 @@ function DeveloperSection() {
   const value = v.workspaceId && v.available ? v.workspaceId : GITHUB;
   const options = [{ value: GITHUB, label: tr("settings.developer.gitHubIssues") }, ...v.workspaces.map(w => ({ value: w.id, label: w.title }))];
   // The default's words first: Settings search indexes the first one.
-  const hint = !v.workspaceId
-    ? tr("settings.developer.reportsBecomePublicIssuesAfterTheAgent")
-    : v.available
-      ? tr("settings.developer.eachReportBecomesAPrivateTaskIn")
-      : tr("settings.developer.isnTFollowedAnyMoreSoReports", { workspace: v.title ?? tr("settings.developer.theWorkspaceYouPicked") });
-  return <SettingsSection title={tr("settings.developer.developer")}>
-    <SettingsCard>
-      <SettingsSelect label={tr("settings.developer.sendFollowUpReportsTo")} hint={hint} value={value}
-        options={options} onValueChange={next => change.mutate(next === GITHUB ? null : next)} />
-    </SettingsCard>
-  </SettingsSection>;
+  const hint = value === GITHUB ? tr("settings.developer.reportsBecomePublicIssuesAfterTheAgent") : tr("settings.developer.eachReportBecomesAPrivateTaskIn");
+  // The closed fold says where they go. The picked workspace gone, reports are public again: said here, not only inside.
+  const gone = !!v.workspaceId && !v.available;
+  const title = gone ? tr("settings.developer.isnTFollowedAnyMoreSoReports", { workspace: v.title ?? tr("settings.developer.theWorkspaceYouPicked") })
+    : v.workspaceId ? tr("settings.developer.goTo", { workspace: v.title ?? tr("settings.developer.thatWorkspace") }) : tr("settings.developer.keepHere");
+  return <MoreRow {...look} id="general.reports" title={title} warn={gone} changed={v.workspaceId && !gone ? 1 : 0}>
+    <Lined {...look} sub><SettingsSelect label={tr("settings.developer.sendFollowUpReportsTo")} hint={hint} value={value}
+      options={options} onValueChange={next => change.mutate(next === GITHUB ? null : next)} /></Lined>
+  </MoreRow>;
 }
 
 /** Agents' line says what the rows' header says (recommended or not); without the catalog, how many differ from defaults. */

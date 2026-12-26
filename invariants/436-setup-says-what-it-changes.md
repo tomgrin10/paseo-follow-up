@@ -1,5 +1,5 @@
 436. **Setup says what it changes** (`setup-says-what-it-changes`). Every sentence setup shows is true of the code: the
-   welcome page names what Follow-up adds (`ADDS`, the same lines Settings → General → What Follow-up changes shows) and
+   welcome page names what Follow-up adds (`ADDS`, Settings → General → Help → What Follow-up reads and changes opens the page with all of it) and
    what uninstalling leaves (`UNDO_LINE`: Paseo's plugin removal takes the hooks out of Claude Code's and Codex's
    settings and deletes the plugin's settings documents; `plugin-data/follow-up` stays), and the hold line appears
    only while auto-sends are held. Nothing is saved silently: Skip and Close write no setting, and the Updates choice

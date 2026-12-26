@@ -85,7 +85,7 @@ const wants = trait => only.some(n => (INLINE_TRAITS[n] ?? traitsOfScene(n)).inc
 const traitsOfScene = name => { const scene = SCENES.find(s => s.names.includes(name)); return scene ? traitsFor(scene, name) : []; };
 /** Pasted images and their Add image button share one harness setup (an Overseer and the fixture provider taking images). */
 const PASTE_LIKE = only => only.includes("paste-images") || only.includes("attach-images") || only.includes("image-alone");
-const only = arg("--only") ? arg("--only").split(",").map(s => s.trim()).filter(Boolean) : SHOTS;
+const only = arg("--only") ? arg("--only").split(",").map(s => s.trim()).filter(Boolean) : argv.includes("--whats-new-review") ? ["whats-new"] : SHOTS;
 for (const name of only) if (![...SHOTS, ...REVIEW_SHOTS].includes(name)) fail(`unknown shot "${name}" (known: ${[...SHOTS, ...REVIEW_SHOTS].join(", ")})`);
 const scheme = arg("--scheme");
 if (scheme && !["dark", "light"].includes(scheme)) fail("--scheme is dark or light");
@@ -5041,15 +5041,16 @@ async function shootAll({ shoot, seeded, plugin, home, cli, call }) {
        */
       const PENDING = (() => { const [major, minor] = WHATS_NEW_TO.split(".").map(Number); return `${major}.${minor + 1}.0`; })();
       const pendingAt = phone => async page => {
-        // Settings → Plugins → Follow-up → General → Release notes, See all (as --notes-review's releaseNotesAt).
+        // Settings → Plugins → Follow-up → General → Updates → Release notes, See all (as --notes-review's releaseNotesAt).
         if (phone) await page.setViewportSize(PHONE);
         await page.goto(`${ORIGIN}/settings/hosts/${SERVER_ID}/plugins/follow-up/projects`);
         // The phone lists Follow-up's settings tabs first: open General, whose card holds Release notes.
         const seeAll = page.getByRole("button", { name: "See all" }).filter({ visible: true }).first();
         const general = page.getByText("General", { exact: true }).filter({ visible: true }).last();
-        await seeAll.or(general).first().waitFor({ state: "visible" });
-        if (phone && !(await seeAll.isVisible())) await general.click();
-        await seeAll.click();
+        const fold = page.getByRole("button", { name: / versions · / }).filter({ visible: true }).first();
+        await fold.or(general).first().waitFor({ state: "visible" });
+        if (phone && !(await fold.isVisible())) await general.click();
+        await openSettingsFold(page, / versions · /); await seeAll.click();
         await header(PENDING)(page).waitFor();
         if (/installed/.test(await header(PENDING)(page).getAttribute("aria-label") ?? "")) throw new Error(`${PENDING} is pending, not installed`);
         if (!/, installed,/.test(await header(WHATS_NEW_TO)(page).getAttribute("aria-label") ?? "")) throw new Error(`${WHATS_NEW_TO} lost its Installed pill`);
@@ -5075,15 +5076,16 @@ async function shootAll({ shoot, seeded, plugin, home, cli, call }) {
           if (!scroller) { el.scrollIntoView({ block: "center" }); return; }
           scroller.scrollTop += el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - off;
         }, offset);
-        /** The phone's way in: Settings → General → Release notes, See all (as pendingAt, with no update out). */
+        /** The phone's way in: Settings → General → Updates → Release notes, See all (as pendingAt, with no update out). */
         const phoneNotes = async page => {
           await page.setViewportSize(PHONE);
           await page.goto(`${ORIGIN}/settings/hosts/${SERVER_ID}/plugins/follow-up/projects`);
           const more = page.getByRole("button", { name: "See all" }).filter({ visible: true }).first();
           const general = page.getByText("General", { exact: true }).filter({ visible: true }).last();
-          await more.or(general).first().waitFor({ state: "visible" });
-          if (!(await more.isVisible())) await general.click();
-          await more.click();
+          const fold = page.getByRole("button", { name: / versions · / }).filter({ visible: true }).first();
+          await fold.or(general).first().waitFor({ state: "visible" });
+          if (!(await fold.isVisible())) await general.click();
+          await openSettingsFold(page, / versions · /); await more.click();
           await header(WHATS_NEW_TO)(page).waitFor();
           await page.waitForFunction(() => [...document.images].every(i => i.complete), null, { timeout: 30000 });
         };
@@ -5170,11 +5172,11 @@ async function shootAll({ shoot, seeded, plugin, home, cli, call }) {
           await page.getByText("What's new in Follow-up", { exact: true }).last().waitFor();
           await images(page);
         };
-        /** Settings → Plugins → Follow-up → General → Release notes, See all. */
+        /** Settings → Plugins → Follow-up → General → Updates → Release notes, See all. */
         const releaseNotesAt = vp => async page => {
           await page.setViewportSize(vp);
           await page.goto(`${ORIGIN}/settings/hosts/${SERVER_ID}/plugins/follow-up/projects`);
-          await page.getByRole("button", { name: "See all" }).first().click();
+          await openSettingsFold(page, / versions · /); await page.getByRole("button", { name: "See all" }).first().click();
           await page.getByText("What's new in Follow-up", { exact: true }).last().waitFor();
           await images(page);
         };
@@ -8182,13 +8184,8 @@ async function whatsNewReview({ shoot, seeded, plugin, home, cli, call }) {
   const serverId = (await fs.readFile(join(home, "server-id"), "utf8")).trim();
   const LABEL = "Show What's new after updates";
   const general = phone => async page => {
-    await page.goto(`${new URL(page.url()).origin}/settings/hosts/${serverId}/plugins/follow-up/projects`);
-    if (phone) {
-      await page.setViewportSize(PHONE);
-      const row = page.getByText("General", { exact: true }).filter({ visible: true });
-      await row.or(page.getByText(LABEL)).first().waitFor({ state: "visible" });
-      if (!(await page.getByText(LABEL).first().isVisible())) await row.first().click();
-    }
+    await openSettingsAt(page, "general", phone ? PHONE : DESKTOP);
+    await openSettingsFold(page, / versions · /);
     const label = page.getByText(LABEL).first();
     await label.waitFor();
     await label.evaluate(el => el.scrollIntoView({ block: "center" }));
@@ -8206,7 +8203,7 @@ async function whatsNewReview({ shoot, seeded, plugin, home, cli, call }) {
 /**
  * Invariant 198 (`install-scoped-reads-follow-the-installed-version`), end to end: a live update under an open web
  * client whose client code didn't change (an rc or beta becoming its stable). The app stays open across the update
- * (checked by a mark on window); What's new must open by itself on Home, and Settings → General → Release notes must
+ * (checked by a mark on window); What's new must open by itself on Home, and Settings → General → Updates → Release notes must
  * show the new version on top with its Installed tag. Invented versions and notes. Frames and `notes-after-update.json`
  * go to `--out`; fails when either surface still shows the old version's notes.
  */
@@ -8283,7 +8280,7 @@ A made-up patch.
     if (result.homeOpened) await closeSheet();
     // Settings → General through the app (Home's version line), never a page load, then Release notes' See all.
     await page.getByText(/^v9\.1\.0/).first().click();
-    await page.getByText("Release notes", { exact: true }).first().waitFor();
+    await openSettingsFold(page, / versions · /);
     await page.getByText("See all", { exact: true }).first().click();
     await sheetTitle().waitFor();
     await page.waitForTimeout(500);
@@ -8846,7 +8843,7 @@ try {
     await call("follow.set-onboarding", { action: "restart" });
   }
   // send-setup (invariant 260, send-to-paseo-setup-says-what-is-true): Send to Paseo's card in setup's step and in
-  // Settings → Connections → On pull requests, in each detected state: not installed, Install clicked (the real
+  // Settings → Connections → Works well with, in each detected state: not installed, Install clicked (the real
   // one-click path, installing scripts/send-to-paseo-stub.ts through FOLLOW_UP_SEND_TO_PASEO_SOURCE), installed and not
   // paired, working (the stub says paired) and installed but turned off in Paseo. Desktop and 390x844, light and dark.
   if (only.includes("send-setup")) {

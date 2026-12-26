@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | Display (header button, the sidebar rows: Follow-up, Catch up, Dispatch and Pull requests, composer pill, cards in chats, inbox, closed-PR flags, brief nudge, Summaries, Assistant, ranker, trust bypass, Home's order) | Paseo host settings document `display` (`displayPreferences`). It's host-scoped and keeps older saved sidebar values. | `shared/display.ts`, `client/display.tsx`, `client/display-store.ts` |
 | Question mode | host settings `questionPreferences` | `shared/questions.ts` |
-| General → Developer: where Follow-up's reports go (`reportWorkspaceId`) | `state.json` | `server/report-local.ts`; RPCs `follow.report-destination`, `follow.set-report-destination` ([report-issue.md](../docs/report-issue.md#reports-to-a-workspace)) |
+| General → Help: where Follow-up's reports go (`reportWorkspaceId`) | `state.json` | `server/report-local.ts`; RPCs `follow.report-destination`, `follow.set-report-destination` ([report-issue.md](../docs/report-issue.md#reports-to-a-workspace)) |
 | Following, projects, per-workspace exceptions; its Advanced section: the active window (`activeWindowDays`) and repairs at once (`maxAutoSends`); Finished workspaces: the weekly archive review (`archive_review`, absent is Off) | `state.json` | `shared/settings.ts`; RPCs `follow.follow-settings`, `follow.set-follow-settings`, `follow.project-settings`, `follow.set-project-tracking` |
 | Agents (incl. Dispatch, role `dispatch`) and Wait | `agents.json` | [ai-roles.md](ai-roles.md), [wait.md](wait.md) |
 | How PRs ship | `pr-workflow.json` | [prs.md](prs.md) |
@@ -102,7 +102,7 @@
   opens (a sidebar row on the chat setting, Home's Enter and Open, Open chat in the workspace view's More and its tab)
   docks the workspace view in the side panel beside it; off opens the chat alone (`rowOpenSteps`' `dock`,
   `dockBesideChat` in `client/open-steps.ts`). Settings → Display → Opening, under the select.
-- **Agent cards and Questions you ask in chat** (Settings → Display → Chats; until 2.7 a card under Agents → Questions) are the switches that take a 2.6 feature away from agents
+- **Screenshots and reports from agents and Keep the questions you ask** (Settings → Display → Chats; until 2.7 a card under Agents → Questions) are the switches that take a 2.6 feature away from agents
   (`settings-turn-features-off-for-agents`, invariant 193): `enable_cards` (cards in the workspace view, `show_card`)
   and `enable_chat_questions` (a question asked in an agent's chat lands in Your questions, `note_question`), both on by
   default. Off, the tool is never listed or callable (`featuresOff` in `shared/agent-text.mjs`, read by `toolList`,
@@ -129,13 +129,13 @@
   changing. The header button is one choice: what it opens, or no button.
   A refused save is said in a toast (`useDisplaySettings`): the page is longer than a phone's screen.
 - **Search from anywhere** is the Display field `search_shortcut`: `mod-shift-k` (⌘⇧K on a Mac, Ctrl+Shift+K elsewhere; the
-  default when absent or saved as the retired `mod-slash`), `mod-shift-h` or `none`. Settings → General → Keyboard picks it (web
+  default when absent or saved as the retired `mod-slash`), `mod-shift-h` or `none`. Settings → General → Keys picks it (web
   and desktop only); `set_display` sets it with `{ values: { search_shortcut: "none" } }`. No choice is a key Paseo
   binds (`PASEO_BOUND`, `shared/search-key.ts`; invariant `every-shortcut-is-configurable-and-never-paseo-s`).
-- **Dispatch from anywhere** is the Display field `new_shortcut`: `mod-shift-n`, `mod-shift-o` or `none`. Unset means the
+- **Start work from anywhere** is the Display field `new_shortcut`: `mod-shift-n`, `mod-shift-o` or `none`. Unset means the
   host's default: ⌘⇧N (Ctrl+Shift+N) in Paseo's desktop app, ⌘⇧O (Ctrl+Shift+O) in a browser tab, where Chrome keeps
   Ctrl/Cmd+Shift+N for a new incognito window. A pick wins everywhere. It opens Dispatch ([dispatch.md](dispatch.md#the-dialog)).
-- **On Paseo 0.20+** both keys are Paseo actions: Settings → General → Keyboard shows each key as Paseo's badge
+- **On Paseo 0.20+** both keys are Paseo actions: Settings → General → Keys shows each key as Paseo's badge
   and says to change it in Paseo's Settings → Shortcuts; a key set to None keeps the picker, since Paseo lists an
   action there only once it has a key. The two Display fields stay (agents still set
   them) and are each action's default key; a key changed in Paseo wins (AGENTS.md invariant 33,
@@ -164,7 +164,7 @@
   - **0.15.** `useSettings` is missing there, so nothing syncs and view state stays in localStorage, else memory.
   - **Manual check (the harness can't drive the phone):** on the phone app, pick a settings category and fold a
     section, close the app fully, reopen it: the same category and folds come back.
-- **Six pages (2.11):** General (setup, language, the two keys, updates, What Follow-up changes), Connections (one
+- **Six pages (2.11):** General (below), Connections (one
   list, below), Agents (below), Pull
   requests (the page, issue triage, how they ship, reviewer lists, stats), Dispatch, Display. Ids stay where a page only
   changed its name, so saved pages and links land there: Connections is `brief`, Pull requests `reviewers`, Dispatch
@@ -190,6 +190,11 @@
   computer, moves with the arrow keys on it, and opens to Move up, Move down, Reset and Delete; the ones switched off sit
   in one fold), where work goes (rules and what it learned in one list, and a row that adds a Linear team) and where new
   branches start from (only the projects with a branch of their own).
+- **General** (`client/settings.tsx`, `client/updates.tsx`, `LanguageAndKeys` in `client/display.tsx`): setup first while it
+  isn't finished; Updates (the version and Check now, when a new one installs, and one fold for Stable or Beta, What's
+  new, the notes and past updates); Keys (Language and keys once there is a language to pick); Help (setup again, Report a
+  problem, what Follow-up reads and
+  changes, and one fold for where reports go).
 - **Rows** (`client/settings-rows.tsx`): `RowsCard` (`none`: what it says while no row draws anything), `Row`, `OpenRow` (opens in place, kept per device by its `id`),
   `SubRow` (one option of it), `SwitchRow` (one that is on or off) and `MoreRow` (the fold that names what is inside and counts what was changed; `flat` draws its rows without it). Settings
   search reads them as folds and settings (`scripts/settings-index.mjs`): a row whose title is data goes in `UNREAD_OK`,
@@ -298,7 +303,7 @@ got its tools is recorded at once, and a late record never overwrites a newer se
 
 The developer also sees it where they look (`shared/tools-off.ts`, `client/tools-off.tsx`): the first time a session
 opens without Follow-up's tools, Home shows a notice in the one-time notices' slot and that agent's chat gets a card
-(`server/tools-off-cards.ts`: once per agent, after it loads; `tools-off-cards.json`; never with Cards in chats off),
+(`server/tools-off-cards.ts`: once per agent, after it loads; `tools-off-cards.json`; never with Cards in the chat off),
 both naming the provider, the reason and its fix in the words above, with Settings (Settings → Agents) and Read. Read on
 either closes both: Display `notices_seen["tools-off:<provider>:<reasons>"]` (a provider id too long for 60 characters is
 cut and ends in a digest of the whole id), which an agent writes with `set_display`;

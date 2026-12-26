@@ -107,7 +107,7 @@ export class PrStats {
     return { hours: settings.hours ?? defaultHours(timeZone), weekStart: settings.weekStart ?? defaultWeekStart(timeZone) };
   }
 
-  /** Settings -> PR statistics and `pr_stats_settings`: every known repository and its state; `estimate` for the opt-in sheet. */
+  /** Settings -> Pull requests -> Statistics and `pr_stats_settings`: every known repository and its state; `estimate` for the opt-in sheet. */
   async view(known: Iterable<string>, o: { repo?: string; estimate?: boolean } = {}): Promise<StatsSettingsView> {
     const settings = await this.settings();
     const names = new Set<string>([...known, ...Object.keys(settings.repos)]);

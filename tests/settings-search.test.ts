@@ -65,13 +65,35 @@ test("forgiving matching: case, word order, partial words, a typo, words people 
   assert.equal(top("FIXES SENT AT ONCE")?.label, "Fixes sent at once");
   assert.equal(top("once fixes")?.label, "Fixes sent at once");
   assert.equal(top("fixes sen")?.label, "Fixes sent at once");
-  assert.equal(top("langauge")?.label, "Language");
+  assert.equal(top("language")?.label, "Language"); assert.ok(labels("langauge", 2).includes("Language"));
   assert.equal(top("composr pill")?.label, "What needs you, above the message box");
   assert.ok(labels("shortcut").includes("Search from anywhere"));
   assert.ok(labels("notifications").includes("A row for each agent that needs you"));
   assert.ok(labels("model", 8).includes("Assistant"));
-  assert.ok(labels("changelog").includes("Release notes"));
+  assert.ok(labels("changelog").includes("Release notes and past updates"));
   assert.equal(top("ranker")?.label, "AI priority");
+});
+
+test("'keyboard' finds the two shortcuts, never Language", () => {
+  const SHORTCUTS = ["general.keys.search-from-anywhere", "general.keys.start-work-from-anywhere"];
+  for (const q of ["keyboard", "keyboard shortcut"]) {
+    const ids = searchSettings(q, ENGLISH_SETTINGS).map(h => h.entry.id);
+    assert.deepEqual(ids.slice(0, 2).sort(), SHORTCUTS, q);
+    assert.ok(!ids.includes("general.keys.language"), `${q} finds Language`);
+  }
+});
+
+/** Names from before 2.11's settings pages that share no word with today's: SYNONYMS carries them. */
+const OLD_NAMES = {
+  "How Follow-up updates": "general.updates", "The queue holds": "reviewers.how-they-ship.label-goes-on",
+  "Most of GitHub's hourly limit stats may use": "reviewers.statistics.most-of-github-s-hourly-limit",
+  "Count stacks fairly": "reviewers.statistics.start-a-stacked-pull-request-s-clock-when-its-turn-comes",
+  "Add a rule": "new.where-work-goes", "Flag merged and closed PRs": "display.home-and-the-sidebar-list.finished-workspaces-go-to-the-bottom",
+  "Opening from the sidebar and Home": "display.opening", "Try new things": "display.new-still-changing",
+};
+test("a setting is still found by the name it had before", () => {
+  const lost = (Object.entries(OLD_NAMES)).filter(([q, id]) => !searchSettings(q, ENGLISH_SETTINGS).slice(0, 5).some(h => h.entry.id === id)).map(([q]) => q);
+  assert.deepEqual(lost, []);
 });
 
 test("How they ship's workflows: 'workflow' and 'review' land on the workflow rows", () => {

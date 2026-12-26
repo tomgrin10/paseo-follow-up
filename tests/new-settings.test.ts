@@ -1,4 +1,4 @@
-// Settings → New work (client/new-settings.tsx, shared/new-settings.ts): what each action row says, the learned-team
+// Settings → Dispatch (client/new-settings.tsx, shared/new-settings.ts): what each action row says, the learned-team
 // offers, the category's line, and the screen under the strict native stand-in: opening it reads only New's own
 // settings (no Linear, no timer), and every control sends the change the agent tools send. Fixtures are fictional
 // (ACME, OPS, acme/web, example/app).

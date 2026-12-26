@@ -162,7 +162,7 @@ export const displayPreferences = defineSettings({
     /** New from anywhere (docs/dispatch.md); absent: CmdShiftN in Paseo's desktop app, CmdShiftO in a browser tab. */
     new_shortcut: z.enum(NEW_SHORTCUTS).optional(),
     // 2.4: the sidebar's New row (client/new-entry.tsx). Off removes the row; New stays on Home, in CmdK and on its key
-    // (new-row-is-optional). Settings -> New work and setup's tour show it; set_display sets it.
+    // (new-row-is-optional). Settings -> Dispatch and setup's tour show it; set_display sets it.
     enable_new_sidebar_row: z.boolean().default(true),
     // 2.8 (invariant 332): the sidebar's Catch up row (client/sidebar-rows.tsx). Off removes only the row, and the
     // Needs-you count moves back to Follow-up's row (invariant 333). Settings -> Display -> Sidebar.

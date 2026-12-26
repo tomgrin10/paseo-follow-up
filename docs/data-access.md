@@ -4,6 +4,12 @@ What Follow-up reads, writes and runs on the machine Paseo runs on, and what it 
 ([OVERVIEW.md](../OVERVIEW.md)) says what Follow-up is; this page is the full statement behind its "What it reads and
 writes" link. [data-files.md](data-files.md) lists every file in its data folder.
 
+## What Follow-up adds
+
+- **To your agents.** Its tools and a few lines of instructions in every agent, and hooks in Claude Code's and Codex's settings so it sees each turn end.
+- **To your chats.** A card at the end of a turn saying what the agent needs from you, and a pill above the message box while something does.
+- **To your pull requests.** It reads them and passes review comments and failed checks to the agent that made them, on its own or when you send them. It never merges, asks for reviewers or archives without your click.
+
 ## What it does on its own, and what it never does
 
 Auto-send is on by default for every followed workspace; 1.3.0-beta.2 turned it on once for existing ones after backing up the state file. With it off, each repair batch waits for your click; with it on, Follow-up sends batches once the main agent is idle, after fresh permission and Session Guard checks. Follow-up never merges, turns on merge when ready, requests reviewers or archives on its own, and Merge always re-checks the stack and asks again. Done needs the main agent's declaration, settled PRs and tasks, and no open questions. Answers are sent only when you click Send; an answer the agent can't take yet waits and goes out on the next check, and one Paseo didn't confirm waits for you to Resend. An optional recovery agent can rebuild missed PRs and tasks from a workspace's history; it runs only when you start it and never edits code. Deployment checks and reviewer shortcuts exist only for specifically configured repositories; elsewhere deployment stays unknown.

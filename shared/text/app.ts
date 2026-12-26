@@ -235,8 +235,6 @@ export default texts(() => ({
         "Notice below a search field when the query was interpreted in another keyboard layout; names the interpreted query without changing the field. Preserve the directional isolation marks around it."],
     },
     features: {
-      isOffTheseSettingsApplyWhenIt: ["{{feature}} is off. These settings apply when it's on.",
-        "Screen-reader explanation on a feature's muted Settings body while the feature is disabled; edits take effect when enabled again."],
       enabled: ["{{feature}} on",
         "Success toast after enabling a feature in Settings; {{feature}} is the switch’s label."],
       disabled: ["{{feature}} off",
