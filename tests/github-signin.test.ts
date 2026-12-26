@@ -74,6 +74,20 @@ test("github sign-in: nothing runs before the press; then gh's own sign-in, its 
   r.signIn.view(); assert.equal(r.signIn.view().step, null, "the tick goes away");
 });
 
+test("github sign-in: the code shows in both of gh's wordings, and neither is taken for why gh stopped", async () => {
+  // 2026-12-26: from 2.101 gh puts the code on the clipboard where it can, and says so in another line; the page then
+  // never showed a code. Both lines as gh prints them, and what it says first when copying fails.
+  const open = "Open this URL to continue in your web browser: https://github.com/login/device\n";
+  for (const line of [`! First copy your one-time code: ${CODE}\n`, `! One-time code (${CODE}) copied to clipboard\n`, `! Failed to copy one-time code to clipboard\n  exit status 1\n! First copy your one-time code: ${CODE}\n`]) {
+    const r = rig(); (await r.started()).say(line + open);
+    assert.equal((await r.ended("code")).step!.code, CODE, line);
+    r.signIn.stop();
+    assert.equal(ghEnded(`${line}${open}context deadline exceeded\n`).state, "expired", line);
+    assert.equal(ghWhy(`${line}${open}no space left for ${CODE}\n`), "no space left for …", line);
+  }
+  assert.equal(ghWhy(`! One-time code (${CODE}) copied to clipboard\n${open}`), null);
+});
+
 test("github sign-in: a login that works is never touched, whichever account it is, and no answer is not a refusal", async () => {
   const cases: [string, Parameters<typeof rig>[0], string][] = [
     ["the active account works", { state: ON, works: [""] }, "on"],

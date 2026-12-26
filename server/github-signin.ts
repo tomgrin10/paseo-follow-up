@@ -42,6 +42,8 @@ export function ghWhy(said: string): string | null {
   const line = said.split("\n").map(l => l.trim()).filter(l => l && !/one-time code|Open this URL|Press Enter/i.test(l)).at(-1);
   return line ? line.replace(/\b[A-Z0-9]{4}-[A-Z0-9]{4}\b|\b(?:gh[a-z]_|github_pat_)\w+|\b[0-9a-f]{40}\b/g, "…").slice(0, 200) : null;
 }
+/** gh's one-time code, in both of its lines: from 2.101 it says another one where it can put the code on the clipboard. */
+export const GH_CODE = /one-time code:? *\(?([A-Z0-9]{4}-[A-Z0-9]{4})\b/i;
 /** How a sign-in that gh gave up on ended, from its words (gh 2.100.0). */
 export function ghEnded(said: string): GithubStep {
   if (/access_denied/i.test(said)) return step("denied");
@@ -133,7 +135,7 @@ export class GithubSignIn {
     let said = "", timer = setTimeout(() => child.kill(), CODE_WAIT_MS); timer.unref();
     const hear = (chunk: unknown) => {
       said = (said + String(chunk)).slice(-8_192);
-      const code = this.child === child && this.step?.state === "starting" ? /one-time code: *([A-Z0-9]{4}-[A-Z0-9]{4})\b/.exec(said)?.[1] : null;
+      const code = this.child === child && this.step?.state === "starting" ? GH_CODE.exec(said)?.[1] : null;
       if (!code) return;
       this.until = this.now() + GITHUB_CODE_MS; this.step = step("code", { code });
       clearTimeout(timer); timer = setTimeout(() => child.kill(), GITHUB_CODE_MS + GRACE_MS); timer.unref();
