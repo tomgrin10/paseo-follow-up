@@ -8,15 +8,13 @@ import { keepSettings } from "../keep-settings.mjs";
 
 /** The screenshot script's helpers and run state (scripts/screenshots.mjs `kit`), set before the scene runs. */
 let kit;
-const demoFile = home => join(home, "plugin-data/follow-up/updates-demo.json");
 
 export default {
   names: ["settings-general"],
   review: true,
   init: k => { kit = k; },
   env: async () => ({ FOLLOW_UP_UPDATES_DEMO: "1" }),
-  // Its update demo goes before the settings are put back: on it they are the demo's.
-  run: ctx => keepSettings(ctx.call, () => generalShots(ctx).finally(() => fs.rm(demoFile(ctx.home), { force: true }))),
+  run: ctx => keepSettings(ctx, () => generalShots(ctx)),
 };
 
 async function generalShots({ shoot, call, out, home, seeded }) {
@@ -51,7 +49,7 @@ async function generalShots({ shoot, call, out, home, seeded }) {
   });
   // An npm copy with an update: one version ahead, two past updates.
   const day = 86_400_000;
-  await fs.writeFile(demoFile(home), JSON.stringify({
+  await fs.writeFile(join(home, "plugin-data/follow-up/updates-demo.json"), JSON.stringify({
     version: "9.1.0", installKind: "npm", mode: "notify", channel: "stable", channels: { stable: "9.2.0", beta: null }, checkedAt: String(-5 * 60_000), nextCheckAt: null, registryError: null,
     phase: { kind: "available", version: "9.2.0", publishedAt: null },
     pendingNotes: [{ version: "9.2.0", date: "2026-11-30", items: ["**A made-up release:** stands in for an update that is out and not installed.", "**A second line:** so the list reads as one."] }],
@@ -60,7 +58,7 @@ async function generalShots({ shoot, call, out, home, seeded }) {
   const past = async page => { await openSettingsFold(page, / versions · /); await openSettingsFold(page, /^Past updates/); };
   await state("update", ["Update available: 9.2.0", "9.0.2 → 9.1.0 · "], past);
   await state("update-notes", ["What's new in Follow-up", "A second line"], async page => { await past(page); await vis(page.getByRole("button", { name: "See all" })).click(); }, false);
-  await fs.rm(demoFile(home), { force: true });
+  await fs.rm(join(home, "plugin-data/follow-up/updates-demo.json"), { force: true });
   // The workspace reports went to is no longer followed.
   const picked = seeded.workspaces[0].workspaceId;
   await call("follow.set-follow-settings", { workspace: { workspaceId: picked, follow: true } });
