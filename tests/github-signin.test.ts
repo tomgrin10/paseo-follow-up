@@ -24,12 +24,12 @@ const CODE = "ACME-1234", TOKEN = "gho_inventedinventedinvented0000";
 const FIRST = `! First copy your one-time code: ${CODE}\nOpen this URL to continue in your web browser: https://github.com/login/device\n`;
 const OFF: SetupState = { on: false, off: "signed-out" }, ON: SetupState = { on: true, explicit: false };
 
-/** `works`: the accounts GitHub accepts ("" is gh's active one); `net: false`: GitHub can't be reached. */
-function rig(o: { state?: SetupState; works?: string[]; accounts?: string[]; net?: boolean; env?: NodeJS.ProcessEnv; computer?: string } = {}) {
+/** `works`: the accounts GitHub accepts ("" is gh's active one); `silent`: those gh gives no token for; `net: false`: GitHub can't be reached. */
+function rig(o: { state?: SetupState; works?: string[]; silent?: string[]; accounts?: string[]; net?: boolean; env?: NodeJS.ProcessEnv; computer?: string } = {}) {
   const r = { state: o.state ?? OFF, works: o.works ?? [], net: o.net ?? true, now: 1_700_000_000_000, asked: 0, forgotten: 0, on: 0, runs: [] as { bin: string; args: string[]; env: NodeJS.ProcessEnv; say(text: string): void; end(code: number): void; killed: boolean }[] };
   const signIn = new GithubSignIn({
     setup: { current: async () => r.state, check: async () => r.state, binary: () => "/fake/gh" },
-    api: { accounts: async () => o.accounts ?? [], forget: () => { r.forgotten++; }, restAs: async account => { r.asked++; if (!r.net) throw new Error("fetch failed"); if (!r.works.includes(account ?? "")) throw new GithubAuthError("GitHub refused the token (HTTP 401)"); return {}; } },
+    api: { accounts: async () => o.accounts ?? [], forget: () => { r.forgotten++; }, restAs: async account => { r.asked++; if (!r.net) throw new Error("fetch failed"); if (o.silent?.includes(account ?? "")) throw new GithubAuthError("No GitHub token", true); if (!r.works.includes(account ?? "")) throw new GithubAuthError("GitHub refused the token (HTTP 401)"); return {}; } },
     computer: () => o.computer ?? null, onSignedIn: () => { r.on++; }, env: o.env ?? { PATH: "/fake" }, now: () => r.now,
     start: (bin, args, env) => {
       const child = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough(), kill: () => { run.killed = true; child.emit("close", null); } });
@@ -79,6 +79,8 @@ test("github sign-in: a login that works is never touched, whichever account it 
     ["the active account works", { state: ON, works: [""] }, "on"],
     ["only another account works", { state: ON, works: ["bob"], accounts: ["alice", "bob"] }, "on"],
     ["GitHub can't be reached", { state: ON, net: false }, "on"],
+    ["gh gives no token for the active account", { state: ON, silent: [""], accounts: ["alice"] }, "on"],
+    ["GitHub refuses the active account and gh gives no token for another", { state: ON, silent: ["bob"], accounts: ["alice", "bob"] }, "on"],
     ["a GH_TOKEN that GitHub refuses", { state: { on: true, explicit: true } }, "variable"],
     ["no gh", { state: { on: false, off: "missing" } }, "missing"],
   ];
@@ -86,6 +88,25 @@ test("github sign-in: a login that works is never touched, whichever account it 
     const r = rig(given);
     assert.deepEqual([(await r.refusedPress()).login, r.runs.length], [login, 0], name);
   }
+});
+
+test("github sign-in: a gh that stops answering is not a refusal; signed out and refused are still told apart", async () => {
+  // gh, its setup and the reads as the worker wires them. gh's three answers: a token, none (signed out), and killed at
+  // its time limit (a locked keyring).
+  let gh: "token" | "none" | "stuck" = "token", status = 200, now = 1_700_000_000_000, started = 0;
+  const env = { PATH: "", HOME: "/fake/home", FOLLOW_UP_GH_BIN: "/fake/gh" };
+  const run = async () => { if (gh === "token") return TOKEN; throw Object.assign(new Error("gh stopped"), gh === "stuck" ? { killed: true, signal: "SIGTERM" } : { code: 1 }); };
+  const setup = new GithubSetup({ env, now: () => now, run, read: () => "", stat: path => path === "/fake/gh" ? { mtimeMs: 1, size: 1, isFile: true } : null });
+  const api = httpApi({ setup, env, now: () => now, tokens: ghTokens(env, run), accountToken: ghAccountToken(env, run), status: async () => "account alice\n",
+    request: async () => new Response(JSON.stringify({ login: "alice" }), { status, headers: { "content-type": "application/json" } }) });
+  const signIn = new GithubSignIn({ setup, api, env, now: () => now, start: () => { started++; throw new Error("gh must not start"); } });
+  /** The page opened later: the token the reads kept and the last look have both run out. */
+  const later = async (login: string) => { now += 60 * 60_000; api.forget?.(); await until(() => signIn.view().login === login, login); };
+  status = 401; await later("refused");
+  status = 200; gh = "stuck"; await later("on");
+  signIn.start(); await until(() => signIn.view().step === null, "nothing to sign in to");
+  assert.equal(started, 0, "a press leaves the login alone");
+  gh = "none"; await later("signed-out");
 });
 
 test("github sign-in: every login refused is said and can be signed in again; GitHub is asked once a minute at most", async () => {
