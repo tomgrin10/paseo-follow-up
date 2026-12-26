@@ -13,7 +13,8 @@ import { PassThrough } from "node:stream";
 import { DEAD_BUS, GithubAuthError, ghAccountToken, ghTokens, hasKeyring, httpApi } from "../server/github-api";
 import { Github } from "../server/github";
 import { GithubSetup, type SetupState } from "../server/github-setup";
-import { DONE_MS, GithubSignIn, LOOK_AGAIN_MS, ghEnded, ghWhy } from "../server/github-signin";
+import { ghWhy } from "../server/github-accounts";
+import { DONE_MS, GithubSignIn, LOOK_AGAIN_MS, ghEnded } from "../server/github-signin";
 import { ONE_HOST_RPCS } from "../shared/assistant-host";
 import { GITHUB_CODE_MS, githubSignInSchema } from "../shared/github-signin";
 import { pr } from "./fixtures";
@@ -54,7 +55,7 @@ test("github sign-in: nothing runs before the press; then gh's own sign-in, its 
   const looked = await r.known("check");
   assert.deepEqual([r.runs.length, looked.login, looked.step], [0, "signed-out", null]);
   const up = githubSignInSchema.parse(await r.press());
-  assert.deepEqual(up, { login: "signed-out", looking: false, computer: "dev-box", accounts: [], keyring: true, step: { state: "code", code: CODE, minutes: 15, login: null, why: null } });
+  assert.deepEqual(up, { login: "signed-out", looking: false, computer: "dev-box", accounts: [], keyring: true, added: [], canAdd: null, putBack: null, step: { state: "code", add: false, code: CODE, minutes: 15, login: null, why: null } });
   const [run] = r.runs;
   // No scopes and no --git-protocol: gh asks for the least it takes, and leaves git's settings alone.
   assert.deepEqual([run!.bin, run!.args], ["/fake/gh", ["auth", "login", "--hostname", "github.com", "--web"]]);

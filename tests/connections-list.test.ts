@@ -15,6 +15,8 @@ const { ConnectionsCategory } = await import("../client/connections");
 const { InputRows } = await import("../client/morning-brief-settings");
 const { OpenRow } = await import("../client/settings-rows");
 const { SlackSettings } = await import("../client/slack-settings");
+const { GithubSignIn } = await import("../client/github-signin");
+const { writeOpen } = await import("../shared/settings-nav");
 const { TelegramSettings } = await import("../client/telegram-settings");
 const { rpc } = await import("./support/native/plugin-client.mjs" as string) as { rpc: { reply: (name: string, input: unknown) => unknown } };
 
@@ -107,7 +109,7 @@ for (const [app, Card, row, setUp, status, up] of [["Slack", SlackSettings, "sla
 for (const [name, keyring, says] of [["a locked keyring", true, /keyring on dev-box is locked, unlock it.*gh auth login/], ["no keyring for Paseo", false, /without access to its computer's keyring.*DBUS_SESSION_BUS_ADDRESS.*--insecure-storage on dev-box.*plain file/]] as const) test(`connections: a gh that doesn't hand over its login says what to do, with Check again and no Sign in: ${name}`, async () => {
   const sent: unknown[] = [];
   rpc.reply = async (name, input) => {
-    if (name === "follow.github-signin") { sent.push((input as { action: string }).action); return { login: "no-token", keyring, looking: false, computer: "dev-box", accounts: [], step: null }; }
+    if (name === "follow.github-signin") { sent.push((input as { action: string }).action); return { login: "no-token", keyring, looking: false, computer: "dev-box", accounts: [], added: [{ login: "carol", lost: false }], step: null }; }
     return name === "follow.features" ? features({ slack: false, compass: false }) : Promise.reject(new Error("not read here"));
   };
   const d = await drawn(createElement(ConnectionsCategory, { theme, compact: false }));
@@ -115,15 +117,62 @@ for (const [name, keyring, says] of [["a locked keyring", true, /keyring on dev-
     await d.seen("GitHub's row", () => d.shows(says));
     assert.equal(d.shows(/unlock/i), keyring, "unlocking is said only when it can help");
     assert.ok(!d.shows("Sign in") && !d.shows(/refused/));
+    assert.ok(d.shows("carol") && d.shows("Remove"), "an added account can always be removed");
     await d.press(/^Check again$/);
     await d.seen("the check", () => sent.includes("check"));
     assert.ok(!sent.includes("start"));
   } finally { await d.unmount(); }
 });
 
+test("connections: under GitHub, each account only Follow-up uses has Remove, and one row adds another with the code in place", async () => {
+  const asked: unknown[] = [], base = { login: "on", looking: false, computer: "dev-box", accounts: ["alice"], added: [{ login: "carol", lost: false }, { login: "dave", lost: true }], canAdd: "ok", putBack: null, step: null };
+  let view: Record<string, unknown> = base;
+  rpc.reply = async (_name, input) => { asked.push(input); return view; };
+  writeOpen("brief.github", true);
+  const shown = async (next: Record<string, unknown>, check: (d: Awaited<ReturnType<typeof drawn>>) => unknown) => {
+    view = { ...base, ...next }; const d = await drawn(createElement(GithubSignIn, { theme, compact: true, place: "connected" }));
+    try { await d.seen("the GitHub row", () => d.shows("Signed in as alice")); await check(d); } finally { await d.unmount(); }
+  };
+  const step = (state: string, more = {}) => ({ step: { state, add: true, code: null, minutes: null, login: null, why: null, ...more } });
+  try {
+    await shown({}, async d => {
+      assert.ok(d.shows("Only Follow-up uses this account.") && d.shows(/^GitHub doesn't take this sign-in/) && d.shows("Only Follow-up uses it. Agents and your terminal keep this computer's own account."));
+      asked.length = 0; await d.press(/^Remove carol$/); await d.press(/^Add$/);
+      assert.deepEqual(asked.filter(x => (x as { action: string }).action !== "read"), [{ action: "remove", login: "carol" }, { action: "add" }]);
+    });
+    await shown(step("code", { code: "ACME-1234", minutes: 14 }), d => assert.ok(d.shows("ACME-1234") && d.shows(/^Only Follow-up on dev-box uses this account/) && !d.shows(/so agents there can use it too/)));
+    // The browser is usually signed in to GitHub as the computer's own account: said before the button that goes there.
+    const first = "On GitHub, first switch to the account you want to add.";
+    await shown(step("code", { code: "ACME-1234", minutes: 14 }), d => assert.ok(d.shows(`${first} Already on this computer: alice.`)));
+    view = { ...base, accounts: ["alice", "bob"], ...step("code", { code: "ACME-1234", minutes: 14 }) };
+    const two = await drawn(createElement(GithubSignIn, { theme, compact: true, place: "connected" }));
+    try { await two.seen("both accounts", () => two.shows(`${first} Already on this computer: alice, bob.`)); } finally { await two.unmount(); }
+    view = { ...base, login: "signed-out", accounts: [], added: [], canAdd: null, step: { ...step("code", { code: "ACME-1234", minutes: 14 }).step, add: false } };
+    const plain = await drawn(createElement(GithubSignIn, { theme, compact: true, place: "add" }));
+    try { await plain.seen("the code", () => plain.shows("ACME-1234")); assert.ok(!plain.shows(/switch to the account/), "the computer's own sign-in has no other account to mix up"); } finally { await plain.unmount(); }
+    await shown(step("already", { login: "alice" }), d => assert.ok(d.shows(/^alice is already signed in on this computer/)));
+    await shown(step("done", { login: "carol" }), d => assert.ok(!d.shows(/^Signed in to GitHub/) && d.has("github-on"), "the row keeps the computer's own accounts"));
+    await shown({ canAdd: "old" }, d => assert.ok(d.shows(/^Needs a newer GitHub CLI/) && d.shows("How to update")));
+    await shown({ canAdd: null }, d => assert.ok(!d.shows("Add another account"), "a token set for Paseo: no button"));
+    await shown({ putBack: "gh auth switch --hostname github.com --user alice" }, async d => {
+      assert.ok(d.shows(/on dev-box until this has run there: gh auth switch --hostname github.com --user alice$/));
+      asked.length = 0; await d.press(/^Try again$/); assert.deepEqual(asked[0], { action: "restore" });
+    });
+    // The computer's own login may be the very thing that stopped working: said then too.
+    view = { ...base, login: "refused", accounts: [], canAdd: null, putBack: "gh auth switch --hostname github.com --user alice" };
+    const off = await drawn(createElement(GithubSignIn, { theme, compact: true, place: "add" }));
+    try {
+      await off.seen("the sign-in", () => off.shows("Sign in"));
+      assert.ok(off.shows(/on dev-box until this has run there: gh auth switch --hostname github.com --user alice$/), "what to put right, while GitHub is off");
+      assert.ok(!off.shows("Add another account"));
+      assert.ok(off.shows("carol") && off.shows("Remove"), "an added account can always be removed");
+    } finally { await off.unmount(); }
+  } finally { writeOpen("brief.github", false); }
+});
+
 test("connections: Nothing yet waits for every first read, not only GitHub's", async () => {
   let answer!: () => void; const read = new Promise<void>(res => { answer = res; });
-  rpc.reply = async name => name === "follow.features" ? features({ slack: true, compass: false }) : name === "follow.github-signin" ? { login: "signed-out", looking: false, computer: "dev-box", accounts: [], step: null }
+  rpc.reply = async name => name === "follow.features" ? features({ slack: true, compass: false }) : name === "follow.github-signin" ? { login: "signed-out", looking: false, computer: "dev-box", accounts: [], added: [], canAdd: null, putBack: null, step: null }
     : name === "follow.slack-status" ? (await read, { ...slack, connected: false, user: null }) : name === "follow.telegram-status" ? { ...telegram, connected: false, paired: [] } : Promise.reject(new Error("not read here"));
   const d = await drawn(createElement(ConnectionsCategory, { theme, compact: false }));
   // The stand-in lays nothing out: the card's rows measure nothing until a row is there.

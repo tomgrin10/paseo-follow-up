@@ -225,6 +225,7 @@ export const ROW_ONLY: Record<string, string> = {
   "reviewers.statistics.pr-stats": "opens a page; agents read it with pr_stats",
   "reviewers.github.github-isn-t-signed-in-on-this-computer": "leads to Connections, only while nobody is signed in",
   "brief.github": "a person signs in to GitHub: agents may show the way, never press it or read the code",
+  "brief.github.add-another-account": "a person signs in to GitHub: agents may show the way, never press it or read the code",
   "brief.mcp-endpoint.key": "a key goes from the person's box to its file; no agent reads or writes one (they name a key file)",
 };
 
