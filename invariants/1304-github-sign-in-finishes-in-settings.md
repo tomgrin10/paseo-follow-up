@@ -6,7 +6,8 @@
    settings alone. No token reaches Follow-up's answers, files or logs, and no agent can press it or read the code.
    2026-12-26: a gh that gives no token (a locked keyring, its time limit) is no answer either, for any of the accounts:
    the row then says to unlock the keyring, or, when Paseo can't reach one, what to do instead, with Check again and no
-   Sign in. Setup's GitHub row says the same.
+   Sign in. Setup's GitHub row says the same. A gh that ends at once is signed out only when its `hosts.yml`
+   names no account.
    2026-12-23, after Tom's "Why does it take me to the assistant at all?" (2026-12-22): turning GitHub on meant a
    terminal on the computer running Paseo, and a login that ran out looked like PRs that couldn't be read. Guarded by
    `tests/github-signin.test.ts` (with the real gh against an invented GitHub).

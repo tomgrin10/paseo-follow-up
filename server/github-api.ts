@@ -76,6 +76,9 @@ export function hasKeyring(env: NodeJS.ProcessEnv = process.env, platform: strin
   return platform !== "linux" || !!bus && bus !== DEAD_BUS && bus !== "disabled:";
 }
 
+/** What a PR nobody could read says when gh gave no token. */
+export const noTokenSays = (keyring = hasKeyring()): string => `The GitHub CLI didn't hand over its login for this repository; ${keyring ? "unlock the computer's keyring, or sign in again with gh auth login" : "Paseo runs without access to the computer's keyring: Follow-up's settings (Connections) say what to do"}`;
+
 type TokenSource = (owner: string) => Promise<string>;
 type GhRun = (bin: string, args: string[], env: NodeJS.ProcessEnv) => Promise<string>;
 const ghRun: GhRun = async (bin, args, env) => (await exec(bin, args, { env, timeout: 15_000 })).stdout;
