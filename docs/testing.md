@@ -206,6 +206,10 @@ they need a running `npm run preview` and read `.preview-isolated.json`. Some dr
 - `scripts/demo.mjs`: seeds the preview with demo data for screenshots (`node scripts/demo.mjs`, optionally
   `--freeze-pr-display`).
 
+`scripts/keep-settings.mjs` (types in `scripts/keep-settings.d.mts`): scenes named together share one daemon, so a scene
+that changes settings runs inside `keepSettings(ctx.call, …)`, which puts back what differs, also when the scene fails.
+A new kind of setting needs its read and its write in `PARTS` there.
+
 `scripts/ui-home.mjs` is the Playwright helper screenshot scripts use to reach Follow-up Home: `openHome` goes to
 Home by URL and waits for the Status strip and search field, `homeRow` finds a row in Home's column (never the
 sidebar entry with the same title), and both throw with a screenshot instead of shooting the wrong page.

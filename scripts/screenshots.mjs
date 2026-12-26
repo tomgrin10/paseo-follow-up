@@ -85,7 +85,7 @@ const wants = trait => only.some(n => (INLINE_TRAITS[n] ?? traitsOfScene(n)).inc
 const traitsOfScene = name => { const scene = SCENES.find(s => s.names.includes(name)); return scene ? traitsFor(scene, name) : []; };
 /** Pasted images and their Add image button share one harness setup (an Overseer and the fixture provider taking images). */
 const PASTE_LIKE = only => only.includes("paste-images") || only.includes("attach-images") || only.includes("image-alone");
-const only = arg("--only") ? arg("--only").split(",").map(s => s.trim()).filter(Boolean) : SHOTS;
+const only = arg("--only") ? arg("--only").split(",").map(s => s.trim()).filter(Boolean) : argv.includes("--whats-new-review") ? ["whats-new"] : SHOTS;
 for (const name of only) if (![...SHOTS, ...REVIEW_SHOTS].includes(name)) fail(`unknown shot "${name}" (known: ${[...SHOTS, ...REVIEW_SHOTS].join(", ")})`);
 const scheme = arg("--scheme");
 if (scheme && !["dark", "light"].includes(scheme)) fail("--scheme is dark or light");
