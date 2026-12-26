@@ -3,6 +3,7 @@
 // GitHub, no connection, gh stopped, a refused login, no gh. gh and GitHub are stand-ins here (the account, code and
 // tokens are invented) and no login of this computer is read. 1440 light and dark, and the phone.
 // --only github-signin-variable: the same section when GitHub refuses a GH_TOKEN Paseo was started with.
+// --only github-signin-locked: the same section, and the Pull requests page's row, when gh gives no token (a locked keyring).
 // Checks: no sideways scroll, no token on the page, no sign-in before a press. Writes github-signin.json, with the
 // pixels of what each shot is about, so scripts can draw a box around it.
 import * as fs from "node:fs/promises";
@@ -20,7 +21,7 @@ const fakeGh = dir => `#!/usr/bin/env node
 const fs = require("node:fs"), at = f => { try { return fs.readFileSync(${JSON.stringify(dir)} + "/" + f, "utf8").trim(); } catch { return ""; } };
 const [a, b] = process.argv.slice(2), login = at("login");
 if (a !== "auth") process.exit(1);
-if (b === "token") { if (login === "signed-out") process.exit(1); console.log(login === "on" ? ${JSON.stringify(GOOD)} : ${JSON.stringify(OLD)}); process.exit(0); }
+if (b === "token") { if (login === "locked") process.kill(process.pid, "SIGKILL"); if (login === "signed-out") process.exit(1); console.log(login === "on" ? ${JSON.stringify(GOOD)} : ${JSON.stringify(OLD)}); process.exit(0); }
 if (b === "status") { if (login !== "signed-out") console.log("github.com\\n  ✓ Logged in to github.com account alice (keyring)"); process.exit(0); }
 if (b !== "login") process.exit(1);
 fs.appendFileSync(${JSON.stringify(dir)} + "/runs", "login\\n");
@@ -37,7 +38,7 @@ setInterval(() => {
 `;
 
 export default {
-  names: ["github-signin", "github-signin-variable"],
+  names: ["github-signin", "github-signin-variable", "github-signin-locked"],
   review: true,
   traits: ["seed-audit-billing-email"],
   init: k => { kit = k; },
@@ -76,7 +77,7 @@ async function signInShots({ shoot, call, out, seeded, billing }) {
     return boxes;
   };
   const each = async (name, marks, open, before) => {
-    for (const [device, vp, themes] of [["1440", DESKTOP, ["light", "dark"]], ["phone", PHONE, ["dark"]]]) for (const theme of themes) {
+    for (const [device, vp, themes] of [["1440", DESKTOP, ["light", "dark"]], ["phone", PHONE, kit.only.includes("github-signin-locked") ? ["light", "dark"] : ["dark"]]]) for (const theme of themes) {
       const shot = `github-signin-${name}-${device}-${theme}`;
       await before?.();
       await shoot(shot, vp, theme, async page => {
@@ -105,6 +106,15 @@ async function signInShots({ shoot, call, out, seeded, billing }) {
   try {
     gh.refuse();
     if (kit.only.includes("github-signin-variable")) { await ask("check"); await state("variable", "github-variable"); if (await gh.runs()) fail("github-signin: signed in over a GH_TOKEN"); return; }
+    if (kit.only.includes("github-signin-locked")) {
+      await gh.set("login", "locked"); gh.revoke(); // the token the worker kept from its start no longer works: it asks gh for one
+      if ((await ask("check")).login !== "no-token") fail("github-signin: a gh that gives no token wasn't noticed");
+      await state("locked", "github-no-token");
+      const said = page => visible(page.getByText("The GitHub CLI didn't hand over its login", { exact: true }));
+      await each("locked-pull-requests-page", [said], async (page, vp) => { await openSettingsAt(page, "prs", vp); await said(page).waitFor({ timeout: 60_000 }); });
+      if (await gh.runs()) fail("github-signin: signed in over a login gh didn't hand over");
+      return;
+    }
     await gh.set("login", "signed-out"); await ask("check");
     await state("signed-out", "github-signed-out");
     const w = seeded.workspaces.find(w => w.key === "billing");

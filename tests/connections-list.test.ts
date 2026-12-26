@@ -104,6 +104,22 @@ for (const [app, Card, row, setUp, status, up] of [["Slack", SlackSettings, "sla
   });
 }
 
+test("connections: a gh that doesn't hand over its login says what to do, with Check again and no Sign in", async () => {
+  const sent: unknown[] = [];
+  rpc.reply = async (name, input) => {
+    if (name === "follow.github-signin") { sent.push((input as { action: string }).action); return { login: "no-token", looking: false, computer: "dev-box", accounts: [], step: null }; }
+    return name === "follow.features" ? features({ slack: false, compass: false }) : Promise.reject(new Error("not read here"));
+  };
+  const d = await drawn(createElement(ConnectionsCategory, { theme, compact: false }));
+  try {
+    await d.seen("GitHub's row", () => d.shows(/keyring on dev-box/));
+    assert.ok(!d.shows("Sign in") && !d.shows(/refused/));
+    await d.press(/^Check again$/);
+    await d.seen("the check", () => sent.includes("check"));
+    assert.ok(!sent.includes("start"));
+  } finally { await d.unmount(); }
+});
+
 test("connections: Nothing yet waits for every first read, not only GitHub's", async () => {
   let answer!: () => void; const read = new Promise<void>(res => { answer = res; });
   rpc.reply = async name => name === "follow.features" ? features({ slack: true, compass: false }) : name === "follow.github-signin" ? { login: "signed-out", looking: false, computer: "dev-box", accounts: [], step: null }

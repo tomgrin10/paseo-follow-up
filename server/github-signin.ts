@@ -66,28 +66,28 @@ export class GithubSignIn {
   private checking: Promise<void> | null = null;
   constructor(private d: Deps) { this.now = d.now ?? Date.now; this.env = d.env ?? process.env; }
 
-  /** `on` unless there is no login at all, or GitHub refused each one. No answer from GitHub is not a refusal, nor is a gh that gave no token (a locked keyring). */
+  /** `on` unless there is no login at all, GitHub refused each one, or gh gave no token (a locked keyring) and no other works. No answer from GitHub is not a refusal, nor is a missing token. */
   private async ask(): Promise<GithubLogin> {
     const state = await this.d.setup.current();
     if (!state.on) return state.off;
-    const refused = async (account: string | null) => {
-      try { await this.d.api.restAs(account, "user"); return false; } catch (error) {
+    const ask = async (account: string | null): Promise<"on" | "refused" | "no-token"> => {
+      try { await this.d.api.restAs(account, "user"); return "on"; } catch (error) {
         if (isGithubOff(error)) throw error;
-        return error instanceof GithubAuthError && !error.noToken;
+        return !(error instanceof GithubAuthError) ? "on" : error.noToken ? "no-token" : "refused";
       }
     };
-    const dead = await refused(null);
+    const active = await ask(null);
     // gh gave no token because it was signed out meanwhile: the read had the setup look again, so this says so now.
     const since = await this.d.setup.current();
     if (!since.on) return since.off;
-    if (!dead) { this.names = state.explicit ? [] : await this.d.api.accounts().catch(() => this.names); return "on"; }
+    if (active === "on") { this.names = state.explicit ? [] : await this.d.api.accounts().catch(() => this.names); return "on"; }
     if (state.explicit) return "variable";
-    // gh's active account doesn't work; any other one that does is a login too (invariant 394).
+    // gh's active account doesn't work; any other one that does is a login too (invariant 394). Asked together: a gh that is stuck takes its whole time limit for each.
     const accounts = await this.d.api.accounts().catch(() => null);
-    if (!accounts) return "on";
-    this.names = accounts;
-    for (const account of accounts) if (!await refused(account)) return "on";
-    return "refused";
+    if (!accounts) return active === "no-token" ? active : "on";
+    const said = [active, ...await Promise.all(accounts.map(ask))];
+    if (said.includes("on")) { this.names = accounts; return "on"; }
+    return said.includes("no-token") ? "no-token" : "refused";
   }
   private login(fresh = false): Promise<GithubLogin> {
     if (!this.looked || fresh || cacheAge(this.now(), this.looked.at) >= LOOK_AGAIN_MS) {

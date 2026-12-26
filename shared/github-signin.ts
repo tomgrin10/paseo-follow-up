@@ -13,9 +13,9 @@ export const GITHUB_CODE_MS = 15 * 60_000;
 
 /**
  * This computer's GitHub login. `on` also when nothing could be learned (no network): a login is offered a replacement only
- * once GitHub itself refused every one there is. `variable`: GH_TOKEN or GITHUB_TOKEN is set and refused; gh can't sign in over it.
+ * once GitHub itself refused every one there is. `no-token`: gh has a login but didn't hand it over (a locked keyring). `variable`: GH_TOKEN or GITHUB_TOKEN is set and refused; gh can't sign in over it.
  */
-export const githubLoginSchema = lazySchema(() => z.enum(["on", "missing", "signed-out", "refused", "variable"]));
+export const githubLoginSchema = lazySchema(() => z.enum(["on", "missing", "signed-out", "refused", "no-token", "variable"]));
 export type GithubLogin = z.infer<typeof githubLoginSchema>;
 
 /** How one press on Sign in stands: waiting for gh's code, the code, or how it ended. */

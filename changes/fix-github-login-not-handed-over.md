@@ -1,0 +1,1 @@
+- When the GitHub CLI can't hand over its login, Settings, Connections now says so and what to do: unlock the computer's keyring, then check again.

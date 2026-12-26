@@ -79,8 +79,9 @@ test("github sign-in: a login that works is never touched, whichever account it 
     ["the active account works", { state: ON, works: [""] }, "on"],
     ["only another account works", { state: ON, works: ["bob"], accounts: ["alice", "bob"] }, "on"],
     ["GitHub can't be reached", { state: ON, net: false }, "on"],
-    ["gh gives no token for the active account", { state: ON, silent: [""], accounts: ["alice"] }, "on"],
-    ["GitHub refuses the active account and gh gives no token for another", { state: ON, silent: ["bob"], accounts: ["alice", "bob"] }, "on"],
+    ["gh gives no token for the active account", { state: ON, silent: [""], accounts: ["alice"] }, "no-token"],
+    ["gh gives no token for the active account, and another one works", { state: ON, works: ["bob"], silent: [""], accounts: ["alice", "bob"] }, "on"],
+    ["GitHub refuses the active account and gh gives no token for another", { state: ON, silent: ["bob"], accounts: ["alice", "bob"] }, "no-token"],
     ["a GH_TOKEN that GitHub refuses", { state: { on: true, explicit: true } }, "variable"],
     ["no gh", { state: { on: false, off: "missing" } }, "missing"],
   ];
@@ -103,9 +104,10 @@ test("github sign-in: a gh that stops answering is not a refusal; signed out and
   /** The page opened later: the token the reads kept and the last look have both run out. */
   const later = async (login: string) => { now += 60 * 60_000; api.forget?.(); await until(() => signIn.view().login === login, login); };
   status = 401; await later("refused");
-  status = 200; gh = "stuck"; await later("on");
+  status = 200; gh = "stuck"; await later("no-token");
   signIn.start(); await until(() => signIn.view().step === null, "nothing to sign in to");
   assert.equal(started, 0, "a press leaves the login alone");
+  gh = "token"; await later("on");
   gh = "none"; await later("signed-out");
 });
 
