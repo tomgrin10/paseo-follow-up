@@ -167,9 +167,11 @@ async function signInShots({ shoot, call, out, seeded, billing }) {
     await state("missing", "github-missing");
   } finally {
     // The next scene on this daemon finds the login it started with.
-    await gh.reset(); await ask("cancel").catch(() => null); await ask("check").catch(() => null);
+    await gh.reset(); await ask("cancel").catch(() => null);
+    const left = await ask("check").catch(() => null);
+    if (left?.login !== "on" && !kit.only.includes("github-signin-variable")) results.push({ shot: "the login it left", ok: false, boxes: [] });
     await fs.writeFile(join(out, "github-signin.json"), JSON.stringify(results, null, 2));
   }
   const bad = results.filter(r => !r.ok);
-  if (bad.length) fail(`github-signin: overflow or a token on the page in ${bad.map(r => r.shot).join(", ")}`);
+  if (bad.length) fail(`github-signin: overflow, a token on the page or a changed login in ${bad.map(r => r.shot).join(", ")}`);
 }
