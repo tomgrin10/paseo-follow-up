@@ -14,7 +14,7 @@ export default {
   review: true,
   traits: ["compass-claude"],
   init: k => { kit = k; },
-  run: ctx => keepSettings(ctx.call, () => connectionsShots(ctx).finally(() => fs.rm(join(ctx.home, "sources-fixture.json"), { force: true }))),
+  run: ctx => keepSettings(ctx, () => connectionsShots(ctx).finally(() => fs.rm(join(ctx.home, "sources-fixture.json"), { force: true }))),
 };
 
 async function connectionsShots({ shoot, call, home, out }) {

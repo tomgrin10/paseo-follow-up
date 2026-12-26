@@ -207,8 +207,8 @@ they need a running `npm run preview` and read `.preview-isolated.json`. Some dr
   `--freeze-pr-display`).
 
 `scripts/keep-settings.mjs` (types in `scripts/keep-settings.d.mts`): scenes named together share one daemon, so a scene
-that changes settings runs inside `keepSettings(ctx.call, …)`, which puts back what differs, also when the scene fails.
-A new kind of setting needs its read and its write in `PARTS` there.
+that changes settings runs inside `keepSettings(ctx, …)`. It copies all Follow-up stores first and puts the copy back with
+the plugin off, also when the scene fails.
 
 `scripts/ui-home.mjs` is the Playwright helper screenshot scripts use to reach Follow-up Home: `openHome` goes to
 Home by URL and waits for the Status strip and search field, `homeRow` finds a row in Home's column (never the

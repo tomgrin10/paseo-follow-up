@@ -13,7 +13,7 @@ export default {
   names: ["settings-prs"],
   review: true,
   init: k => { kit = k; },
-  run: ctx => keepSettings(ctx.call, () => prsSettingsShots(ctx)),
+  run: ctx => keepSettings(ctx, () => prsSettingsShots(ctx)),
 };
 
 async function prsSettingsShots({ shoot, call, out }) {

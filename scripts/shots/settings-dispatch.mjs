@@ -12,7 +12,7 @@ export default {
   names: ["settings-dispatch"],
   review: true,
   init: k => { kit = k; },
-  run: ctx => keepSettings(ctx.call, () => dispatchSettingsShots(ctx)),
+  run: ctx => keepSettings(ctx, () => dispatchSettingsShots(ctx)),
 };
 
 async function dispatchSettingsShots({ shoot, call, out }) {
