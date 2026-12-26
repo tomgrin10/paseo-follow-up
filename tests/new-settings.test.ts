@@ -192,11 +192,17 @@ test("a project whose branch is cleared keeps its row until the page closes", as
   };
   let r!: ReturnType<typeof create>;
   await act(async () => { r = create(createElement(QueryClientProvider, { client: testQueryClient() }, createElement(NewWorkCategory, { theme, compact: true }))); }); await tick();
+  const rest = () => ["Every project", "Everywhere else"].filter(t => JSON.stringify(r.toJSON()).includes(`"${t}"`));
+  assert.deepEqual(rest(), ["Everywhere else"], "beside a project with a branch of its own");
   const field = () => r.root.findAll(n => typeof n.type !== "string" && n.props.accessibilityLabel === "Base for acme/web" && typeof n.props.onChangeText === "function")[0];
   await act(async () => { (field()!.props.onChangeText as (v: string) => void)(""); });
   await act(async () => { (field()!.props.onSubmitEditing as () => void)(); }); await tick(); await tick();
   assert.deepEqual(bases, [], "it was cleared");
   assert.ok(field(), "its row is still there");
   assert.equal(field()!.props.value, "");
+  r.unmount();
+  // Opened again it is the only row: there is no "else".
+  await act(async () => { r = create(createElement(QueryClientProvider, { client: testQueryClient() }, createElement(NewWorkCategory, { theme, compact: true }))); }); await tick();
+  assert.deepEqual([field(), rest()], [undefined, ["Every project"]]);
   r.unmount();
 });

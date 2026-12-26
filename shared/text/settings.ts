@@ -719,7 +719,8 @@ export default texts(() => ({
     },
     bases: {
       "elsewhere": ["Everywhere else", "Settings → Dispatch → New branches start from. The row for every project without a branch of its own."],
-      "defaultBranch": ["The repository's default branch.", "Under Everywhere else."],
+      "everywhere": ["Every project", "Settings → Dispatch → New branches start from. The same row while no project has a branch of its own."],
+      "defaultBranch": ["The repository's default branch.", "Under Everywhere else, or Every project."],
       "another": ["Another project", "Settings → Dispatch → New branches start from. Opens a search; the project picked gets its own row."],
       "bases": ["New branches start from",
         "Settings → Dispatch → New branches start from. Section heading above per-project base branches for new worktrees."],

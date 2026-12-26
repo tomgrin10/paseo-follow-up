@@ -231,7 +231,7 @@ function BasesSection({ theme, compact }: { theme: Theme; compact: boolean }) {
     <RowsCard theme={theme}>
       <PagedRows items={own} theme={theme} compact={compact} noun="projects" row={p => <BaseRow key={p.id} theme={theme} compact={compact} name={called(p)} saved={baseOf(p.id)} busy={change.isPending}
         onSave={(base, done) => { if (!base) setAdded(old => [...old, p.id]); change.mutate({ bases: { [p.id]: base || null } }, { onSuccess: done }); }} />} />
-      <Row {...look} title={tr("settings.bases.elsewhere")} line={tr("settings.bases.defaultBranch")} />
+      <Row {...look} title={tr(own.length ? "settings.bases.elsewhere" : "settings.bases.everywhere")} line={tr("settings.bases.defaultBranch")} />
       <RepoAdd {...look} projects id="dispatch.base" label={tr("settings.bases.another")} repos={worktrees.filter(p => !own.includes(p)).map(called)} onPick={name => { const p = worktrees.find(x => called(x) === name); if (p) setAdded(old => [...old, p.id]); }} />
     </RowsCard>
   </SettingsSection>;
