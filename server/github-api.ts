@@ -67,23 +67,43 @@ export function accountFor(map: string, owner: string): string | null {
 
 /** No session bus on a headless host: without this, gh's keyring lookup leaks a dbus-daemon + gnome-keyring pair. */
 export const DEAD_BUS = "unix:path=/nonexistent/gh-no-session-bus";
+/**
+ * Whether this process can reach the computer's keyring, where gh keeps a login. On Linux that takes a session bus
+ * address (a Paseo started as a service often has none, and gh then finds no login it kept there); macOS and Windows need none.
+ */
+export function hasKeyring(env: NodeJS.ProcessEnv = process.env, platform: string = process.platform): boolean {
+  const bus = env.DBUS_SESSION_BUS_ADDRESS;
+  return platform !== "linux" || !!bus && bus !== DEAD_BUS && bus !== "disabled:";
+}
+
+/** What a PR nobody could read says when gh gave no token. */
+export const noTokenSays = (keyring = hasKeyring()): string => `The GitHub CLI didn't hand over its login for this repository; ${keyring ? "unlock the computer's keyring, or sign in again with gh auth login" : "Paseo runs without access to the computer's keyring: Follow-up's settings (Connections) say what to do"}`;
 
 type TokenSource = (owner: string) => Promise<string>;
 type GhRun = (bin: string, args: string[], env: NodeJS.ProcessEnv) => Promise<string>;
 const ghRun: GhRun = async (bin, args, env) => (await exec(bin, args, { env, timeout: 15_000 })).stdout;
 
-/** The real gh (never the wrapper, which would inject a token of its own), with GH_TOKEN stripped and a dead bus. */
-function realGh(environment: NodeJS.ProcessEnv) {
+/** gh's environment for everything about logins: no token of its own, and a dead bus when there is none. */
+export function ghEnv(environment: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const { GH_TOKEN: _a, GITHUB_TOKEN: _b, ...rest } = environment;
-  return { env: { ...rest, DBUS_SESSION_BUS_ADDRESS: environment.DBUS_SESSION_BUS_ADDRESS || DEAD_BUS }, bin: environment.FOLLOW_UP_GH_BIN || (existsSync("/usr/bin/gh") ? "/usr/bin/gh" : "gh") };
+  return { ...rest, DBUS_SESSION_BUS_ADDRESS: environment.DBUS_SESSION_BUS_ADDRESS || DEAD_BUS };
+}
+/** The real gh (never the wrapper, which would inject a token of its own). */
+function realGh(environment: NodeJS.ProcessEnv) {
+  return { env: ghEnv(environment), bin: environment.FOLLOW_UP_GH_BIN || (existsSync("/usr/bin/gh") ? "/usr/bin/gh" : "gh") };
 }
 
-/** A gh account's token (`gh auth token --user`), or the active account's for null. */
-export function ghAccountToken(environment: NodeJS.ProcessEnv = process.env, run: GhRun = ghRun) {
+/** Accounts only Follow-up uses, each in a gh folder of its own (server/github-accounts.ts, invariant 1404). */
+export type AddedAccounts = { list(): string[]; folder(login: string): string | null };
+
+/** A gh account's token (`gh auth token --user`), or the active account's for null. The computer's own login first; one of `added` it doesn't have, from its folder. */
+export function ghAccountToken(environment: NodeJS.ProcessEnv = process.env, run: GhRun = ghRun, added?: () => AddedAccounts | null) {
   return async (account: string | null): Promise<string> => {
     if (!account && (environment.GH_TOKEN || environment.GITHUB_TOKEN)) return (environment.GH_TOKEN || environment.GITHUB_TOKEN)!;
     const { env, bin } = realGh(environment);
-    const token = (await run(bin, ["auth", "token", ...(account ? ["--user", account] : [])], env).catch(() => "")).trim();
+    const ask = async (from: NodeJS.ProcessEnv) => (await run(bin, ["auth", "token", ...(account ? ["--user", account] : [])], from).catch(() => "")).trim();
+    const folder = account ? added?.()?.folder(account) : null;
+    const token = await ask(env) || folder && await ask({ ...env, GH_CONFIG_DIR: folder });
     if (!token) throw new GithubAuthError(account ? `No GitHub token for the gh account ${account}; sign in with gh auth login` : "No GitHub token for this repository's owner; sign in with gh auth login", true);
     return token;
   };
@@ -96,8 +116,8 @@ export function ghAccounts(status: string): string[] { return [...new Set([...st
  * A token per repository owner, resolved like the wrapper: an explicit GH_TOKEN/GITHUB_TOKEN wins; else the account
  * the account map names for the owner (`gh auth token --user`), else gh's active account.
  */
-export function ghTokens(environment: NodeJS.ProcessEnv = process.env, run: GhRun = ghRun): TokenSource & { unmapped(owner: string): Promise<boolean> } {
-  const token = ghAccountToken(environment, run);
+export function ghTokens(environment: NodeJS.ProcessEnv = process.env, run: GhRun = ghRun, added?: () => AddedAccounts | null): TokenSource & { unmapped(owner: string): Promise<boolean> } {
+  const token = ghAccountToken(environment, run, added);
   const mapPath = environment.GH_ACCOUNT_MAP || join(environment.HOME || homedir(), ".config/gh/account-map");
   const mapped = async (owner: string) => accountFor(await readFile(mapPath, "utf8").catch(() => ""), owner);
   const source = async (owner: string) => {
@@ -112,12 +132,13 @@ export function ghTokens(environment: NodeJS.ProcessEnv = process.env, run: GhRu
 /**
  * Whose data a read returns never depends on which gh account is active (invariant 394,
  * whose-prs-never-depend-on-the-active-gh-account): an owner no map line names is read as the signed-in accounts in a
- * fixed order (the login equal to the owner, then by name), and the first that can see a repository is kept for it. The
- * order also says whose a write is: the first account that can see the repository (`settle`).
+ * fixed order (the computer's accounts first and Follow-up's `added` ones last, always; among each the login equal to the
+ * owner, then by name), and the first that can see a repository is kept for it. The order also says whose a write is: the
+ * first account that can see the repository (`settle`), so never an added one's while one of the computer's can.
  */
-export function ownerOrder(owner: string, accounts: readonly string[]): string[] {
-  const own = (a: string) => Number(a.toLowerCase() === owner.toLowerCase());
-  return [...accounts].sort((a, b) => own(b) - own(a) || a.localeCompare(b));
+export function ownerOrder(owner: string, accounts: readonly string[], added: readonly string[] = []): string[] {
+  const own = (a: string) => Number(a.toLowerCase() === owner.toLowerCase()), late = (a: string) => Number(added.includes(a));
+  return [...accounts].sort((a, b) => late(a) - late(b) || own(b) - own(a) || a.localeCompare(b));
 }
 const DENIED_TYPES = new Set(["NOT_FOUND", "FORBIDDEN"]);
 /** An answer that says this account can't see the owner's data (another signed-in account may). */
@@ -187,9 +208,9 @@ const limitError = (resetAt: number, status: number) => Object.assign(new Error(
 /** Conditional REST reads (invariant 439): kept answers per (token, URL), at most this many and this large. */
 export const ETAG_ENTRIES = 200;
 export const ETAG_TEXT_MAX = 512 * 1024;
-export function httpApi(o: { usage?: GithubUsage; setup?: Pick<GithubSetup, "current" | "invalidate"> | null; tokens?: TokenSource; accountToken?: (account: string | null) => Promise<string>; status?: () => Promise<string>; env?: NodeJS.ProcessEnv; request?: typeof fetch; base?: string; timeoutMs?: number; now?: () => number; log?: (line: string) => void } = {}): GithubApi & AccountReads & RestSend & OwnerToken {
-  const tokens = o.tokens ?? ghTokens();
-  const accountToken = o.accountToken ?? ghAccountToken();
+export function httpApi(o: { usage?: GithubUsage; setup?: Pick<GithubSetup, "current" | "invalidate"> | null; tokens?: TokenSource; accountToken?: (account: string | null) => Promise<string>; status?: () => Promise<string>; added?: () => AddedAccounts | null; env?: NodeJS.ProcessEnv; request?: typeof fetch; base?: string; timeoutMs?: number; now?: () => number; log?: (line: string) => void } = {}): GithubApi & AccountReads & RestSend & OwnerToken {
+  const tokens = o.tokens ?? ghTokens(process.env, ghRun, o.added);
+  const accountToken = o.accountToken ?? ghAccountToken(process.env, ghRun, o.added);
   const request = o.request ?? fetch;
   const now = o.now ?? Date.now;
   const base = (o.base ?? process.env.FOLLOW_UP_GITHUB_API ?? "https://api.github.com").replace(/\/$/, "");
@@ -225,7 +246,9 @@ export function httpApi(o: { usage?: GithubUsage; setup?: Pick<GithubSetup, "cur
       });
       accounts = { until: now() + 3_600_000, value }; void value.catch(() => { accounts = null; });
     }
-    return accounts.value;
+    // Follow-up's own come after the computer's. With a token set for Paseo, that token is the only login there is.
+    const list = await accounts.value, more = env.GH_TOKEN || env.GITHUB_TOKEN ? [] : o.added?.()?.list() ?? [];
+    return more.length ? [...list, ...more.filter(a => !list.includes(a))] : list;
   };
   // Owner reads by the signed-in accounts (ownerOrder): in production, and in a test that fakes gh's status; a test that
   // hands in its own tokens alone reads only them.
@@ -245,7 +268,8 @@ export function httpApi(o: { usage?: GithubUsage; setup?: Pick<GithubSetup, "cur
     const unmapped = (tokens as Partial<{ unmapped(owner: string): Promise<boolean> }>).unmapped;
     if (!probe || !unmapped || !await unmapped(owner).catch(() => false)) return null;
     const list = await readAccounts().catch(error => { if (write) throw error; return [] as string[]; });
-    return list.length < 2 ? null : ownerOrder(owner, list);
+    // One the computer has as well is the computer's.
+    return list.length < 2 ? null : ownerOrder(owner, list, o.added?.()?.list().filter(a => !known?.includes(a)));
   };
   const log = o.log ?? (line => console.warn(line));
   // Per token, since one account's token serves many owners: when GitHub says its budget is spent, no request goes out
@@ -423,4 +447,7 @@ export function httpApi(o: { usage?: GithubUsage; setup?: Pick<GithubSetup, "cur
 
 let shared: (GithubApi & AccountReads & RestSend & OwnerToken) | null = null;
 /** The worker's one client: every read path shares its per-owner and per-account token cache. */
-export function githubApi(): GithubApi & AccountReads & RestSend & OwnerToken { return shared ??= httpApi({ setup: githubSetup() }); }
+export function githubApi(): GithubApi & AccountReads & RestSend & OwnerToken { return shared ??= httpApi({ setup: githubSetup(), added: () => added }); }
+let added: AddedAccounts | null = null;
+/** The worker says which accounts are Follow-up's own once it knows its data folder. */
+export function setAddedAccounts(accounts: AddedAccounts | null): void { added = accounts; }

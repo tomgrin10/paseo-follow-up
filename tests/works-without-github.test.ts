@@ -5,7 +5,7 @@ import { testStore, rm, tempDir } from "./support/store-temp-dir";
 import { clock, pr, snapshot, workspace } from "./fixtures";
 import { GithubSetup, LOOK_MS } from "../server/github-setup";
 import { Github } from "../server/github";
-import { GithubAuthError, httpApi } from "../server/github-api";
+import { GithubAuthError, httpApi, noTokenSays } from "../server/github-api";
 import { Engine, type Gateway, type Runtime } from "../server/engine";
 import { Store } from "../server/store";
 import { stateSchema } from "../shared/model";
@@ -172,6 +172,7 @@ test("works-without-github: a PR read without a token says whose turn it is, not
   const one = [pr({ key: "acme/app#1", repo: "acme/app", number: 1, snapshot: null })];
   const said = async (error: Error) => { const fail = async () => { throw error; }; return (await new Github(undefined, undefined, undefined, { graphql: fail, rest: fail }, () => clock).observe(one)).get("acme/app#1")?.error; };
   assert.match(String(await said(new GithubAuthError("No GitHub token", true))), /didn't hand over its login.*keyring/);
+  assert.match(noTokenSays(true), /unlock the computer's keyring/); assert.doesNotMatch(noTokenSays(false), /unlock/, "Paseo can't reach it: unlocking doesn't help");
   assert.match(String(await said(new GithubAuthError("GitHub refused the token (HTTP 401)"))), /refused the sign-in/);
 });
 

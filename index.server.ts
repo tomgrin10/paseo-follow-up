@@ -81,9 +81,10 @@ import { agentOpenWork, agentOpenWorkRpc, turnsGoOut } from "./shared/agent-open
 import { LogRing } from "./server/report-issue/diagnostics";
 import { followUpReporter } from "./server/report-issue-adapter";
 import { reportDestinationView, reportTarget } from "./server/report-local";
-import { githubApi } from "./server/github-api";
+import { githubApi, hasKeyring, setAddedAccounts } from "./server/github-api";
 import { githubSetup } from "./server/github-setup";
 import { GithubSignIn } from "./server/github-signin";
+import { GithubAccounts } from "./server/github-accounts";
 import { GithubOffError, githubOffText } from "./shared/github-setup";
 import { browserRepositories, browserWorkspaces, prClaims, prOwner } from "./server/pr-owner";
 import { bundleCounts, exportBundle, importLinks, importWorkspace, markMoved, parseBundle } from "./shared/workspace-transfer";
@@ -2309,12 +2310,15 @@ export default function contribute(host: PluginServerContext) {
   });
   // GitHub's sign-in in Settings (docs/prs.md#signing-in-from-settings): nothing runs before a person presses Sign in.
   let signInMade: GithubSignIn | null = null;
+  // Accounts only Follow-up uses (invariant 1404). A sign-in or removal the last worker didn't finish is put right first.
+  const accounts = new GithubAccounts({ dir: directory, binary: () => githubSetup().binary() });
+  setAddedAccounts(accounts); void ready.then(() => stopped ? undefined : accounts.restore()).catch(() => undefined);
   const githubSignIn = () => signInMade ??= new GithubSignIn({
-    setup: githubSetup(), api: githubApi(),
+    setup: githubSetup(), api: githubApi(), added: accounts,
     computer: () => { const f = fleet.record(); return f && f.hosts.length > 1 ? f.hosts.find(h => h.id === f.here)?.label ?? hostname() : null; },
     onSignedIn: () => { if (!stopped) void ready.then(() => { github.signedIn(); return engine.nudge(); }).then(() => feeds.readsNow(), () => undefined); },
   });
-  handle(rpc.githubSignInRpc, async ({ action }) => { const s = githubSignIn(); return s[action === "read" ? "view" : action](); });
+  handle(rpc.githubSignInRpc, async ({ action, login }) => { const s = githubSignIn(); return action === "remove" ? s.remove(login ?? "") : s[action === "read" ? "view" : action](); });
   handle(rpc.refineTasksRpc, async ({ workspaceId, tasks }) => {
     await requireReady();
     const result = await store.mutate(state => {
@@ -5190,6 +5194,7 @@ export default function contribute(host: PluginServerContext) {
       const user = await githubApi().restAs(listed[0] ?? null, "user") as { login?: unknown } | null;
       return { login: listed.length ? listed.join(", ") : typeof user?.login === "string" ? user.login : "" };
     },
+    keyring: () => hasKeyring(),
     glab: () => glabSetupStatus(),
     catalog: () => providerCatalog.read(),
     use: async () => {
