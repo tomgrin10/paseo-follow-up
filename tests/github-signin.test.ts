@@ -27,9 +27,9 @@ const OFF: SetupState = { on: false, off: "signed-out" }, ON: SetupState = { on:
 
 /** `works`: the accounts GitHub accepts ("" is gh's active one); `silent`: those gh gives no token for; `net: false`: GitHub can't be reached. */
 function rig(o: { state?: SetupState; works?: string[]; silent?: string[]; accounts?: string[]; net?: boolean; env?: NodeJS.ProcessEnv; computer?: string; keyring?: boolean } = {}) {
-  const r = { state: o.state ?? OFF, works: o.works ?? [], net: o.net ?? true, now: 1_700_000_000_000, asked: 0, forgotten: 0, on: 0, runs: [] as { bin: string; args: string[]; env: NodeJS.ProcessEnv; say(text: string): void; end(code: number): void; killed: boolean }[] };
+  const r = { state: o.state ?? OFF, works: o.works ?? [], net: o.net ?? true, now: 1_700_000_000_000, asked: 0, forgotten: 0, on: 0, hosts: "1", runs: [] as { bin: string; args: string[]; env: NodeJS.ProcessEnv; say(text: string): void; end(code: number): void; killed: boolean }[] };
   const signIn = new GithubSignIn({
-    setup: { current: async () => r.state, check: async () => r.state, binary: () => "/fake/gh" },
+    setup: { current: async () => r.state, check: async () => r.state, binary: () => "/fake/gh", hosts: () => r.hosts },
     api: { accounts: async () => o.accounts ?? [], forget: () => { r.forgotten++; }, restAs: async account => { r.asked++; if (!r.net) throw new Error("fetch failed"); if (o.silent?.includes(account ?? "")) throw new GithubAuthError("No GitHub token", true); if (!r.works.includes(account ?? "")) throw new GithubAuthError("GitHub refused the token (HTTP 401)"); return {}; } },
     computer: () => o.computer ?? null, onSignedIn: () => { r.on++; }, env: o.env ?? { PATH: "/fake" }, now: () => r.now, keyring: () => o.keyring ?? true,
     start: (bin, args, env) => {
@@ -114,7 +114,7 @@ test("github sign-in: a gh that stops answering is not a refusal; signed out and
   const setup = new GithubSetup({ env, now: () => now, run, read: path => path.endsWith("hosts.yml") ? hosts : "", stat: path => path === "/fake/gh" || path.endsWith("hosts.yml") ? { mtimeMs: 1, size: path === "/fake/gh" ? 1 : hosts.length, isFile: true } : null });
   const api = httpApi({ setup, env, now: () => now, tokens: ghTokens(env, run), accountToken: ghAccountToken(env, run), status: async () => "account alice\n",
     request: async () => new Response(JSON.stringify({ login: "alice" }), { status, headers: { "content-type": "application/json" } }) });
-  const added = { list: () => ["carol"], own: async () => own, can: async () => "ok" as const, gone: async () => false, command: () => null, open: async () => "no-token" as const, remove: async () => {}, owed: () => false, restore: async () => false };
+  const added = { list: () => ["carol"], own: async () => own, can: async () => "ok" as const, gone: async () => false, command: () => null, open: async () => "no-token" as const, remove: async () => {}, owed: () => false, restore: async () => false, already: () => null, noClipboard: async () => [] };
   const signIn = new GithubSignIn({ setup, api, added, env, now: () => now, start: () => { started++; throw new Error("gh must not start"); } });
   /** Whether the page says the computer has the added account too: only while its accounts are known. */
   const carol = () => signIn.view().added[0]!.both;
@@ -178,6 +178,24 @@ test("github sign-in: Cancel stops gh and forgets the code, also while the code 
   assert.equal(r.runs.at(-1)!.killed, true, "the worker stops: gh goes with it");
 });
 
+test("github sign-in: signing in to gh in a terminal while the code waits stops ours, which would write over it", async () => {
+  // gh reads its list of accounts when it starts and writes all of it back at the end.
+  const r = rig(); await r.press();
+  r.hosts = "2"; r.state = ON; r.works = [""];
+  const done = await r.ended("done");
+  assert.deepEqual([r.runs[0]!.killed, done.login, done.step!.code, r.on], [true, "on", null, 1], "the terminal's login is what there is");
+  // Another change, which signs nobody in: said, and Try again works.
+  const s = rig(); await s.press(); s.hosts = "2";
+  assert.match((await s.ended("failed")).step!.why!, /accounts changed/); assert.equal(s.runs[0]!.killed, true);
+  assert.equal((await s.press()).step!.code, CODE);
+  // Once GitHub said yes the change can be gh's own, and it is never stopped while it writes: also when the worker was
+  // busy and sees the change before it reads what gh said.
+  let looks = 0; const own = s.runs[1]!; Object.defineProperty(s, "hosts", { get: () => { if (++looks === 1) queueMicrotask(() => own.say("\u2713 Authentication complete.\n")); return "3"; } });
+  await until(() => looks > 0, "the change seen"); const from = Date.now(); await until(() => Date.now() - from > 600, "time enough to stop it");
+  assert.equal(own.killed, false); s.state = ON; s.works = [""]; own.say("\u2713 Logged in as alice\n"); own.end(0);
+  assert.equal((await s.ended("done")).step!.login, "alice");
+});
+
 test("github sign-in: every press and read answers at once while gh and GitHub hang", async () => {
   const never = new Promise<never>(() => undefined);
   const signIn = new GithubSignIn({ setup: { current: () => never, check: () => never, binary: () => "/fake/gh" }, api: { accounts: () => never, restAs: () => never }, env: {} });
@@ -215,13 +233,17 @@ test("github sign-in: the real gh signs in again over a refused login; its other
   signIn.start(); await until(() => signIn.view().step?.state === "code", "gh's code", 30_000);
   const up = signIn.view();
   assert.deepEqual([up.step!.state, up.step!.code, asked], ["code", CODE, ["repo read:org gist"]]);
+  // Someone signs in as carol in a terminal meanwhile: gh would write its own older list over that.
+  await writeFile(join(config, "hosts.yml"), (await readFile(join(config, "hosts.yml"), "utf8")).replace("        bob:", "        carol:\n            oauth_token: invented-old-c\n        bob:"));
+  await until(() => signIn.view().step?.state === "failed", "ours stopped", 30_000);
+  signIn.start(); await until(() => signIn.view().step?.state === "code", "a new code", 30_000);
   allowed = true;
   await until(() => signIn.view().step?.state === "done", "gh signed in", 30_000);
   const done = signIn.view();
   assert.deepEqual([done.login, done.step!.login, on], ["on", "alice", 1]);
   assert.deepEqual(await api.restAs(null, "user"), { login: "alice" }, "reads use the new login at once");
   const kept = await readFile(join(config, "hosts.yml"), "utf8");
-  assert.match(kept, /invented-old-b/, "the other account's login stays");
+  assert.match(kept, /invented-old-b/, "the other account's login stays"); assert.match(kept, /invented-old-c/, "and the one from the terminal");
   assert.doesNotMatch(kept, /git_protocol/);
   assert.ok(!(await readdir(home)).includes(".gitconfig"), "git's settings are left alone");
   assert.deepEqual([...hosts].filter(h => !/localhost$|^127\.0\.0\.1$|^api$/.test(h)), [], "nothing went to the real GitHub");
@@ -239,6 +261,16 @@ test("github sign-in: a PR the old login couldn't read is read at the next look,
   assert.equal(asked, before, "it rests after failing again and again");
   refused = false; github.signedIn(); await look();
   assert.ok(asked > before, "read right after the sign-in");
+});
+
+test("github sign-in: its render script refuses a run of two scenes when one needs Paseo started its own way", async () => {
+  const { default: scene } = await import(join(import.meta.dirname, "../scripts/shots/github-signin.mjs")) as { default: { init(kit: object): void } };
+  const init = (...only: string[]) => () => scene.init({ only, fail: (why: string) => { throw new Error(why); } });
+  for (const own of ["variable", "locked", "no-keyring"].map(n => `github-signin-${n}`)) {
+    assert.doesNotThrow(init(own, "home"));
+    for (const other of ["github-signin", "github-add-account", "github-signin-locked", "github-signin-variable"]) if (other !== own) assert.throws(init(own, other), /one at a time/, `${own} and ${other}`);
+  }
+  assert.doesNotThrow(init("github-signin", "home"));
 });
 
 test("github sign-in: only a person's page reaches it, and the code is drawn from the worker's answer alone", async () => {

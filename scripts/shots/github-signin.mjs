@@ -19,6 +19,8 @@ let gh = null;
 const GOOD = "invented-good-token", OLD = "invented-refused-token", CODE = "ACME-1234";
 /** The scene in which gh gives no token: its shots are named after it. */
 const silentGh = () => ["locked", "no-keyring"].find(n => kit.only.includes(`github-signin-${n}`));
+/** Each of these starts the worker with an environment of its own, so a run shows one of them and nothing else of this file. */
+const OWN_ENV = ["github-signin-variable", "github-signin-locked", "github-signin-no-keyring"];
 const active = () => kit?.only?.some(n => n.startsWith("github-signin") || n === "github-add-account");
 
 /** gh as the scene sets it: `login` is on, refused or signed-out; `next` is what the next sign-in does. It starts on: the seed's PRs are read first. */
@@ -52,7 +54,11 @@ export default {
   names: ["github-signin", "github-signin-variable", "github-signin-locked", "github-signin-no-keyring", "github-add-account"],
   review: true,
   traits: ["seed-audit-billing-email"],
-  init: k => { kit = k; },
+  init: k => {
+    kit = k;
+    const asked = k.only?.filter(n => n.startsWith("github-signin") || n === "github-add-account") ?? [];
+    if (asked.length > 1 && asked.some(n => OWN_ENV.includes(n))) k.fail(`run ${asked.join(", ")} one at a time: ${OWN_ENV.join(", ")} each start Paseo with their own environment`);
+  },
   env: async ({ bin, github }) => {
     const dir = join(bin, "..", "github-signin"); await fs.mkdir(dir, { recursive: true });
     const path = join(bin, "gh-signin"), set = (name, value) => fs.writeFile(join(dir, name), value);
@@ -128,9 +134,12 @@ async function signInShots({ shoot, call, out, seeded, billing }) {
     const silent = silentGh();
     if (silent) {
       // An account only Follow-up uses is there too: it can be removed while the computer's own login can't be read.
-      await ask("check"); await send("add"); await step("code"); await gh.set("answer", "yes"); await step("done");
-      const runs = await gh.runs();
+      await ask("check"); await send("add"); await step("code");
       await gh.set("login", "locked"); gh.revoke(); // the token the worker kept from its start no longer works: it asks gh for one
+      // The computer's login goes while the code for carol waits: it still says to switch accounts first.
+      await ask("check"); await state(`${silent}-add-code`, "github-switch-first");
+      await gh.set("answer", "yes"); await until(async () => (await send("read")).added.length > 0, "carol added");
+      const runs = await gh.runs();
       const said = await ask("check");
       if (said.login !== "no-token" || !said.added.length || said.keyring !== (silent === "locked")) fail("github-signin: a gh that gives no token wasn't noticed");
       await state(silent, "github-no-token", { marks: [id("github-no-token"), id("github-added-carol")] });

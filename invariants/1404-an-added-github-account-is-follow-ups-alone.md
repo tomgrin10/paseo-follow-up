@@ -7,5 +7,5 @@
    table in docs/prs.md); no answer, or a config gh can't read, is never "no account". A switch that fails is said with the exact command. Nothing starts with a gh before 2.75.0, a token set for Paseo,
    or an active account gh has no token for. An added account comes after all of the
    computer's, also for an owner of its name, so nothing is written as it that one of those could write. An account the computer has is not added, and removing ours never signs it
-   out there or takes git's saved login. 2026-12-25, Tom: add another account without touching the computer's own gh. Guarded by
+   out there or takes git's saved login. Nothing is signed out while gh can reach no login at all: it would report success and leave ours behind. 2026-12-25, Tom: add another account without touching the computer's own gh. Guarded by
    `tests/github-add-account-steps.test.ts` (every step against every failure) and `tests/github-add-account.test.ts` (the real gh on a keyring of its own, tokens compared as hashes).

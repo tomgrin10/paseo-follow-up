@@ -240,7 +240,12 @@ GitHub row link to it.
 - **The press.** `start` runs `gh auth login --hostname github.com --web` in the environment the reads use, takes the
   code out of what gh says, and nothing else: `gh` asks GitHub, keeps the token and exits. It asks for `repo`,
   `read:org` and `gist`, the least gh takes, and without `--git-protocol` leaves git's settings alone. A login that
-  works is never replaced; another account's login stays beside the new one.
+  works is never replaced; another account's login stays beside the new one. gh from 2.101 is told to keep the code off
+  the clipboard of the computer it runs on (`--clipboard=false`; an older gh may not know the flag).
+- **A sign-in in a terminal meanwhile.** gh reads its list of accounts when it starts and writes all of it back at the end.
+  So while the code waits, `hosts.yml` is looked at every second; when it changed, our gh is stopped, and the row shows the
+  login there is now, or that the sign-in didn't finish. Once GitHub has said yes gh is never stopped, as it may be writing:
+  a terminal sign-in in the second or so before that can still be written over.
 - **The end.** Exit 0 ticks the row, forgets what was known of the accounts (`AccountReads.forget`) and reads the PRs.
   Otherwise the row says why (ran out, cancelled on GitHub, no connection, gh's own words without codes or tokens) with
   Try again. Cancel and the worker's stop end `gh`.
@@ -265,12 +270,16 @@ Inside the GitHub row, once a login works: Add another account signs in one more
 - **Signing out.** From 2.106 `gh auth logout` first asks GitHub to end the token. When that fails (no connection, or
   GitHub ended it already) it keeps the login, so the same runs again with `--no-revoke`. It also has git forget its saved
   login for github.com, which is the computer's, so in our folder git gets no credential helper to ask.
-- **Expiring logins.** From 2.108 gh's logins run out after some hours and gh renews them by itself, ours in our folder.
+  gh reports success also when it can't reach the keyring, and the login stays there. So nothing is signed out while gh gives
+  neither that account's token nor the computer's own; the account stays listed, and its row says why.
+- **Expiring logins.** From 2.108 gh's logins run out after some hours and gh renews them by itself, ours in our folder. One
+  GitHub refuses to renew gh deletes, and the row says to add it again. A locked keyring looks the same, so that is said only while gh
+  gives the computer's login from the keyring, or when ours was in the folder's file (`plain` in that folder, written when it was added).
 - **When not.** gh before 2.75.0 (its plain `gh auth token` could show the new account), a `GH_TOKEN` or
   `GITHUB_TOKEN`, or an active account gh has no token for: nothing is started.
 - **An account the computer has** isn't added. gh keeps one token for each account in the keyring, so signing in to it
   again leaves the computer with the new one. Where the login is in gh's file, the computer keeps its old one. The page says
-  it may be the new one; the line under the code says to switch accounts on
+  it may be the new one, also when only a later try finds out; the line under the code says to switch accounts on
   GitHub first. If the computer signs in later to one of ours, its row says so and Remove deletes only our folder. If the computer signs that account out, ours goes with it, and its row says to add it again.
 
 **When gh fails or the worker stops.** What is still to do is on disk, in `gh/`: `.new-…` is a sign-in, kept once an
@@ -286,10 +295,10 @@ but for the limits below.
 | Add | version, active account, its token | Nothing on disk. "Nothing was changed" | Nothing on disk | Not added |
 | Signed in | the account signed in; the computer's accounts | `.new`, note. The sign-in didn't finish; asked again | `.new`, note | Added |
 | | the active account; the switch back | `<login>`, note. Added, with the command | `<login>`, note | Added |
-| Cancel | the account signed in; the computer's accounts; sign-out | `.old`, note. Nothing | `.old`, note | Signed out |
+| Cancel | the account signed in; the computer's accounts; its token; sign-out | `.old`, note. Nothing | `.old`, note | Signed out |
 | | the active account; the switch back | Note. The command | Note | Signed out |
 | Remove | the computer's accounts; the active account | `<login>`. Its row says nothing was removed | `<login>` | Still there |
-| | sign-out | `<login>`. Its row says why | `.old`, note | Still there; signed out if the worker stopped |
+| | its token, then the sign-out | `<login>`. Its row says why. No token alone doesn't stop it | `.old`, note | Still there; signed out if the worker stopped |
 | | the switch back | Note. The command | Note | Signed out |
 
 A Cancel is honoured until the account moves to its own folder; after that the page shows the account. The added accounts stay
@@ -299,7 +308,7 @@ Known limits:
 
 - An account switch or a sign-in in a terminal in the moment between our look and our command (one start of `gh`) can be undone by it.
 - gh empties `hosts.yml` before it writes it. Read in that instant, the computer has no accounts, so removing one it has as well signs it out there too.
-- A sign-out while the keyring can't be reached (locked, say) leaves the login in the keyring: gh ignores that error and reports success, in a terminal too, so the account goes from the page.
+- Where the computer's login is in gh's file and ours in a keyring that can't be reached, a sign-out leaves ours there: gh reports success, and nothing tells it from a login that is gone.
 - If the computer's last account is signed out in a terminal while the code waits, there is no account to switch back to, so the keyring's shared entry keeps the added account's token until the computer signs in again.
 - Two Follow-ups of one user (two Paseo homes) share the keyring: removing an account in one signs it out in the other.
 
@@ -308,7 +317,7 @@ hashes: sign-in, removal, GitHub not ending the token, a login that runs out, a 
 same account signed in on the computer later. It skips where gh is missing or before 2.75, or without D-Bus or GNOME's keyring; `GH_LAB_BIN` runs it on another gh. CI's full run installs them; a draft's quick run doesn't.
 
 `tests/github-signin.test.ts` runs the real `gh`, in a temporary folder, against an invented GitHub.
-Review scene: `node scripts/screenshots.mjs --only github-signin` (and `github-signin-variable`, `github-signin-locked`, `github-signin-no-keyring`).
+Review scene: `node scripts/screenshots.mjs --only github-signin` (and `github-signin-variable`, `github-signin-locked`, `github-signin-no-keyring`, each in a run of its own).
 
 Guarded by `tests/works-without-github.test.ts`, `tests/works-without-github-worker.test.ts` (the real worker with no
 gh) and `npm run test:no-gh` (a real daemon, gh missing and signed out).

@@ -24,13 +24,17 @@ const GRACE_MS = 30_000;
 const CODE_WAIT_MS = 30_000;
 /** What gh still owes (GithubAccounts.owed) is tried again this long after the last try ended, while the page is open. */
 export const RETRY_MS = 5_000;
+/** How often gh's list of accounts is looked at (one stat) while the code of the computer's own sign-in waits. */
+const HOSTS_MS = 1_000;
+/** What gh said before it wrote that list has been read by then. */
+const HEAR_MS = 200;
 
 type Child = { stdout: NodeJS.ReadableStream | null; stderr: NodeJS.ReadableStream | null; kill(): unknown; on(event: "error", fn: (e: Error) => void): unknown; on(event: "close", fn: (code: number | null) => void): unknown };
 type Deps = {
-  setup: Pick<GithubSetup, "current" | "check" | "binary">;
+  setup: Pick<GithubSetup, "current" | "check" | "binary"> & Partial<Pick<GithubSetup, "hosts">>;
   api: Pick<AccountReads, "accounts" | "restAs" | "forget">;
   /** The accounts only Follow-up uses. */
-  added?: Pick<GithubAccounts, "list" | "own" | "can" | "gone" | "command" | "open" | "remove" | "owed" | "restore"> | null;
+  added?: Pick<GithubAccounts, "list" | "own" | "can" | "gone" | "command" | "open" | "remove" | "owed" | "restore" | "already" | "noClipboard"> | null;
   /** This computer's name, when Follow-up knows several. */
   computer?: () => string | null;
   /** GitHub just came on: read the PRs now. */
@@ -130,6 +134,9 @@ export class GithubSignIn {
   view(): GithubSignInView {
     void this.login();
     const login = this.known;
+    // Only when nothing newer is on the row: what the last sign-in did to the computer's own login is still said.
+    const replaced = login === "on" && (!this.step || this.step.add && this.step.state === "failed") ? this.d.added?.already() : null;
+    if (replaced) { this.step = step("already", { add: true, login: replaced }); this.doneAt = this.now(); this.d.api.forget?.(); }
     const old = cacheAge(this.now(), this.doneAt) >= DONE_MS, ended = !!this.step && this.step.state !== "starting" && this.step.state !== "code";
     if (ended && (this.step!.add || this.step!.state === "done") && (login !== "on" || old)) this.step = null;
     const left = this.until - this.now();
@@ -184,26 +191,38 @@ export class GithubSignIn {
     const login = await this.login(true), bin = this.d.setup.binary();
     if (turn !== this.turn) return; // cancelled meanwhile
     if (!bin || login !== "signed-out" && login !== "refused") { this.step = null; return; }
+    const flags = await this.d.added?.noClipboard() ?? [];
+    if (turn !== this.turn) return;
     // The environment gh's reads run in (server/github-api.ts), so the login lands where they look.
-    this.signIn(bin, ghEnv(this.env), null);
+    this.signIn(bin, ghEnv(this.env), null, flags);
   }
   private async beginAdd(turn: number): Promise<void> {
     const login = await this.login(true), bin = this.d.setup.binary();
     if (turn !== this.turn) return; // cancelled meanwhile
     if (!bin || !this.d.added || login !== "on") { this.step = null; return; }
-    const opened = await this.d.added.open();
+    const flags = await this.d.added.noClipboard(), opened = await this.d.added.open();
     if (typeof opened === "string") { if (turn === this.turn) { this.step = step(opened, { add: true }); this.doneAt = this.now(); } return; }
     if (turn !== this.turn) { await opened.close(() => false); return; }
-    this.signIn(bin, opened.env, opened);
+    this.signIn(bin, opened.env, opened, flags);
   }
   /** Runs gh's sign-in in `login`'s environment. No --git-protocol: gh then leaves git's settings alone. */
-  private signIn(bin: string, login: NodeJS.ProcessEnv, opened: Opened | null): void {
+  private signIn(bin: string, login: NodeJS.ProcessEnv, opened: Opened | null, flags: string[]): void {
     const env = { ...login, GH_PROMPT_DISABLED: "1", NO_COLOR: "1" }, add = !!opened;
     const run = this.d.start ?? ((b, args, e) => spawn(b, args, { env: e, stdio: ["ignore", "pipe", "pipe"] }));
-    const child = this.child = run(bin, ["auth", "login", "--hostname", this.d.host ?? "github.com", "--web"], env);
-    let said = "", timer = setTimeout(() => child.kill(), CODE_WAIT_MS); timer.unref();
+    const hosts = () => this.d.setup.hosts?.() ?? "", had = hosts();
+    const child = this.child = run(bin, ["auth", "login", "--hostname", this.d.host ?? "github.com", "--web", ...flags], env);
+    // gh read its list of accounts just now and writes all of it back at the end, over a sign-in made in a terminal
+    // meanwhile. So once the list changed ours stops, unless GitHub has said yes: then the change can be its own, and it
+    // must not be stopped halfway through writing. gh says so before it writes, so what it said is read first.
+    let moved = false;
+    const watch = opened ? undefined : setInterval(() => {
+      if (hosts() === had) return;
+      clearInterval(watch); setTimeout(() => { if (!yes && !ended) { moved = true; child.kill(); } }, HEAR_MS).unref();
+    }, HOSTS_MS); watch?.unref();
+    let said = "", yes = false, ended = false, timer = setTimeout(() => child.kill(), CODE_WAIT_MS); timer.unref();
     const hear = (chunk: unknown) => {
       said = (said + String(chunk)).slice(-8_192);
+      if (!yes && /Authentication complete/.test(said)) { yes = true; clearInterval(watch); }
       const code = this.child === child && this.step?.state === "starting" ? GH_CODE.exec(said)?.[1] : null;
       if (!code) return;
       this.until = this.now() + GITHUB_CODE_MS; this.step = step("code", { code, add });
@@ -211,32 +230,35 @@ export class GithubSignIn {
     };
     child.stdout?.on("data", hear); child.stderr?.on("data", hear);
     let ends = () => {}; if (opened) this.work(new Promise<void>(done => { ends = done; }));
-    const end = async (ended: GithubStep) => {
-      clearTimeout(timer);
+    const end = async (how: GithubStep) => {
+      ended = true; clearTimeout(timer); clearInterval(watch);
+      if (moved) how = step("done");
       const dropped = () => this.child !== child; // cancelled: the page has moved on
       if (opened) {
         // The worker stopping leaves it to the next start (GithubAccounts.restore), which has the time.
         if (this.stopped) return;
-        const yes = ended.state === "done";
-        const kept = await opened.close(() => yes && !dropped()).catch((error: unknown) => { ended = step("failed", { why: why(error) }); return null; });
+        const yes = how.state === "done";
+        const kept = await opened.close(() => yes && !dropped()).catch((error: unknown) => { how = step("failed", { why: why(error) }); return null; });
         if (dropped() && kept?.login) {
           // Cancelled too late: the computer has the account and its login may be the new one, or the account is added. The page says so.
           if (kept.already && !this.step) { this.step = step("already", { add: true, login: kept.login }); this.doneAt = this.now(); }
           this.changed(); return;
         }
-        if (ended.state === "done") ended = kept?.login ? step(kept.already ? "already" : "done", { login: kept.login }) : step("failed");
-        ended.add = true;
+        if (how.state === "done") how = kept?.login ? step(kept.already ? "already" : "done", { login: kept.login }) : step("failed");
+        how.add = true;
       }
       if (dropped()) return;
-      if (ended.state === "already") this.d.api.forget?.();
-      if (ended.state === "done") {
+      if (how.state === "already") this.d.api.forget?.();
+      if (how.state === "done") {
         this.d.api.forget?.();
         await this.d.setup.check().catch(() => undefined);
         await this.login(true); this.doneAt = this.now();
         if (dropped()) return;
+        // Stopped for a change that signed nobody in.
+        if (moved && this.known !== "on") how = step("failed", { why: "its list of accounts changed while the code waited." });
       }
-      this.child = null; this.step = ended; this.doneAt = this.now();
-      if (ended.state === "done") this.d.onSignedIn?.();
+      this.child = null; this.step = how; this.doneAt = this.now();
+      if (how.state === "done") this.d.onSignedIn?.();
     };
     child.on("error", error => void end(step("failed", { why: ghWhy(error.message) })).finally(ends));
     child.on("close", code => void end(code === 0 ? step("done", { login: /Logged in as (\S+)/.exec(said)?.[1] ?? null })

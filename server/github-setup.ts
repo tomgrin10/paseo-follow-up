@@ -56,6 +56,8 @@ export class GithubSetup {
   }
   private explicit() { return !!(this.env.GH_TOKEN || this.env.GITHUB_TOKEN); }
   private hostsPath() { const env = this.env; return join(env.GH_CONFIG_DIR || join(env.XDG_CONFIG_HOME || join(env.HOME || homedir(), ".config"), "gh"), "hosts.yml"); }
+  /** Changes with every write to gh's own file (a sign-in, a sign-out, a switch). */
+  hosts(): string { const s = this.stat(this.hostsPath()); return s ? `${s.mtimeMs} ${s.size}` : ""; }
   /** Whether gh's own file names an active github.com account. `gh auth logout` takes the name out; a keyring out of reach doesn't. */
   private named(): boolean {
     let host = "";

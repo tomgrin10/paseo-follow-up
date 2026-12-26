@@ -97,9 +97,23 @@ test("add another: the person switches accounts during the sign-in; their choice
 
 test("add another: the computer's account kept in gh's file, not the keyring", real, async t => {
   const lab = await ghLab(t); await lab.signIn("alice", "--insecure-storage");
-  const before = await lab.answers(), w = await worker(t, lab); await w.known();
+  const before = await lab.answers(), copied = await lab.copied(), w = await worker(t, lab); await w.known();
   await w.add("carol"); assert.deepEqual(await lab.answers(), before, "after the sign-in");
   await w.remove("carol"); assert.deepEqual(await lab.answers(), before, "after the removal");
+  assert.equal(await lab.copied(), copied, "the code is never put on the computer's clipboard");
+});
+
+test("add another: no keyring at all; a login GitHub ended is said, and Remove takes it away", real, async t => {
+  const lab = await ghLab(t), old = "gho_inventedalice".padEnd(40, "0"); lab.github.tokens.set(old, "alice");
+  // The computer's login is one an older gh wrote.
+  await writeFile(join(lab.env.GH_CONFIG_DIR, "hosts.yml"), `${HOST}:\n    users:\n        alice:\n            oauth_token: ${old}\n    oauth_token: ${old}\n    user: alice\n`);
+  const bare = { ...lab, env: { ...lab.env, DBUS_SESSION_BUS_ADDRESS: "" } };
+  const w = await worker(t, bare); await w.known(); lab.github.lives = 1; await w.add("carol"); lab.github.lives = 8 * 3600;
+  assert.deepEqual((await w.known()).added.map(a => a.lost), [false]);
+  // From 2.108 gh deletes a login GitHub refuses to renew; before, GitHub refuses the token.
+  for (const kept of [lab.github.tokens, lab.github.renews]) for (const [token, login] of kept) if (login === "carol") kept.delete(token);
+  const next = await worker(t, bare); assert.deepEqual((await next.known()).added.map(a => a.lost), [true]);
+  assert.deepEqual([(await next.remove("carol")).added, await readdir(join(lab.dir, "gh"))], [[], []]);
 });
 
 test("add another: the same account signed in on the computer later stays signed in there when Follow-up's goes", real, async t => {

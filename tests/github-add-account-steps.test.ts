@@ -2,6 +2,8 @@
 // answer, and the worker stopping there (the table in docs/prs.md#another-account, invariant 1404).
 import test from "node:test";
 import assert from "node:assert/strict";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import { RETRY_MS } from "../server/github-signin";
 import type { GithubSignInView } from "../shared/github-signin";
 import { ghModel, type Trouble } from "./support/gh-model";
@@ -27,11 +29,13 @@ const TABLE: { step: "open" | "yes" | "cancel" | "remove"; at: string; fails: [d
   { step: "yes", at: "computer auth switch", fails: [`carol ${PUT}`, "done carol, carol, put back"], stops: `carol ${PUT}`, failed: "carol", stopped: "carol" },
   { step: "cancel", at: "ours config get", fails: [`.old ${PUT}`, ""], stops: `.old ${PUT}`, failed: "", stopped: "" },
   { step: "cancel", at: "computer auth status", fails: [`.old ${PUT}`, ""], stops: `.old ${PUT}`, failed: "", stopped: "" },
+  { step: "cancel", at: "ours auth token", fails: ["", ""], stops: `.old ${PUT}`, failed: "", stopped: "" },
   { step: "cancel", at: "ours auth logout", fails: [`.old ${PUT}`, ""], stops: `.old ${PUT}`, failed: "", stopped: "" },
   { step: "cancel", at: "computer config get", fails: [PUT, "put back"], stops: PUT, failed: "", stopped: "" },
   { step: "cancel", at: "computer auth switch", fails: [PUT, "put back"], stops: PUT, failed: "", stopped: "" },
   { step: "remove", at: "computer auth status", fails: ["carol", `done carol, carol: ${MUTE}`], stops: "carol", failed: "carol", stopped: "carol" },
   { step: "remove", at: "computer config get", fails: ["carol", `done carol, carol: ${MUTE}`], stops: "carol", failed: "carol", stopped: "carol" },
+  { step: "remove", at: "ours auth token", fails: ["", "done carol"], stops: `.old ${PUT}`, failed: "", stopped: "" },
   { step: "remove", at: "ours auth logout", fails: ["carol", "done carol, carol: gh couldn't sign carol out"], stops: `.old ${PUT}`, failed: "carol", stopped: "" },
   { step: "remove", at: "computer auth switch", fails: [PUT, "done carol, put back"], stops: PUT, failed: "", stopped: "" },
 ];
@@ -177,4 +181,50 @@ test("add another: nothing can come between the last look at Cancel and the acco
   // Cancelled at that last look: the one that was there stays.
   const again = await w.accounts.open(); assert.ok(typeof again !== "string"); m.login(again.env.GH_CONFIG_DIR!, "carol"); asked = 0;
   await again.close(() => ++asked < 2); assert.deepEqual([w.accounts.list(), m.disk(), m.ring.has("carol")], [["carol"], "carol", true]);
+});
+
+test("add another: a login of the computer's replaced by a sign-in is said also when only a retry, or the next worker, finds it", async t => {
+  for (const how of ["retry", "cancelled", "next worker"] as const) {
+    const m = await ghModel(t), w = m.worker(), had = m.ring.get("alice"); await w.code(); w.yes("alice"); m.trouble = { "computer auth status": "mute" };
+    if (how === "cancelled") w.page.cancel(); else w.ends();
+    await w.quiet(); assert.equal(w.page.view().step?.state, how === "cancelled" ? undefined : "failed", how);
+    m.trouble = {}; const next = how === "next worker" ? m.worker() : w, forgot = next.forgot();
+    if (how === "next worker") await next.accounts.restore(); else await heals(m, w);
+    await until(() => next.page.view().step?.state === "already", `${how}: said`);
+    assert.deepEqual([next.page.view().step!.login, next.page.view().step!.add, m.ring.get("alice") !== had, next.forgot() > forgot, m.disk()], ["alice", true, true, true, ""], how);
+    await next.code(); next.page.cancel(); await next.quiet(); assert.equal(next.page.view().step, null, `${how}: said once`);
+  }
+});
+
+test("add another: a removal finished later doesn't say the computer's login of that account was replaced", async t => {
+  const m = await ghModel(t), w = m.worker(); await w.add("carol"); m.signIn("carol"); m.trouble = { "computer auth switch": "before" };
+  w.page.remove("carol"); await until(() => m.reached, "stopped"); m.trouble = {};
+  mkdirSync(join(m.dir, "gh", ".old-carol")); m.write(join(m.dir, "gh", ".old-carol"), { user: "carol", users: ["carol"] });
+  const next = m.worker(); await next.accounts.restore();
+  assert.deepEqual([(await known(next)).step, m.disk(), m.ring.has("carol")], [null, "", true]);
+});
+
+test("add another: where gh keeps logins in its file, an added one that is gone from there is said, and Remove still works", async t => {
+  const m = await ghModel(t); m.signOut("alice"); m.plain = true; m.signIn("alice"); const w = m.worker(); await w.add("carol");
+  assert.deepEqual((await known(w)).added.map(a => a.lost), [false]);
+  // What gh 2.108 does with a login GitHub refuses to renew.
+  const folder = w.accounts.folder("carol")!; m.write(folder, { ...m.read(folder), oauth_token: {} });
+  const next = m.worker(); assert.deepEqual((await known(next)).added.map(a => a.lost), [true]);
+  next.page.remove("carol"); await next.quiet(); assert.deepEqual([next.page.view().added, m.disk()], [[], ""]);
+});
+
+test("add another: while gh can't reach the keyring nothing is signed out, so Remove never leaves a login nobody lists", async t => {
+  const m = await ghModel(t), w = m.worker(); await w.add("carol"); m.locked = true;
+  w.page.remove("carol"); await until(() => !!w.page.view().added[0]?.why, "Remove says why");
+  assert.match(w.page.view().added[0]!.why!, /keyring/); assert.deepEqual([m.runs.some(x => /logout/.test(x)), w.accounts.list()], [false, ["carol"]]);
+  m.locked = false; w.page.remove("carol"); await w.quiet();
+  assert.deepEqual([w.page.view().added, m.disk(), m.settled()], [[], "", { halfWay: false, shared: true, stray: [] }]);
+});
+
+test("sign-in: gh leaves the clipboard alone from 2.101, where it copies by itself; an older gh isn't given a flag it may not know", async t => {
+  for (const [version, flag] of [["2.75.0", false], ["2.100.0", false], ["2.101.0", true], ["3.0.0", true]] as const) for (const own of [false, true]) {
+    const m = await ghModel(t); m.version = version; if (own) m.signOut("alice");
+    const w = m.worker(); if (own) w.page.start(); else w.page.add(); await until(() => m.runs.some(x => x.startsWith("start ")), "gh started");
+    assert.equal(m.runs.find(x => x.startsWith("start ")), `start auth login --hostname github.com --web${flag ? " --clipboard=false" : ""}`, `${version}, ${own ? "Sign in" : "Add"}`);
+  }
 });

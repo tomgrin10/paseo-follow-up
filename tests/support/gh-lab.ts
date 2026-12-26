@@ -61,8 +61,8 @@ export async function ghLab(t: { after(fn: () => unknown): void }) {
   await new Promise<void>(r => server.listen(0, "127.0.0.1", r));
   t.after(() => { server.closeAllConnections(); server.close(); });
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  // A clipboard that works, as on a desk: gh then says its code in other words (2.101).
-  await writeFile(at("bin/xclip"), "#!/bin/sh\ncat > /dev/null\n", { mode: 0o755 });
+  // A clipboard that works, as on a desk: gh then says its code in other words (2.101), unless it is told not to use it.
+  await writeFile(at("bin/xclip"), `#!/bin/sh\ncat >> ${at("copied")}\n`, { mode: 0o755 });
   const plain = { PATH: `${at("bin")}:/usr/bin:/bin`, HOME: at("home"), XDG_RUNTIME_DIR: at("run"), XDG_DATA_HOME: at("home/data"), XDG_CONFIG_HOME: at("home/config") };
   const started: ChildProcess[] = []; t.after(() => { for (const child of started) child.kill(); });
   const bus = spawn("/usr/bin/dbus-daemon", ["--session", "--nofork", "--nopidfile", "--print-address=1", `--address=unix:path=${at("run/bus")}`], { env: plain, stdio: ["ignore", "pipe", "ignore"] }); started.push(bus);
@@ -82,5 +82,7 @@ export async function ghLab(t: { after(fn: () => unknown): void }) {
   const token = async (...more: string[]) => { const said = await gh("auth", "token", "--hostname", HOST, ...more); return said.code ? "none" : hash(said.out); };
   /** What the computer's gh answers now; tokens as hashes. `kept`: what its file says, in any order: a switch writes the same lines in another one. */
   const answers = async () => ({ plain: await token(), secure: await token("--secure-storage"), status: hash((await gh("auth", "status", "--hostname", HOST)).out.replace(/\d{4}-\d\d-\d\dT\S+/g, "")), kept: hash((await readFile(at("computer/hosts.yml"), "utf8").catch(() => "")).split("\n").sort().join("\n")), git: hash(await readFile(at("home/.git-credentials"), "utf8").catch(() => "")) });
-  return { env, dir: at("follow-up"), base, github, gh, signIn, token, answers };
+  /** What gh put on the clipboard. */
+  const copied = () => readFile(at("copied"), "utf8").catch(() => "");
+  return { copied, env, dir: at("follow-up"), base, github, gh, signIn, token, answers };
 }

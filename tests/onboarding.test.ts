@@ -2,7 +2,7 @@ import test, { type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { OnboardingStore, ReadinessChecks, nativeAgentCount, type CheckDeps } from "../server/onboarding";
+import { OnboardingStore, ReadinessChecks, ghLogin, nativeAgentCount, type CheckDeps } from "../server/onboarding";
 import { GithubAuthError } from "../server/github-api";
 import { CHOICE_WRITES, GLAB_CLI_URL, GLAB_LOGIN_COMMAND, finishSavesUpdates, autoSendWrites, checksSummary, classifyInstall, offerVisible, providerChecks, initialOnboarding, LEGACY_STEPS, onboardingFileSchema, stepSchema, OFFER_MS, sentenceStart, type Check, type GhResult } from "../shared/onboarding";
 import { setFollowSettingsRpc, followSettingsRpc, setUpdatesRpc } from "../shared/contracts";
@@ -189,6 +189,14 @@ test("checks: GitHub is optional (works-without-github): missing or signed out i
     assert.match(gh.detail, /didn't hand over its login/); assert.match(gh.fix!.text, says);
     assert.doesNotMatch(checksSummary(checks).line, /isn't signed in/);
   }
+
+  // One account's login not handed over says nothing about the others: any that works reads pull requests.
+  const asks = (works: Record<string, Error | true>) => { const asked: (string | null)[] = []; return { asked, run: () => ghLogin(Object.keys(works), async a => { asked.push(a); const w = works[a ?? ""] ?? true; if (w !== true) throw w; return { login: "demo-dev" }; }) }; };
+  assert.deepEqual(await asks({ alice: kept, bob: true, carol: true }).run(), { login: "bob, carol" });
+  assert.deepEqual(await asks({ alice: true, bob: kept }).run(), { login: "alice, bob" });
+  assert.deepEqual(await asks({}).run(), { login: "demo-dev" }, "a token set for Paseo names no accounts");
+  const refused = new GithubAuthError("GitHub refused the token (HTTP 401)"); await assert.rejects(asks({ alice: kept, bob: refused }).run(), kept); await assert.rejects(asks({ alice: refused, bob: refused }).run(), refused);
+  const none = new Error("fetch failed"), offline = asks({ alice: none, bob: true }); await assert.rejects(offline.run(), none); assert.deepEqual(offline.asked, ["alice"], "no connection: the others aren't asked");
 
   const net = Object.assign(new Error("fetch failed"), { stderr: "dial tcp: lookup api.github.com: no such host" });
   gh = byId((await new ReadinessChecks(deps({ gh: async () => { throw net; } })).run()).checks, "gh");
