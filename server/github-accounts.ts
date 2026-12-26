@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { readFileSync, readdirSync, renameSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, rename, rm } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { ghAccounts, ghEnv } from "./github-api";
@@ -21,9 +21,11 @@ import { writeAtomic } from "./write-behind";
 
 /** From 2.75.0 plain `gh auth token` asks for the active account by name, so a sign-in here never shows in it. */
 export const GH_LEAST = [2, 75] as const;
+/** From 2.101.0 gh puts the one-time code on the clipboard of the computer it runs on by itself. An older gh may not know the flag that stops it. */
+const GH_COPIES = "2.101";
 export type AddAccount = "ok" | "old";
 const LOGIN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/;
-const FRESH = ".new-", OLD = ".old-", NOTE = "put-back.json";
+const FRESH = ".new-", OLD = ".old-", NOTE = "put-back.json", PLAIN = "plain";
 /** `code`: how gh exited; null when it couldn't run or was stopped before it answered. */
 type Said = { code: number | null; out: string };
 type Run = (bin: string, args: string[], env: NodeJS.ProcessEnv) => Promise<Said>;
@@ -52,6 +54,8 @@ export class GithubAccounts {
   private failed: string | null = null;
   /** The folders of sign-ins under way: the note stays until the last one ends. */
   private live = new Set<string>();
+  /** An account of the computer's that a sign-in replaced the login of, found when nobody waited for the answer any more. */
+  private replaced: string | null = null;
   private queue: Promise<unknown> = Promise.resolve();
   /** The `restore` waiting or under way. A gh that hangs takes long to give up, so there is never a second one in the queue. */
   private restoring: Promise<boolean> | null = null;
@@ -88,20 +92,32 @@ export class GithubAccounts {
   folder(login: string): string | null { return this.logins.has(login) ? join(this.root, login) : null; }
   /** The command that puts the computer's gh back, while Follow-up couldn't. */
   command(): string | null { return this.failed === null ? null : `gh auth switch --hostname ${this.host} --user ${this.failed}`; }
+  /** The account whose login `restore` found replaced on the computer; said once. */
+  already(): string | null { const login = this.replaced; this.replaced = null; return login; }
+  /** Whether the computer's gh is that version or a newer one; null when it didn't say. */
+  private async from(version: string): Promise<boolean | null> {
+    const [major, minor] = version.split(".").map(Number) as [number, number];
+    const said = /gh version (\d+)\.(\d+)/.exec((await this.gh(["--version"])).out);
+    return said && (Number(said[1]) > major || Number(said[1]) === major && Number(said[2]) >= minor);
+  }
   /** Whether another account can be added: not with a token set for Paseo (null), not before gh is new enough. */
   async can(): Promise<AddAccount | null> {
     if (this.env.GH_TOKEN || this.env.GITHUB_TOKEN) return null;
-    const said = /gh version (\d+)\.(\d+)/.exec((await this.gh(["--version"])).out);
-    if (!said) return null;
-    const [major, minor] = [Number(said[1]), Number(said[2])];
-    return major > GH_LEAST[0] || major === GH_LEAST[0] && minor >= GH_LEAST[1] ? "ok" : "old";
+    const enough = await this.from(GH_LEAST.join("."));
+    return enough === null ? null : enough ? "ok" : "old";
   }
+  /** What a sign-in needs besides, so its code stays off the computer's clipboard. */
+  async noClipboard(): Promise<string[]> { return await this.from(GH_COPIES) ? ["--clipboard=false"] : []; }
 
-  /** gh has no login for one of ours any more, as after a sign-out on the computer. A keyring that is locked says the same, so only while it gives the computer's. */
+  /** gh has no login for one of ours any more, as after a sign-out on the computer. A keyring that is locked says the same, so only while it gives the computer's, or when gh kept ours in the folder's file. */
   async gone(login: string): Promise<boolean> {
     const { code, out } = await this.gh(["auth", "token", "--hostname", this.host, "--user", login], join(this.root, login));
-    return !!code && /no oauth token/.test(out) && (await this.gh(["auth", "token", "--hostname", this.host, "--secure-storage"])).code === 0;
+    return !!code && /no oauth token/.test(out) && (existsSync(join(this.root, login, PLAIN)) || (await this.gh(["auth", "token", "--hostname", this.host, "--secure-storage"])).code === 0);
   }
+  /** Whether gh keeps a folder's login in its own file, as where there is no keyring. From 2.108 an expiring one is under another name. */
+  private inFile(folder: string): boolean { try { return /oauth_token["']?\s*:/.test(readFileSync(join(folder, "hosts.yml"), "utf8")); } catch { return false; } }
+  /** Whether gh gives an account's token now. */
+  private async given(login: string, folder?: string): Promise<boolean> { return (await this.gh(["auth", "token", "--hostname", this.host, "--user", login], folder)).code === 0; }
 
   private async note(was: string | null): Promise<void> { await mkdir(this.root, { recursive: true, mode: 0o700 }); await writeAtomic(join(this.root, NOTE), JSON.stringify({ was })); }
   private noted(): { was: string | null } | null {
@@ -118,6 +134,8 @@ export class GithubAccounts {
   }
   /** Signs a folder's account out of gh's storage. gh keeps it when GitHub couldn't end the token (no connection, or ended already); then only here. */
   private async signOut(folder: string, login: string): Promise<void> {
+    // gh says a sign-out worked also when it couldn't reach the keyring, and the login then stays there. Giving neither this account's token nor the computer's own is that.
+    if (!await this.given(login, folder)) { const was = await this.active(); if (was && !await this.given(was)) throw new Error("no login can be read now, so nothing was signed out. If the computer's keyring is locked, unlock it, then try again."); }
     const args = ["auth", "logout", "--hostname", this.host, "--user", login];
     let said = await this.gh(args, folder);
     if (said.code && said.out.includes("--no-revoke")) said = await this.gh([...args, "--no-revoke"], folder);
@@ -133,7 +151,7 @@ export class GithubAccounts {
       // What the last worker left comes first: this one's note would take the place of its. Not twice in a row: a gh that hangs makes each try long.
       if (!tried && this.owed()) await this.recover();
       const was = await this.active();
-      if (!was || this.failed !== null || (await this.gh(["auth", "token", "--hostname", this.host, "--user", was])).code !== 0) return "no-token";
+      if (!was || this.failed !== null || !await this.given(was)) return "no-token";
       await this.note(was);
       const folder = await mkdtemp(join(this.root, FRESH)), name = basename(folder);
       this.live.add(name);
@@ -162,6 +180,7 @@ export class GithubAccounts {
     }
     // In one go, so no Cancel comes between the look at `keep` and the move.
     const home = join(this.root, login);
+    if (this.inFile(folder)) writeFileSync(join(folder, PLAIN), "");
     rmSync(home, { recursive: true, force: true }); renameSync(folder, home);
     this.logins.add(login);
     return { login, already: false };
@@ -188,7 +207,9 @@ export class GithubAccounts {
   private async recover(): Promise<boolean> {
     let kept = false;
     // A sign-in GitHub had already said yes to is kept; one it hadn't leaves an empty folder.
-    for (const name of this.left()) await this.settle(join(this.root, name), () => name.startsWith(FRESH)).then(e => { if (e.login && !e.already) kept = true; }, () => undefined);
+    for (const name of this.left()) await this.settle(join(this.root, name), () => name.startsWith(FRESH))
+      // `.old-<login>` is a removal, which signed in to nothing.
+      .then(e => { if (!e.login) return; if (!e.already) kept = true; else if (name !== OLD + e.login) this.replaced = e.login; }, () => undefined);
     await this.putBack();
     return kept;
   }

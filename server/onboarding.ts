@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { applyOnboarding, repairReopened, classifyGhError, holdsAutoSends, classifyInstall, ghCheck, glabCheck, initialOnboarding, offerVisible, onboardingFileSchema, onboardingView, providerChecks, toolsCheck,
   type Check, type Checks, type GhResult, type GlabResult, type OnboardingAction, type OnboardingFile, type OnboardingStep, type OnboardingView, type ProviderInfo, type ProviderUse, type ToolsInput } from "../shared/onboarding";
 import { cacheAge } from "../shared/cache-age";
+import { GithubAuthError } from "./github-api";
 
 /**
  * Getting started's progress, in `onboarding.json` beside state.json. Created the first time the worker starts with
@@ -98,6 +99,19 @@ export type CheckDeps = {
   tools: () => Promise<ToolsInput>;
   now?: () => number;
 };
+
+/** Who gh is signed in as: the first of its accounts that works, and those after it. One GitHub refuses, or gh gives no token for, says nothing about the others, which read pull requests just the same. */
+export async function ghLogin(accounts: string[], user: (account: string | null) => Promise<unknown>): Promise<{ login: string }> {
+  let why: unknown;
+  for (const [i, account] of (accounts.length ? accounts : [null]).entries()) try {
+    const said = await user(account) as { login?: unknown } | null;
+    return { login: account !== null ? accounts.slice(i).join(", ") : typeof said?.login === "string" ? said.login : "" };
+  } catch (error) {
+    if (!(error instanceof GithubAuthError)) throw error;
+    if (!(why instanceof GithubAuthError && why.noToken)) why = error;
+  }
+  throw why;
+}
 
 /**
  * The readiness checks. Run only when the setup flow asks (no polling), one run at a time, and cached for a minute

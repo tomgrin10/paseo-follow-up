@@ -294,7 +294,7 @@ import { lineReader } from "./server/agent-tree-lines";
 import { OutsideRuns } from "./server/outside-runs";
 import { AgentSettingsStore, enabledHarnesses, ProviderCatalog, type CatalogSource } from "./server/agent-settings";
 import { labelsFor, providerName, resolveRole, roleSummary, type AgentSettingsView } from "./shared/agent-settings";
-import { OnboardingStore, ReadinessChecks, nativeAgentCount } from "./server/onboarding";
+import { OnboardingStore, ReadinessChecks, ghLogin, nativeAgentCount } from "./server/onboarding";
 import { oneChangePerWorkspace, type GhResult } from "./shared/onboarding";
 import { execFile, spawn } from "node:child_process";
 import { compactHeap, watchMemory, writeHeartbeat } from "./server/memory";
@@ -5190,9 +5190,7 @@ export default function contribute(host: PluginServerContext) {
       const state = await githubSetup().check();
       if (!state.on) return { error: state.off, message: "" };
       // Every signed-in account, never only whichever gh has active (invariant 394); null only for an explicit token.
-      const listed = await githubApi().accounts().catch(() => [] as string[]);
-      const user = await githubApi().restAs(listed[0] ?? null, "user") as { login?: unknown } | null;
-      return { login: listed.length ? listed.join(", ") : typeof user?.login === "string" ? user.login : "" };
+      return ghLogin(await githubApi().accounts().catch(() => []), account => githubApi().restAs(account, "user"));
     },
     keyring: () => hasKeyring(),
     glab: () => glabSetupStatus(),

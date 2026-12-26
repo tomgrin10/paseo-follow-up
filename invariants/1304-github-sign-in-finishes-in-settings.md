@@ -7,7 +7,9 @@
    2026-12-26: a gh that gives no token (a locked keyring, its time limit) is no answer either, for any of the accounts:
    the row then says to unlock the keyring, or, when Paseo can't reach one, what to do instead, with Check again and no
    Sign in. Setup's GitHub row says the same. A gh that ends at once is signed out only when its `hosts.yml`
-   names no account.
+   names no account. Setup asks every account before it says pull requests aren't read. A sign-in made in a terminal while
+   the code waits isn't written over: ours stops, unless GitHub said yes in the second or so before that is seen. The code stays off the computer's
+   clipboard, but for a gh that doesn't say its version.
    2026-12-23, after Tom's "Why does it take me to the assistant at all?" (2026-12-22): turning GitHub on meant a
    terminal on the computer running Paseo, and a login that ran out looked like PRs that couldn't be read. Guarded by
    `tests/github-signin.test.ts` (with the real gh against an invented GitHub).

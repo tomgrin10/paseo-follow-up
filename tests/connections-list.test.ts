@@ -150,6 +150,12 @@ test("connections: under GitHub, each account only Follow-up uses has Remove, an
     view = { ...base, login: "signed-out", accounts: [], added: [], canAdd: null, step: { ...step("code", { code: "ACME-1234", minutes: 14 }).step, add: false } };
     const plain = await drawn(createElement(GithubSignIn, { theme, compact: true, place: "add" }));
     try { await plain.seen("the code", () => plain.shows("ACME-1234")); assert.ok(!plain.shows(/switch to the account/), "the computer's own sign-in has no other account to mix up"); } finally { await plain.unmount(); }
+    // The computer's login stopped working while the code for another account waits: it is still that account's code.
+    for (const login of ["no-token", "refused"]) {
+      view = { ...base, login, accounts: [], canAdd: null, ...step("code", { code: "ACME-1234", minutes: 14 }) };
+      const still = await drawn(createElement(GithubSignIn, { theme, compact: true, place: "add" }));
+      try { await still.seen("the code", () => still.shows("ACME-1234")); assert.ok(still.shows(first) && still.shows(/^Only Follow-up on dev-box uses this account/) && !still.shows(/so agents there can use it too/), login); } finally { await still.unmount(); }
+    }
     await shown(step("already", { login: "alice" }), d => assert.ok(d.shows(/^alice is already signed in on this computer/)));
     await shown(step("done", { login: "carol" }), d => assert.ok(!d.shows(/^Signed in to GitHub/) && d.has("github-on"), "the row keeps the computer's own accounts"));
     await shown({ canAdd: "old" }, d => assert.ok(d.shows(/^Needs a newer GitHub CLI/) && d.shows("How to update")));
