@@ -5,7 +5,7 @@
    that lists no account is not an answer (the last list stands, or the read fails keeping its rows), and the one
    ambient search (`[null]`) happens only with an explicit token. A repository owner the account map doesn't name,
    with several accounts signed in, is read as them in a fixed order (`ownerOrder`: the login equal to the owner, then
-   by name), the first that can see a repository kept for that repository, the owner's last one only the first guess for the
+   by name; accounts only Follow-up uses always last, invariant 1404), the first that can see a repository kept for that repository, the owner's last one only the first guess for the
    next; a kept account that is denied heals (the others are asked in order, at most once per `PIN_REPROBE_MS`). A write
    (gh CLI, thread replies, reviews, issues) goes out once, as the first in order that can see the repository
    (`settle`, `tokenFor`, `ghWriteEnvironment`): GitHub is asked first when the reads only guessed, and nothing is sent

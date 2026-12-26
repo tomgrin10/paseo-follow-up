@@ -20,7 +20,10 @@ export type GithubLogin = z.infer<typeof githubLoginSchema>;
 
 /** How one press on Sign in stands: waiting for gh's code, the code, or how it ended. */
 export const githubStepSchema = lazySchema(() => z.object({
-  state: z.enum(["starting", "code", "done", "expired", "denied", "offline", "failed"]),
+  /** `already`: this computer's gh has the account. `old`, `no-token`: another account can't be added, and nothing was started. */
+  state: z.enum(["starting", "code", "done", "expired", "denied", "offline", "failed", "already", "old", "no-token"]),
+  /** Adding another account for Follow-up alone, not signing the computer in. */
+  add: z.boolean().default(false),
   code: z.string().nullable(),
   /** Minutes the code still works, for `code`. */
   minutes: z.number().nullable(),
@@ -40,6 +43,12 @@ export const githubSignInSchema = lazySchema(() => z.object({
   computer: z.string().nullable(),
   /** gh's accounts here, once one works; empty with a GH_TOKEN, which names none. */
   accounts: z.array(z.string()).default([]),
+  /** Accounts Follow-up added. `lost`: GitHub or gh no longer takes its login; `both`: the computer has it by now too; `why`: it couldn't be removed. */
+  added: z.array(z.object({ login: z.string(), lost: z.boolean(), both: z.boolean().default(false), why: z.string().nullable().default(null) })).default([]),
+  /** Another account can be added; `old` when gh is too old for it, null when it can't be. */
+  canAdd: z.enum(["ok", "old"]).nullable().default(null),
+  /** The command that puts this computer's gh back to its own account, while Follow-up couldn't. */
+  putBack: z.string().nullable().default(null),
   step: githubStepSchema.nullable(),
 }));
 export type GithubSignInView = z.infer<typeof githubSignInSchema>;
