@@ -263,14 +263,19 @@ Inside the GitHub row, once a login works: Add another account signs in one more
 - **When not.** gh before 2.75.0 (its plain `gh auth token` could show the new account), a `GH_TOKEN` or
   `GITHUB_TOKEN`, or an active account gh has no token for: nothing is started.
 - **An account the computer has** isn't added. gh keeps one token for each account in the keyring, so signing in to it
-  again leaves the computer with the new one, which the page says; the line under the code says to switch accounts on
+  again leaves the computer with the new one. Where the login is in gh's file, the computer keeps its old one. The page says
+  it may be the new one; the line under the code says to switch accounts on
   GitHub first. If the computer signs in later to one of ours, its row says so and Remove deletes only our folder. If the computer signs that account out, ours goes with it, and its row says to add it again.
 
 **When gh fails or the worker stops.** What is still to do is on disk, in `gh/`: `.new-…` is a sign-in, kept once an
 account is in it; `.old-…` is one to sign out and delete; `put-back.json` stays until neither is left and the computer's
 gh was switched back. Only gh's own "could not find key" means there is no account: an error, a config it can't read or
-no answer in time is never that. What is left is tried again at the worker's start, before the next Add, and every 5
-seconds while the page is open. Every row ends with the computer's gh as it was and no login that nobody lists.
+no answer in time is never that. What is left is tried again at the worker's start, before the next Add, and while the page
+reads: one try at a time, the next 5 seconds after the last one ended, so with a gh that hangs a press waits for one try at
+most. The page keeps reading while its row has something under way, says a sign-in failed, or shows the command. After a Cancel
+that gh couldn't finish it stops, so that sign-in is signed out when the page is opened or looked at again, at the next Add
+or at the worker's start. Once gh answers, every row ends with the computer's gh as it was and no login that nobody lists,
+but for the limits below.
 
 | Step | gh's command | gh says no, or gives no answer | The worker stops there | In the end |
 | --- | --- | --- | --- | --- |
@@ -288,6 +293,8 @@ A Cancel is honoured until the account moves to its own folder; after that the p
 Known limits:
 
 - An account switch or a sign-in in a terminal in the moment between our look and our command (one start of `gh`) can be undone by it.
+- gh empties `hosts.yml` before it writes it. Read in that instant, the computer has no accounts, so removing one it has as well signs it out there too.
+- A sign-out while the keyring can't be reached (locked, say) leaves the login in the keyring: gh ignores that error and reports success, so the account goes from the page.
 - Two Follow-ups of one user (two Paseo homes) share the keyring: removing an account in one signs it out in the other.
 
 `tests/github-add-account-steps.test.ts` is that table, on a model of gh. `tests/github-add-account.test.ts` shows it with the real `gh` on a keyring of its own (`tests/support/gh-lab.ts`), comparing

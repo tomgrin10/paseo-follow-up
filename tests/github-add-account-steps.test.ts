@@ -110,3 +110,31 @@ test("add another: an account the computer signs in to later is the computer's t
   m.trouble = {}; w.page.remove("carol"); await w.quiet();
   assert.deepEqual([w.page.view().added, m.disk(), m.ring.has("carol"), m.runs.some(x => /logout/.test(x))], [[], "", true, false]);
 });
+
+test("add another: with a gh that hangs one retry runs at a time, the next is counted from its end, and Remove, Add and Cancel wait for that one only", async t => {
+  const SWITCH = "computer auth switch", settle = () => new Promise<void>(done => setImmediate(done));
+  for (const press of ["remove", "add", "cancel"] as const) {
+    const m = await ghModel(t); let hangs = false; const held: (() => void)[] = [];
+    // gh hangs on the switch back until it is given up on, as after execFile's 15 s.
+    const w = m.worker({ run: (bin, args, env) => hangs && env.GH_CONFIG_DIR === m.computer && args[1] === "switch" ? new Promise(done => held.push(() => done({ code: null, out: "" }))) : m.run(bin, args, env) });
+    m.trouble = { [SWITCH]: "mute" }; await w.add("carol"); m.trouble = {}; hangs = true;
+    /** The page open for this long, reading every second. */
+    const reads = async (ms: number) => { for (let at = 0; at < ms; at += 1_000) { m.clock += 1_000; w.page.view(); await settle(); } };
+    const givesUp = async () => { await until(() => held.length > 0, `${press}: gh hangs`); held.shift()!(); await settle(); };
+    await reads(300_000); await until(() => held.length > 0, "a retry hangs"); await givesUp(); for (let i = 0; i < 20; i++) await settle();
+    assert.equal(held.length, 0, `${press}: five minutes left one retry, not a queue of them`);
+    w.page.view(); await reads(RETRY_MS - 1_000); assert.equal(held.length, 0, `${press}: not again until ${RETRY_MS} ms after it ended`);
+    await reads(1_000); await until(() => held.length === 1, `${press}: then again`); await reads(60_000);
+    const before = m.runs.length;
+    if (press === "remove") w.page.remove("carol"); else w.page.add();
+    for (let i = 0; i < 20; i++) await settle(); // Add has looked at the login and waits behind the retry
+    if (press === "cancel") w.page.cancel();
+    // Pressing Try again meanwhile adds none either.
+    if (press === "remove") { w.page.restore(); w.page.restore(); }
+    await givesUp();
+    if (press === "remove") { await until(() => m.runs.slice(before).some(x => /logout/.test(x)), "carol is signed out after that one"); await givesUp(); }
+    await w.quiet(); assert.equal(held.length, 0, `${press}: waited for that one only`);
+    assert.deepEqual([w.accounts.list(), w.page.view().step?.state ?? null], [press === "remove" ? [] : ["carol"], press === "add" ? "no-token" : press === "cancel" ? null : "done"], press);
+    hangs = false; await heals(m, w); assert.deepEqual(m.settled(), { halfWay: false, shared: true, stray: [] }, press);
+  }
+});

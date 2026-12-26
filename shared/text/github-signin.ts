@@ -18,7 +18,7 @@ export default texts(() => ({
     addOld: ["Needs a newer GitHub CLI (gh), 2.75 or later, on {{computer}}.", "Under Add another account when gh is too old; {{computer}} is a computer's name, or 'the computer running Paseo'."],
     update: ["How to update", "Button by that line: opens GitHub's own page for its CLI."],
     addNoToken: ["The GitHub CLI couldn't show that this computer's own account would stay as it is, so nothing was changed.", "Under Add another account, when the check before it failed."],
-    already: ["{{login}} is already signed in on this computer. Its login there is now the new one.", "Under Add another account, when the person signed in to an account the computer has."],
+    already: ["{{login}} is already signed in on this computer. Its login there may now be the new one.", "Under Add another account, when the person signed in to an account the computer has."],
     switchFirst: ["On GitHub, first switch to the account you want to add.", "Right under the code when another account is added: the browser is usually signed in to GitHub as the account the computer has."],
     has: ["Already on this computer: {{names}}.", "After that sentence. {{names}} is one GitHub account or several, with commas."],
     addWhere: ["Only Follow-up on {{computer}} uses this account. The login stays in gh, in a folder of Follow-up's own.", "Under the code when another account is added; {{computer}} is a computer's name, or 'the computer running Paseo'."],

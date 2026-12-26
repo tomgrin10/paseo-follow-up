@@ -39,7 +39,7 @@ export function ghWhy(said: string): string | null {
   return line ? line.replace(/\b[A-Z0-9]{4}-[A-Z0-9]{4}\b|\b(?:gh[a-z]_|github_pat_)\w+|\b[0-9a-f]{40}\b/g, "…").slice(0, 200) : null;
 }
 type Deps = { dir: string; binary: () => string | null; env?: NodeJS.ProcessEnv; run?: Run; /** gh's host; a test has its own. */ host?: string };
-/** `already`: the computer has the account, so nothing was added; its login there is the new one. */
+/** `already`: the computer has the account, so nothing was added; with a keyring its login there is now the new one. */
 type Ended = { login: string | null; already: boolean };
 export type Opened = { env: NodeJS.ProcessEnv; /** Ends it. `keep` is asked again at the last moment: keep the account gh signed in to, or sign it out. */ close: (keep: () => boolean) => Promise<Ended> };
 
@@ -53,6 +53,8 @@ export class GithubAccounts {
   /** The folders of sign-ins under way: the note stays until the last one ends. */
   private live = new Set<string>();
   private queue: Promise<unknown> = Promise.resolve();
+  /** The `restore` waiting or under way. A gh that hangs takes long to give up, so there is never a second one in the queue. */
+  private restoring: Promise<boolean> | null = null;
   constructor(private d: Deps) {
     this.env = d.env ?? process.env; this.host = d.host ?? "github.com"; this.run = d.run ?? defaultRun;
     for (const name of this.names()) if (LOGIN.test(name)) this.logins.add(name);
@@ -124,11 +126,12 @@ export class GithubAccounts {
 
   /** Opens an empty gh folder for a sign-in. Nothing starts unless the computer's own account can be written back after. */
   open(): Promise<Opened | "old" | "no-token"> {
+    const tried = this.restoring;
     return this.next(async () => {
       const can = await this.can();
       if (can !== "ok") return can === "old" ? "old" : "no-token";
-      // What the last worker left comes first: this one's note would take the place of its.
-      if (this.owed()) await this.recover();
+      // What the last worker left comes first: this one's note would take the place of its. Not twice in a row: a gh that hangs makes each try long.
+      if (!tried && this.owed()) await this.recover();
       const was = await this.active();
       if (!was || this.failed !== null || (await this.gh(["auth", "token", "--hostname", this.host, "--user", was])).code !== 0) return "no-token";
       await this.note(was);
@@ -180,7 +183,7 @@ export class GithubAccounts {
   /** Something is still to do: a folder left half way, or the computer's gh to put back. */
   owed(): boolean { return this.failed !== null || this.left().length > 0 || !this.live.size && this.noted() !== null; }
   /** Finishes what a stopped worker, or a gh that failed or didn't answer, left. True when Follow-up's accounts changed. */
-  restore(): Promise<boolean> { return this.next(async () => this.owed() && await this.recover()); }
+  restore(): Promise<boolean> { return this.restoring ??= this.next(async () => this.owed() && await this.recover()).finally(() => { this.restoring = null; }); }
   private async recover(): Promise<boolean> {
     const before = this.list().join();
     // A sign-in GitHub had already said yes to is kept; one it hadn't leaves an empty folder.

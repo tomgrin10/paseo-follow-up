@@ -22,7 +22,7 @@ export const DONE_MS = 10 * 60_000;
 const GRACE_MS = 30_000;
 /** gh says the code within a second or two; without one by then, it never will. */
 const CODE_WAIT_MS = 30_000;
-/** What gh still owes (GithubAccounts.owed) is tried again this often while the page is open. */
+/** What gh still owes (GithubAccounts.owed) is tried again this long after the last try ended, while the page is open. */
 export const RETRY_MS = 5_000;
 
 type Child = { stdout: NodeJS.ReadableStream | null; stderr: NodeJS.ReadableStream | null; kill(): unknown; on(event: "error", fn: (e: Error) => void): unknown; on(event: "close", fn: (code: number | null) => void): unknown };
@@ -72,6 +72,9 @@ export class GithubSignIn {
   private checking: Promise<void> | null = null;
   /** Work on Follow-up's own accounts under way: the page keeps reading until it ended. */
   private busy = 0;
+  /** The try to finish what is owed that is under way: only one at a time, however often the page reads. */
+  private trying: Promise<void> | null = null;
+  /** When the last one ended. */
   private triedAt = 0;
   private removing = new Set<string>();
   /** Why an account couldn't be removed. */
@@ -130,7 +133,7 @@ export class GithubSignIn {
     const left = this.until - this.now();
     const now = this.step?.state === "code" ? { ...this.step, minutes: Math.max(1, Math.ceil(left / 60_000)) } : this.step;
     const added = this.d.added, mine = login === "on" ? added?.list().filter(a => !this.removing.has(a)) ?? [] : [];
-    if (!this.busy && cacheAge(this.now(), this.triedAt) >= RETRY_MS && added?.owed()) void this.finish();
+    if (!this.busy && !this.trying && cacheAge(this.now(), this.triedAt) >= RETRY_MS && added?.owed()) void this.finish();
     return { login, looking: login === null || this.checking !== null || this.busy > 0 && this.step?.state !== "code", computer: this.d.computer?.() ?? null, accounts: login === "on" ? this.names : [],
       added: mine.map(a => ({ login: a, lost: this.lost.has(a), both: this.names.includes(a), why: this.kept.get(a) ?? null })), canAdd: login === "on" ? this.canAdd : null, putBack: added?.command() ?? null, step: now };
   }
@@ -155,8 +158,8 @@ export class GithubSignIn {
   }
   /** Tries again to finish what is still owed: the computer's gh back to its own account, a folder left half way. */
   restore(): GithubSignInView { this.work(this.finish()); return this.view(); }
-  private async finish(): Promise<void> {
-    this.triedAt = this.now();
+  private finish(): Promise<void> { return this.trying ??= this.tryAgain().finally(() => { this.trying = null; this.triedAt = this.now(); }); }
+  private async tryAgain(): Promise<void> {
     if (!await this.d.added?.restore().catch(() => false)) return;
     // A sign-in that had ended with no answer from gh is an account after all.
     if (this.step?.add && this.step.state === "failed") this.step = null;
@@ -213,7 +216,7 @@ export class GithubSignIn {
         const yes = ended.state === "done";
         const kept = await opened.close(() => yes && !dropped()).catch((error: unknown) => { ended = step("failed", { why: why(error) }); return null; });
         if (dropped() && kept?.login) {
-          // Cancelled too late: the computer's login is the new one, or the account is added. The page says so.
+          // Cancelled too late: the computer has the account and its login may be the new one, or the account is added. The page says so.
           if (kept.already && !this.step) { this.step = step("already", { add: true, login: kept.login }); this.doneAt = this.now(); }
           this.changed(); return;
         }
