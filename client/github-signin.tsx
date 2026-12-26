@@ -89,7 +89,7 @@ export function GithubSignIn({ theme, compact, place, children }: { theme: Theme
     if (v.login === "refused") return row("refused", { title: tr("githubSignIn.refused"), hint: tr("githubSignIn.refusedHint") }, signIn);
     return row("signed-out", { hint: tr("githubSignIn.signedOutHint") }, signIn);
   };
-  return <View testID="github-signin" accessibilityLiveRegion="polite">{body()}<PutBack {...look} v={v} press={act} /></View>;
+  return <View testID="github-signin" accessibilityLiveRegion="polite">{body()}<Added {...look} v={v} call={call} press={act} /></View>;
 }
 
 type Act = { mutate(action: "cancel" | "add" | "restore"): void; isPending: boolean; variables?: string };
@@ -105,7 +105,7 @@ function PutBack({ v, press, ...look }: { theme: Theme; compact: boolean; v: Git
 
 /**
  * Inside the GitHub row (docs/prs.md#another-account): the accounts only Follow-up uses, each with Remove, and the row that adds one with
- * the same one-time code. While the computer's own gh is still to be put back, that comes first, with the command (PutBack).
+ * the same one-time code (not without a login that works, `canAdd`). While the computer's own gh is still to be put back, that comes first, with the command (PutBack).
  */
 function Added({ theme, compact, v, call, press }: { theme: Theme; compact: boolean; v: GithubSignInView; call: ReturnType<typeof useSignIn>["call"]; press: Act }) {
   const tr = useText(); const look = { theme, compact }, cache = useQueryClient();

@@ -138,3 +138,43 @@ test("add another: with a gh that hangs one retry runs at a time, the next is co
     hangs = false; await heals(m, w); assert.deepEqual(m.settled(), { halfWay: false, shared: true, stray: [] }, press);
   }
 });
+
+test("add another: an added account stays listed and can be removed while the computer's login is refused or signed out; only Add needs one that works", async t => {
+  for (const how of ["refused", "signed-out"] as const) {
+    const m = await ghModel(t), w = m.worker(); await w.add("carol");
+    if (how === "refused") m.dead.add(m.ring.get("alice")!); else m.signOut("alice");
+    const v = await known(w); assert.deepEqual([v.login, v.added.map(a => a.login), v.canAdd], [how, ["carol"], null]);
+    w.page.remove("carol"); await w.quiet();
+    assert.deepEqual([w.page.view().added, m.disk(), m.ring.has("carol")], [[], "", false], how);
+  }
+});
+
+test("add another: the page keeps reading while something is owed that nothing on it says, so a cancelled sign-in is signed out while it is open", async t => {
+  const m = await ghModel(t), w = m.worker(); await w.code(); w.yes("carol"); m.trouble = { "ours auth logout": "no" }; w.page.cancel();
+  await until(() => m.disk() === `.old ${PUT}` && !w.accounts.command(), "gh couldn't sign it out");
+  for (let i = 0; i < 20; i++) await new Promise<void>(done => setImmediate(done));
+  const v = w.page.view(); assert.deepEqual([v.step, v.putBack, v.looking], [null, null, true]);
+  m.trouble = {}; await until(() => { m.clock += RETRY_MS; return !w.page.view().looking; }, "the page is done");
+  assert.deepEqual([m.disk(), m.settled()], ["", { halfWay: false, shared: true, stray: [] }]);
+});
+
+test("add another: signing in again to an account of ours, finished only by a retry, takes the failure off the page and reads with the new login", async t => {
+  const m = await ghModel(t), w = m.worker(); await w.add("carol"); m.ring.set("carol", "ended"); m.dead.add("ended"); assert.equal((await known(w)).added[0]!.lost, true);
+  await w.code(); w.yes("carol"); m.trouble = { "computer auth status": "mute" }; w.ends(); await w.quiet();
+  assert.equal(w.page.view().step?.state, "failed"); const forgot = w.forgot();
+  m.clock += RETRY_MS; w.page.view(); for (let i = 0; i < 20; i++) await new Promise<void>(done => setImmediate(done));
+  assert.deepEqual([w.page.view().step?.state, w.forgot()], ["failed", forgot], "still not finished: still said");
+  m.trouble = {}; await heals(m, w); await w.quiet();
+  assert.deepEqual([w.page.view().step, w.page.view().added.map(a => [a.login, a.lost]), w.forgot() > forgot], [null, [["carol", false]], true]);
+});
+
+test("add another: nothing can come between the last look at Cancel and the account's move, also over a folder that was there", async t => {
+  const m = await ghModel(t), w = m.worker(); await w.add("carol");
+  const opened = await w.accounts.open(); assert.ok(typeof opened !== "string"); m.login(opened.env.GH_CONFIG_DIR!, "carol");
+  let asked = 0, then = "";
+  await opened.close(() => { if (++asked === 2) queueMicrotask(() => { then = m.disk(); }); return true; });
+  assert.deepEqual([asked, then], [2, `carol ${PUT}`], "a Cancel right after the last yes finds the account moved");
+  // Cancelled at that last look: the one that was there stays.
+  const again = await w.accounts.open(); assert.ok(typeof again !== "string"); m.login(again.env.GH_CONFIG_DIR!, "carol"); asked = 0;
+  await again.close(() => ++asked < 2); assert.deepEqual([w.accounts.list(), m.disk(), m.ring.has("carol")], [["carol"], "carol", true]);
+});

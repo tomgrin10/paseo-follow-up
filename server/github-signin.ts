@@ -132,9 +132,11 @@ export class GithubSignIn {
     if (ended && (this.step!.add || this.step!.state === "done") && (login !== "on" || old)) this.step = null;
     const left = this.until - this.now();
     const now = this.step?.state === "code" ? { ...this.step, minutes: Math.max(1, Math.ceil(left / 60_000)) } : this.step;
-    const added = this.d.added, mine = login === "on" ? added?.list().filter(a => !this.removing.has(a)) ?? [] : [];
+    const added = this.d.added, mine = added?.list().filter(a => !this.removing.has(a)) ?? [];
     if (!this.busy && !this.trying && cacheAge(this.now(), this.triedAt) >= RETRY_MS && added?.owed()) void this.finish();
-    return { login, looking: login === null || this.checking !== null || this.busy > 0 && this.step?.state !== "code", computer: this.d.computer?.() ?? null, accounts: login === "on" ? this.names : [],
+    // A sign-in or removal still to finish that nothing on the page says: it keeps reading, which is what tries again.
+    const unsaid = !!added?.owed() && added.command() === null && !/^(starting|code|failed)$/.test(this.step?.state ?? "");
+    return { login, looking: login === null || this.checking !== null || this.busy > 0 && this.step?.state !== "code" || unsaid, computer: this.d.computer?.() ?? null, accounts: login === "on" ? this.names : [],
       added: mine.map(a => ({ login: a, lost: this.lost.has(a), both: this.names.includes(a), why: this.kept.get(a) ?? null })), canAdd: login === "on" ? this.canAdd : null, putBack: added?.command() ?? null, step: now };
   }
   /** Check again: asks gh and GitHub now; the answer says `looking` until they said. */

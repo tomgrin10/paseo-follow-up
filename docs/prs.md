@@ -272,9 +272,7 @@ account is in it; `.old-…` is one to sign out and delete; `put-back.json` stay
 gh was switched back. Only gh's own "could not find key" means there is no account: an error, a config it can't read or
 no answer in time is never that. What is left is tried again at the worker's start, before the next Add, and while the page
 reads: one try at a time, the next 5 seconds after the last one ended, so with a gh that hangs a press waits for one try at
-most. The page keeps reading while its row has something under way, says a sign-in failed, or shows the command. After a Cancel
-that gh couldn't finish it stops, so that sign-in is signed out when the page is opened or looked at again, at the next Add
-or at the worker's start. Once gh answers, every row ends with the computer's gh as it was and no login that nobody lists,
+most. The page keeps reading while anything is left. Once gh answers, every row ends with the computer's gh as it was and no login that nobody lists,
 but for the limits below.
 
 | Step | gh's command | gh says no, or gives no answer | The worker stops there | In the end |
@@ -288,13 +286,15 @@ but for the limits below.
 | | sign-out | `<login>`. Its row says why | `.old`, note | Still there; signed out if the worker stopped |
 | | the switch back | Note. The command | Note | Signed out |
 
-A Cancel is honoured until the account moves to its own folder; after that the page shows the account.
+A Cancel is honoured until the account moves to its own folder; after that the page shows the account. The added accounts stay
+listed, each with Remove, while the computer's own login is signed out or refused; only Add needs one that works.
 
 Known limits:
 
 - An account switch or a sign-in in a terminal in the moment between our look and our command (one start of `gh`) can be undone by it.
 - gh empties `hosts.yml` before it writes it. Read in that instant, the computer has no accounts, so removing one it has as well signs it out there too.
-- A sign-out while the keyring can't be reached (locked, say) leaves the login in the keyring: gh ignores that error and reports success, so the account goes from the page.
+- A sign-out while the keyring can't be reached (locked, say) leaves the login in the keyring: gh ignores that error and reports success, in a terminal too, so the account goes from the page.
+- If the computer's last account is signed out in a terminal while the code waits, there is no account to switch back to, so the keyring's shared entry keeps the added account's token until the computer signs in again.
 - Two Follow-ups of one user (two Paseo homes) share the keyring: removing an account in one signs it out in the other.
 
 `tests/github-add-account-steps.test.ts` is that table, on a model of gh. `tests/github-add-account.test.ts` shows it with the real `gh` on a keyring of its own (`tests/support/gh-lab.ts`), comparing

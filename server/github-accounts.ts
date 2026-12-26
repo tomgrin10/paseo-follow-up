@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { mkdir, mkdtemp, rename, rm } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { ghAccounts, ghEnv } from "./github-api";
@@ -160,8 +160,9 @@ export class GithubAccounts {
       if (!this.logins.has(login)) await this.signOut(folder, login);
       return end(null);
     }
+    // In one go, so no Cancel comes between the look at `keep` and the move.
     const home = join(this.root, login);
-    await rm(home, { recursive: true, force: true }); await rename(folder, home);
+    rmSync(home, { recursive: true, force: true }); renameSync(folder, home);
     this.logins.add(login);
     return { login, already: false };
   }
@@ -182,13 +183,13 @@ export class GithubAccounts {
   }
   /** Something is still to do: a folder left half way, or the computer's gh to put back. */
   owed(): boolean { return this.failed !== null || this.left().length > 0 || !this.live.size && this.noted() !== null; }
-  /** Finishes what a stopped worker, or a gh that failed or didn't answer, left. True when Follow-up's accounts changed. */
+  /** Finishes what a stopped worker, or a gh that failed or didn't answer, left. True when it kept a sign-in, also one again to an account that was here. */
   restore(): Promise<boolean> { return this.restoring ??= this.next(async () => this.owed() && await this.recover()).finally(() => { this.restoring = null; }); }
   private async recover(): Promise<boolean> {
-    const before = this.list().join();
+    let kept = false;
     // A sign-in GitHub had already said yes to is kept; one it hadn't leaves an empty folder.
-    for (const name of this.left()) await this.settle(join(this.root, name), () => name.startsWith(FRESH)).catch(() => undefined);
+    for (const name of this.left()) await this.settle(join(this.root, name), () => name.startsWith(FRESH)).then(e => { if (e.login && !e.already) kept = true; }, () => undefined);
     await this.putBack();
-    return this.list().join() !== before;
+    return kept;
   }
 }

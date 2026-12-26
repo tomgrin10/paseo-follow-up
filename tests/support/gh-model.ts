@@ -50,19 +50,23 @@ export async function ghModel(t: { after(fn: () => unknown): void }) {
     const env = { GH_CONFIG_DIR: computer }, accounts = new GithubAccounts({ dir, binary: () => "/fake/gh", env, run: over.run ?? run });
     let child: (EventEmitter & { folder: string; say(text: string): void }) | null = null;
     const works = async (login: string | null) => { const token = ring.get(login ?? read(computer).user ?? "none"); if (!token || login && m.locked) throw new GithubAuthError("no token", true); if (dead.has(token)) throw new GithubAuthError("GitHub refused the token (HTTP 401)"); return {}; };
+    const look = async () => read(computer).user ? { on: true as const, explicit: false } : { on: false as const, off: "signed-out" as const };
+    let forgotten = 0;
     const page = new GithubSignIn({
-      setup: { current: async () => ({ on: true, explicit: false }), check: async () => ({ on: true, explicit: false }), binary: () => "/fake/gh" }, env, added: accounts, now: () => m.clock,
-      api: { accounts: async () => [...new Set([...read(computer).users, ...accounts.list()])], restAs: works, forget: () => undefined },
+      setup: { current: look, check: look, binary: () => "/fake/gh" }, env, added: accounts, now: () => m.clock,
+      api: { accounts: async () => [...new Set([...read(computer).users, ...accounts.list()])], restAs: works, forget: () => { forgotten++; } },
       start: (_bin, _args, e) => { const stderr = new PassThrough(), c = child = Object.assign(new EventEmitter(), { folder: e.GH_CONFIG_DIR!, stdout: null, stderr, say: (text: string) => void stderr.write(text), kill: () => { c.emit("close", null); } }); return c; },
     });
     t.after(() => page.stop());
-    const quiet = () => until(() => !page.view().looking && !/^(code|starting)$/.test(page.view().step?.state ?? ""), "the page is up to date");
+    /** Nothing under way: the page has stopped reading, or reads only for what a later try has to finish. */
+    const still = () => !page.view().looking || accounts.owed() && page["busy"] === 0 && page["checking"] === null && page["known"] !== null;
+    const quiet = () => until(() => still() && !/^(code|starting)$/.test(page.view().step?.state ?? ""), "the page is up to date");
     const step = (state: string) => until(() => page.view().step?.state === state, `the step ${state}, not ${page.view().step?.state}`);
     /** Presses Add and has gh say its code; `yes` signs gh in as that account, and gh ends. */
     const code = async () => { child = null; page.add(); await until(() => child !== null, "gh started"); child!.say("! First copy your one-time code: ACME-1234\n"); await step("code"); };
     const yes = (login: string) => { signIn(child!.folder, login); };
     const ends = () => { child!.emit("close", 0); };
-    return { accounts, page, quiet, step, code, yes, ends, add: async (login: string) => { await code(); yes(login); ends(); await quiet(); } };
+    return { accounts, page, /** How often what was read was forgotten. */ forgot: () => forgotten, quiet, step, code, yes, ends, add: async (login: string) => { await code(); yes(login); ends(); await quiet(); } };
   };
   /** Follow-up's folder: `.new` and `.old` without their random ends. */
   const disk = () => { try { return readdirSync(join(dir, "gh")).map(n => n.replace(/^(\.new|\.old)-.*/, "$1")).sort().join(" "); } catch { return ""; } };
@@ -72,5 +76,5 @@ export async function ghModel(t: { after(fn: () => unknown): void }) {
     return { halfWay: /\.new|\.old|put-back/.test(disk()), shared: ring.get("") === ring.get(own.user!), stray: [...ring.keys()].filter(k => k && !own.users.includes(k) && !ours.includes(k)) };
   };
   signIn(computer, "alice");
-  return Object.assign(m, { ring, dead, runs, dir, computer, read, write, signIn: (login: string) => signIn(computer, login), switchTo: (login: string) => activate(computer, read(computer), login), worker, disk, settled, run });
+  return Object.assign(m, { login: signIn, ring, dead, runs, dir, computer, read, write, signIn: (login: string) => signIn(computer, login), switchTo: (login: string) => activate(computer, read(computer), login), signOut: (login: string) => { act(["auth", "logout", "--user", login], computer); }, worker, disk, settled, run });
 }

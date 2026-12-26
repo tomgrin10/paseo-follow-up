@@ -126,6 +126,7 @@ async function signInShots({ shoot, call, out, seeded, billing }) {
       await send("add"); await step("code"); await shot("code", [row]);
       await gh.set("answer", "yes"); await step("done"); await shot("added", [id("github-added-carol"), row]);
       await gh.set("also", "carol"); await ask("check"); await shot("also-here", [id("github-added-carol")]); await gh.set("also", "");
+      await gh.set("login", "signed-out"); await ask("check"); await state("add-signed-out", "github-signed-out", { marks: [id("github-added-carol")] }); await gh.set("login", "on"); await ask("check");
       await gh.set("version", "2.74.2"); await ask("check"); await shot("old", [row]); await gh.set("version", "");
       const remove = async () => { await call("follow.github-signin", { action: "remove", login: "carol" }); return ask("read"); };
       await gh.set("logout", "fails"); if (!(await remove()).added[0]?.why) fail("github-add-account: a removal that failed says nothing");
