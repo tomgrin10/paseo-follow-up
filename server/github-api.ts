@@ -43,7 +43,8 @@ export function cliApi(run: (args: string[], repo: string) => Promise<string>): 
   };
 }
 
-export class GithubAuthError extends Error {}
+/** `noToken`: gh gave none, which says nothing about what the account can see. */
+export class GithubAuthError extends Error { constructor(message: string, readonly noToken = false) { super(message); } }
 
 /** `owner account` lines, `*` as the fallback: the same file and rules as the ~/.local/bin/gh wrapper. */
 export function accountFor(map: string, owner: string): string | null {
@@ -76,7 +77,7 @@ export function ghAccountToken(environment: NodeJS.ProcessEnv = process.env, run
     if (!account && (environment.GH_TOKEN || environment.GITHUB_TOKEN)) return (environment.GH_TOKEN || environment.GITHUB_TOKEN)!;
     const { env, bin } = realGh(environment);
     const token = (await run(bin, ["auth", "token", ...(account ? ["--user", account] : [])], env).catch(() => "")).trim();
-    if (!token) throw new GithubAuthError(account ? `No GitHub token for the gh account ${account}; sign in with gh auth login` : "No GitHub token for this repository's owner; sign in with gh auth login");
+    if (!token) throw new GithubAuthError(account ? `No GitHub token for the gh account ${account}; sign in with gh auth login` : "No GitHub token for this repository's owner; sign in with gh auth login", true);
     return token;
   };
 }

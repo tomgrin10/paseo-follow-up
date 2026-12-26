@@ -65,17 +65,21 @@ export class GithubSignIn {
   private checking: Promise<void> | null = null;
   constructor(private d: Deps) { this.now = d.now ?? Date.now; this.env = d.env ?? process.env; }
 
-  /** `on` unless there is no login at all, or GitHub refused each one. No answer from GitHub is not a refusal. */
+  /** `on` unless there is no login at all, or GitHub refused each one. No answer from GitHub is not a refusal, nor is a gh that gave no token (a locked keyring). */
   private async ask(): Promise<GithubLogin> {
     const state = await this.d.setup.current();
     if (!state.on) return state.off;
     const refused = async (account: string | null) => {
       try { await this.d.api.restAs(account, "user"); return false; } catch (error) {
         if (isGithubOff(error)) throw error;
-        return error instanceof GithubAuthError;
+        return error instanceof GithubAuthError && !error.noToken;
       }
     };
-    if (!await refused(null)) return "on";
+    const dead = await refused(null);
+    // gh gave no token because it was signed out meanwhile: the read had the setup look again, so this says so now.
+    const since = await this.d.setup.current();
+    if (!since.on) return since.off;
+    if (!dead) return "on";
     if (state.explicit) return "variable";
     // gh's active account doesn't work; any other one that does is a login too (invariant 394).
     const accounts = await this.d.api.accounts().catch(() => null);
