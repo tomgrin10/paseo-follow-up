@@ -11,7 +11,7 @@ export default {
   names: ["settings-display"],
   review: true,
   init: k => { kit = k; },
-  run: ctx => keepSettings(ctx.call, () => displayShots(ctx)),
+  run: ctx => keepSettings(ctx, () => displayShots(ctx)),
 };
 
 async function displayShots({ shoot, call, out, seeded }) {

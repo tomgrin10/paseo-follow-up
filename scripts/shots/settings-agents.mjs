@@ -13,7 +13,7 @@ export default {
   names: ["settings-agents"],
   review: true,
   init: k => { kit = k; },
-  run: ctx => keepSettings(ctx.call, () => agentsShots(ctx)),
+  run: ctx => keepSettings(ctx, () => agentsShots(ctx)),
 };
 
 async function agentsShots({ shoot, call, out }) {

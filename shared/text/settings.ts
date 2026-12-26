@@ -1184,6 +1184,8 @@ export default texts(() => ({
     sourceHosts: {
       piTooOld: ["Found in Pi. Update Pi to 1.0.4 or later so Follow-up can read it.",
         "Settings → Connections line on an MCP server that only Pi (the coding agent) lists, when that Pi is too old. Pi is a name, keep it."],
+      sameName: ["{{app}} can't tell \"{{name}}\" from \"{{other}}\", so Follow-up reads neither. Rename one of them there.",
+        "Settings → Connections line on two MCP servers whose names differ only in a mark ({{name}} and {{other}}, like a.b and a_b). {{app}} is Claude Code or Pi; keep the names."],
       viaPi: ["Pi",
         "Setup's found-servers card: how a server is reached, when Pi (the coding agent) lists it. A name, keep it."],
     },
