@@ -120,7 +120,7 @@ export class GithubSignIn {
       const login = this.ask().catch((error: unknown): GithubLogin => error instanceof GithubOffError ? error.off : "on").then(l => this.askAdded(l).catch(() => l));
       const look = this.looked = { at: this.now(), login };
       // While GitHub is off a look is only a few stats: ask each time, so a gh installed or signed in elsewhere shows by itself (GithubSetup's LOOK_MS).
-      void login.then(l => { if (this.looked !== look) return; this.known = l; if (l === "missing" || l === "signed-out") this.looked = null; });
+      void login.then(l => { if (this.looked !== look) return; this.known = l; if (l === "missing" || l === "signed-out") { this.looked = null; this.names = []; } });
     }
     return this.looked.login;
   }

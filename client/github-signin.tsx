@@ -89,7 +89,7 @@ export function GithubSignIn({ theme, compact, place, children }: { theme: Theme
     if (v.login === "refused") return row("refused", { title: tr("githubSignIn.refused"), hint: tr("githubSignIn.refusedHint") }, signIn);
     return row("signed-out", { hint: tr("githubSignIn.signedOutHint") }, signIn);
   };
-  return <View testID="github-signin" accessibilityLiveRegion="polite">{body()}<Added {...look} v={v} call={call} press={act} /></View>;
+  return <View testID="github-signin" accessibilityLiveRegion="polite">{body()}<Ours {...look} v={v} call={call} press={act} /></View>;
 }
 
 type Act = { mutate(action: "cancel" | "add" | "restore"): void; isPending: boolean; variables?: string };
@@ -103,21 +103,30 @@ function PutBack({ v, press, ...look }: { theme: Theme; compact: boolean; v: Git
   </View>} />;
 }
 
-/**
- * Inside the GitHub row (docs/prs.md#another-account): the accounts only Follow-up uses, each with Remove, and the row that adds one with
- * the same one-time code (not without a login that works, `canAdd`). While the computer's own gh is still to be put back, that comes first, with the command (PutBack).
- */
-function Added({ theme, compact, v, call, press }: { theme: Theme; compact: boolean; v: GithubSignInView; call: ReturnType<typeof useSignIn>["call"]; press: Act }) {
-  const tr = useText(); const look = { theme, compact }, cache = useQueryClient();
+type Call = ReturnType<typeof useSignIn>["call"];
+/** What there is of Follow-up's own, whether or not the computer's login works: the command still owed, then each account with Remove. */
+function Ours({ v, call, press, ...look }: { theme: Theme; compact: boolean; v: GithubSignInView; call: Call; press: Act }) {
+  const tr = useText(), cache = useQueryClient();
   const remove = useMutation({ mutationFn: (login: string) => call({ action: "remove", login }), onSuccess: x => cache.setQueryData(KEY, x), onError: e => notice(errorText(e)) });
-  const computer = v.computer ?? tr("githubSignIn.thisComputer"), step = v.step?.add ? v.step : null;
-  const starting = step?.state === "starting" || press.isPending && press.variables === "add", old = v.canAdd === "old" || step?.state === "old";
-  const said = old ? tr("githubSignIn.addOld", { computer }) : step?.state === "code" ? tr("githubSignIn.enter") : starting ? tr("githubSignIn.starting") : addEnded(tr, step, computer);
   return <>
     <PutBack {...look} v={v} press={press} />
     {v.added.map(a => <SubRow key={a.login} {...look} unlisted testID={`github-added-${a.login}`} label={a.login} hint={a.why || tr(a.lost ? "githubSignIn.lost" : a.both ? "githubSignIn.both" : "githubSignIn.onlyFollowUp")}>
       <Button {...look} title={tr("githubSignIn.remove")} accessibilityLabel={tr("githubSignIn.removeLabel", { login: a.login })} loading={remove.isPending && remove.variables === a.login} disabled={remove.isPending} onPress={() => remove.mutate(a.login)} />
     </SubRow>)}
+  </>;
+}
+
+/**
+ * Inside the GitHub row (docs/prs.md#another-account): the accounts only Follow-up uses, each with Remove, and the row that adds one with
+ * the same one-time code. While the computer's own gh is still to be put back, that comes first, with the command (PutBack).
+ */
+function Added({ theme, compact, v, call, press }: { theme: Theme; compact: boolean; v: GithubSignInView; call: Call; press: Act }) {
+  const tr = useText(); const look = { theme, compact };
+  const computer = v.computer ?? tr("githubSignIn.thisComputer"), step = v.step?.add ? v.step : null;
+  const starting = step?.state === "starting" || press.isPending && press.variables === "add", old = v.canAdd === "old" || step?.state === "old";
+  const said = old ? tr("githubSignIn.addOld", { computer }) : step?.state === "code" ? tr("githubSignIn.enter") : starting ? tr("githubSignIn.starting") : addEnded(tr, step, computer);
+  return <>
+    <Ours {...look} v={v} call={call} press={press} />
     {v.canAdd && <View accessibilityLiveRegion="polite"><SubRow {...look} fold="brief.github" testID="github-add" label={tr("githubSignIn.add")}
       hint={!said ? tr("githubSignIn.addHint") : said}
       below={step?.state === "code" && step.code && <Code {...look} code={step.code} minutes={step.minutes ?? 1} first={[tr("githubSignIn.switchFirst"), v.accounts.length ? tr("githubSignIn.has", { names: v.accounts.join(", ") }) : ""].join(" ").trim()} where={tr("githubSignIn.addWhere", { computer })} busy={press.isPending} cancel={() => press.mutate("cancel")} />}>

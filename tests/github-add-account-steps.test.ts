@@ -142,8 +142,8 @@ test("add another: with a gh that hangs one retry runs at a time, the next is co
 test("add another: an added account stays listed and can be removed while the computer's login is refused or signed out; only Add needs one that works", async t => {
   for (const how of ["refused", "signed-out"] as const) {
     const m = await ghModel(t), w = m.worker(); await w.add("carol");
-    if (how === "refused") m.dead.add(m.ring.get("alice")!); else m.signOut("alice");
-    const v = await known(w); assert.deepEqual([v.login, v.added.map(a => a.login), v.canAdd], [how, ["carol"], null]);
+    if (how === "refused") m.dead.add(m.ring.get("alice")!); else { m.signIn("carol"); assert.equal((await known(w)).added[0]!.both, true); m.signOut("carol"); m.signOut("alice"); m.ring.set("carol", "again"); }
+    const v = await known(w); assert.deepEqual([v.login, v.added.map(a => [a.login, a.both]), v.canAdd], [how, [["carol", false]], null], "signed out, the computer uses none");
     w.page.remove("carol"); await w.quiet();
     assert.deepEqual([w.page.view().added, m.disk(), m.ring.has("carol")], [[], "", false], how);
   }

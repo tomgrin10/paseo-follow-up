@@ -141,19 +141,20 @@ test("connections: under GitHub, each account only Follow-up uses has Remove, an
       asked.length = 0; await d.press(/^Try again$/); assert.deepEqual(asked[0], { action: "restore" });
     });
     // The computer's own login may be the very thing that stopped working: said then too.
-    view = { ...base, login: "refused", accounts: [], added: [], canAdd: null, putBack: "gh auth switch --hostname github.com --user alice" };
+    view = { ...base, login: "refused", accounts: [], canAdd: null, putBack: "gh auth switch --hostname github.com --user alice" };
     const off = await drawn(createElement(GithubSignIn, { theme, compact: true, place: "add" }));
     try {
       await off.seen("the sign-in", () => off.shows("Sign in"));
       assert.ok(off.shows(/on dev-box until this has run there: gh auth switch --hostname github.com --user alice$/), "what to put right, while GitHub is off");
       assert.ok(!off.shows("Add another account"));
+      assert.ok(off.shows("carol") && off.shows("Remove"), "an added account can always be removed");
     } finally { await off.unmount(); }
   } finally { writeOpen("brief.github", false); }
 });
 
 test("connections: Nothing yet waits for every first read, not only GitHub's", async () => {
   let answer!: () => void; const read = new Promise<void>(res => { answer = res; });
-  rpc.reply = async name => name === "follow.features" ? features({ slack: true, compass: false }) : name === "follow.github-signin" ? { login: "signed-out", looking: false, computer: "dev-box", accounts: [], step: null }
+  rpc.reply = async name => name === "follow.features" ? features({ slack: true, compass: false }) : name === "follow.github-signin" ? { login: "signed-out", looking: false, computer: "dev-box", accounts: [], added: [], canAdd: null, putBack: null, step: null }
     : name === "follow.slack-status" ? (await read, { ...slack, connected: false, user: null }) : name === "follow.telegram-status" ? { ...telegram, connected: false, paired: [] } : Promise.reject(new Error("not read here"));
   const d = await drawn(createElement(ConnectionsCategory, { theme, compact: false }));
   // The stand-in lays nothing out: the card's rows measure nothing until a row is there.
