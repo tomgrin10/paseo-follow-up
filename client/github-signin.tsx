@@ -40,7 +40,7 @@ export function GithubSignInLink({ open }: { open: () => void }) {
   const login = (useSignIn().read.data as GithubSignInView | undefined)?.login;
   if (!login || login === "on") return null;
   return <SettingsSection title={tr("githubSignIn.section")}>
-    <SettingsCard><SettingsAction label={tr("githubSignIn.off")} hint={tr("githubSignIn.offHint")} actionLabel={tr("githubSignIn.openConnections")} onPress={open} /></SettingsCard>
+    <SettingsCard><SettingsAction label={login !== "no-token" ? tr("githubSignIn.off") : tr("githubSignIn.noToken")} hint={tr("githubSignIn.offHint")} actionLabel={tr("githubSignIn.openConnections")} onPress={open} /></SettingsCard>
   </SettingsSection>;
 }
 
@@ -72,15 +72,16 @@ export function GithubSignIn({ theme, compact, place, children }: { theme: Theme
   const start = () => act.mutate("start");
   /** One state: what is so, and its button. */
   const row = (id: string, words: { title?: string; hint: string }, button: { title: string; press: () => void; icon?: "ExternalLink"; primary?: boolean } | null, more?: { title: string; press: () => void }) =>
-    <Row {...look} title={title} mark={mark} testID={`github-${id}`} tone={words.title ? "warn" : null} line={words.title ? `${words.title}. ${words.hint}` : words.hint} wide={!!more} controls={button && <>
+    <Row {...look} title={title} mark={mark} testID={`github-${id}`} tone={words.title ? "warn" : null} line={words.title ? `${words.title}. ${words.hint}` : words.hint} wide={!!more} controls={(button || more) && <>
       {more && <Button theme={theme} compact={compact} title={more.title} loading={act.isPending || v.looking} onPress={more.press} />}
-      <View testID="github-action"><Button theme={theme} compact={compact} kind="primary" icon={button.icon} title={button.title} loading={act.isPending && button.press === start} onPress={button.press} /></View>
+      {button && <View testID="github-action"><Button theme={theme} compact={compact} kind="primary" icon={button.icon} title={button.title} loading={act.isPending && button.press === start} onPress={button.press} /></View>}
     </>} />;
-  const again = { title: tr("githubSignIn.again"), press: start }, signIn = { title: tr("githubSignIn.action"), press: start };
+  const again = { title: tr("githubSignIn.again"), press: start }, signIn = { title: tr("githubSignIn.action"), press: start }, check = { title: tr("githubSignIn.check"), press: () => act.mutate("check") };
   const body = () => {
     if (starting) return <Row {...look} title={title} mark={mark} testID="github-starting" line={tr("githubSignIn.starting")} controls={<Spinner color={c.foregroundMuted} size={14} label={tr("githubSignIn.starting")} />} />;
     if (step?.state === "code" && step.code) return <><Row {...look} title={title} mark={mark} line={tr("githubSignIn.enter")} /><SubBody {...look}><Code theme={theme} compact={compact} code={step.code} minutes={step.minutes ?? 1} where={tr("githubSignIn.where", { computer })} busy={act.isPending} cancel={() => act.mutate("cancel")} /></SubBody></>;
-    if (v.login === "missing") return row("missing", { title: tr("githubSignIn.missing"), hint: tr("githubSignIn.missingHint", { computer }) }, { title: tr("githubSignIn.install"), icon: "ExternalLink", press: () => openLinkQuietly(GITHUB_CLI_URL) }, { title: tr("githubSignIn.check"), press: () => act.mutate("check") });
+    if (v.login === "missing") return row("missing", { title: tr("githubSignIn.missing"), hint: tr("githubSignIn.missingHint", { computer }) }, { title: tr("githubSignIn.install"), icon: "ExternalLink", press: () => openLinkQuietly(GITHUB_CLI_URL) }, check);
+    if (v.login === "no-token") return row("no-token", { title: tr("githubSignIn.noToken"), hint: v.keyring ? tr("githubSignIn.noTokenHint", { computer }) : tr("githubSignIn.noKeyringHint", { computer }) }, null, check);
     if (v.login === "variable") return row("variable", { title: tr("githubSignIn.variable"), hint: tr("githubSignIn.variableHint", { computer }) }, null);
     if (step?.state === "expired") return row("expired", { title: tr("githubSignIn.expired"), hint: tr("githubSignIn.expiredHint") }, again);
     if (step?.state === "denied") return row("denied", { title: tr("githubSignIn.denied"), hint: tr("githubSignIn.deniedHint") }, again);

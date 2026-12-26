@@ -67,6 +67,14 @@ export function accountFor(map: string, owner: string): string | null {
 
 /** No session bus on a headless host: without this, gh's keyring lookup leaks a dbus-daemon + gnome-keyring pair. */
 export const DEAD_BUS = "unix:path=/nonexistent/gh-no-session-bus";
+/**
+ * Whether this process can reach the computer's keyring, where gh keeps a login. On Linux that takes a session bus
+ * address (a Paseo started as a service often has none, and gh then finds no login it kept there); macOS and Windows need none.
+ */
+export function hasKeyring(env: NodeJS.ProcessEnv = process.env, platform: string = process.platform): boolean {
+  const bus = env.DBUS_SESSION_BUS_ADDRESS;
+  return platform !== "linux" || !!bus && bus !== DEAD_BUS && bus !== "disabled:";
+}
 
 type TokenSource = (owner: string) => Promise<string>;
 type GhRun = (bin: string, args: string[], env: NodeJS.ProcessEnv) => Promise<string>;

@@ -3,6 +3,8 @@
 // GitHub, no connection, gh stopped, a refused login, no gh. gh and GitHub are stand-ins here (the account, code and
 // tokens are invented) and no login of this computer is read. 1440 light and dark, and the phone.
 // --only github-signin-variable: the same section when GitHub refuses a GH_TOKEN Paseo was started with.
+// --only github-signin-locked: the same section, and the Pull requests page's row, when gh gives no token (a locked keyring).
+// --only github-signin-no-keyring: the same when Paseo has no session bus, so gh can't reach the keyring at all.
 // --only github-add-account: under a login that works, another account for Follow-up alone (docs/prs.md#another-account): the row, the code,
 // added, on the computer as well later, a gh that is too old, one that couldn't be removed, and a computer's gh that couldn't be put back.
 // Checks: no sideways scroll, no token on the page, no sign-in before a press. Writes github-signin.json, with the
@@ -15,6 +17,8 @@ import { join } from "node:path";
 let kit;
 let gh = null;
 const GOOD = "invented-good-token", OLD = "invented-refused-token", CODE = "ACME-1234";
+/** The scene in which gh gives no token: its shots are named after it. */
+const silentGh = () => ["locked", "no-keyring"].find(n => kit.only.includes(`github-signin-${n}`));
 const active = () => kit?.only?.some(n => n.startsWith("github-signin") || n === "github-add-account");
 
 /** gh as the scene sets it: `login` is on, refused or signed-out; `next` is what the next sign-in does. It starts on: the seed's PRs are read first. */
@@ -27,7 +31,7 @@ if (a === "config") { const user = ours ? fs.existsSync(mine) && "carol" : "alic
 if (a !== "auth") process.exit(1);
 if (b === "switch") process.exit(at("switch") === "fails" ? 1 : 0);
 if (b === "logout") { if (at("logout") === "fails") console.error("could not save the change: no space left on device"); process.exit(at("logout") === "fails" ? 1 : 0); }
-if (b === "token") { if (login === "signed-out") process.exit(1); console.log(login === "on" ? ${JSON.stringify(GOOD)} : ${JSON.stringify(OLD)}); process.exit(0); }
+if (b === "token") { if (login === "locked") process.kill(process.pid, "SIGKILL"); if (login === "signed-out") process.exit(1); console.log(login === "on" ? ${JSON.stringify(GOOD)} : ${JSON.stringify(OLD)}); process.exit(0); }
 if (b === "status") { if (login !== "signed-out") console.log("github.com\\n  ✓ Logged in to github.com account alice (keyring)" + (at("also") ? "\\n  ✓ Logged in to github.com account carol (keyring)" : "")); process.exit(0); }
 if (b !== "login") process.exit(1);
 fs.appendFileSync(${JSON.stringify(dir)} + "/runs", "login\\n");
@@ -45,7 +49,7 @@ setInterval(() => {
 `;
 
 export default {
-  names: ["github-signin", "github-signin-variable", "github-add-account"],
+  names: ["github-signin", "github-signin-variable", "github-signin-locked", "github-signin-no-keyring", "github-add-account"],
   review: true,
   traits: ["seed-audit-billing-email"],
   init: k => { kit = k; },
@@ -67,13 +71,16 @@ export default {
       if (refuse && !(good && req.headers.authorization === `bearer ${GOOD}`)) return send(401, JSON.stringify({ message: "Bad credentials" }));
       if (req.url === "/user") return send(200, JSON.stringify({ login: "alice" }));
       const owner = req.method === "POST" ? JSON.parse(body || "{}").variables?.owner : /^\/repos\/([^/]+)\//.exec(req.url)?.[1];
-      const answer = await fetch(`${github.url}${req.url}`, { method: req.method, headers: { "content-type": "application/json", authorization: `bearer fixture-token-${owner}` }, ...(body ? { body } : {}) });
+      const answer = await fetch(`${github.url}${req.url}`, { method: req.method, headers: { "content-type": "application/json", authorization: `bearer fixture-token-${owner}` }, ...(body ? { body } : {}) }).catch(() => null);
+      if (!answer) return send(502, "{}"); // the fixture closes first when the run ends
       send(answer.status, await answer.text());
     });
     await new Promise(done => server.listen(0, "127.0.0.1", done));
     server.unref(); // the scenes after this one read GitHub through it too
     gh = { path, set, refuse: () => { refuse = true; }, revoke: () => { good = false; }, runs: async () => (await fs.readFile(join(dir, "runs"), "utf8").catch(() => "")).split("\n").filter(Boolean).length, reset: async () => { refuse = false; good = true; await signedIn(); } };
-    return { FOLLOW_UP_GH_BIN: path, FOLLOW_UP_GITHUB_API: `http://127.0.0.1:${server.address().port}`, ...(kit.only.includes("github-signin-variable") ? { GH_TOKEN: OLD } : {}) };
+    return { FOLLOW_UP_GH_BIN: path, FOLLOW_UP_GITHUB_API: `http://127.0.0.1:${server.address().port}`, ...(kit.only.includes("github-signin-variable") ? { GH_TOKEN: OLD } : {}),
+      // A session bus address nobody listens on: Paseo has one, and nothing of this computer is reached.
+      ...(silentGh() === "locked" ? { DBUS_SESSION_BUS_ADDRESS: "unix:path=/nonexistent/github-signin-bus" } : {}) };
   },
   run: ctx => active() ? signInShots(ctx) : undefined,
 };
@@ -89,7 +96,7 @@ async function signInShots({ shoot, call, out, seeded, billing }) {
     return boxes;
   };
   const each = async (name, marks, open, before) => {
-    for (const [device, vp, themes] of [["1440", DESKTOP, ["light", "dark"]], ["phone", PHONE, ["dark"]]]) for (const theme of themes) {
+    for (const [device, vp, themes] of [["1440", DESKTOP, ["light", "dark"]], ["phone", PHONE, silentGh() ? ["light", "dark"] : ["dark"]]]) for (const theme of themes) {
       const shot = `github-signin-${name}-${device}-${theme}`;
       await before?.();
       await shoot(shot, vp, theme, async page => {
@@ -118,6 +125,21 @@ async function signInShots({ shoot, call, out, seeded, billing }) {
   states: try {
     gh.refuse();
     if (kit.only.includes("github-signin-variable")) { await ask("check"); await state("variable", "github-variable"); if (await gh.runs()) fail("github-signin: signed in over a GH_TOKEN"); break states; }
+    const silent = silentGh();
+    if (silent) {
+      // An account only Follow-up uses is there too: it can be removed while the computer's own login can't be read.
+      await ask("check"); await send("add"); await step("code"); await gh.set("answer", "yes"); await step("done");
+      const runs = await gh.runs();
+      await gh.set("login", "locked"); gh.revoke(); // the token the worker kept from its start no longer works: it asks gh for one
+      const said = await ask("check");
+      if (said.login !== "no-token" || !said.added.length || said.keyring !== (silent === "locked")) fail("github-signin: a gh that gives no token wasn't noticed");
+      await state(silent, "github-no-token", { marks: [id("github-no-token"), id("github-added-carol")] });
+      const title = page => visible(page.getByText("The GitHub CLI didn't hand over its login", { exact: true }));
+      await each(`${silent}-pull-requests-page`, [title], async (page, vp) => { await openSettingsAt(page, "prs", vp); await title(page).waitFor({ timeout: 60_000 }); });
+      if (await gh.runs() !== runs) fail("github-signin: signed in over a login gh didn't hand over");
+      await gh.set("login", "on"); await call("follow.github-signin", { action: "remove", login: "carol" });
+      break states;
+    }
     if (kit.only.includes("github-add-account")) {
       const open = page => kit.openSettingsFold(page, /GitHub's settings$/), row = id("github-add");
       const shot = (name, marks) => state(`add-${name}`, "github-on", { marks, act: async page => { await open(page); await marks[0](page).waitFor({ timeout: 30_000 }); await marks[0](page).scrollIntoViewIfNeeded(); } });

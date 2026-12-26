@@ -227,7 +227,10 @@ GitHub row link to it.
 
 - **When.** `follow.github-signin` `read` looks at the login: none (`signed-out`), every one refused with a 401
   (`refused`: gh's active account, then the others), no `gh` (`missing`, with GitHub's install page), or a `GH_TOKEN`
-  GitHub refuses (`variable`: gh can't sign in over it, so it only says what to do). No answer from GitHub counts as on.
+  GitHub refuses (`variable`: gh can't sign in over it, so it only says what to do). A gh that has a login but gives no
+  token (`no-token`: a locked keyring, or its time limit) with no other account that works says to unlock the keyring
+  or sign in again in a terminal, with Check again and no Sign in. `keyring` false (`hasKeyring`: Linux without a session
+  bus address) says instead that Paseo can't reach the keyring, and what helps then. No answer from GitHub counts as on.
   A look is kept a minute and made only while the section is on screen.
 - **No waiting.** Every call answers at once with what is known; `looking` says gh and GitHub are still being asked, and
   the page reads again until they answered.
@@ -302,7 +305,7 @@ hashes: sign-in, removal, GitHub not ending the token, a login that runs out, a 
 same account signed in on the computer later. It skips where gh is missing or before 2.75, or without D-Bus or GNOME's keyring; `GH_LAB_BIN` runs it on another gh. CI's full run installs them; a draft's quick run doesn't.
 
 `tests/github-signin.test.ts` runs the real `gh`, in a temporary folder, against an invented GitHub.
-Review scene: `node scripts/screenshots.mjs --only github-signin` (and `github-signin-variable`).
+Review scene: `node scripts/screenshots.mjs --only github-signin` (and `github-signin-variable`, `github-signin-locked`, `github-signin-no-keyring`).
 
 Guarded by `tests/works-without-github.test.ts`, `tests/works-without-github-worker.test.ts` (the real worker with no
 gh) and `npm run test:no-gh` (a real daemon, gh missing and signed out).

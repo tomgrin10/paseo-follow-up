@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { cacheAge } from "../shared/cache-age";
 import { GithubOffError, isGithubOff } from "../shared/github-setup";
 import { GITHUB_CODE_MS, type GithubLogin, type GithubSignInView, type GithubStep } from "../shared/github-signin";
-import { GithubAuthError, ghEnv, type AccountReads } from "./github-api";
+import { GithubAuthError, ghEnv, hasKeyring, type AccountReads } from "./github-api";
 import type { GithubSetup } from "./github-setup";
 import { ghWhy, type AddAccount, type GithubAccounts, type Opened } from "./github-accounts";
 
@@ -36,6 +36,8 @@ type Deps = {
   /** GitHub just came on: read the PRs now. */
   onSignedIn?: () => void;
   env?: NodeJS.ProcessEnv;
+  /** Whether gh, run from here, can reach the computer's keyring. */
+  keyring?: () => boolean;
   now?: () => number;
   start?: (bin: string, args: string[], env: NodeJS.ProcessEnv) => Child;
   /** gh's host; a test signs in to its own. */
@@ -81,28 +83,28 @@ export class GithubSignIn {
   private kept = new Map<string, string>();
   constructor(private d: Deps) { this.now = d.now ?? Date.now; this.env = d.env ?? process.env; }
 
-  /** `on` unless there is no login at all, or GitHub refused each one. No answer from GitHub is not a refusal, nor is a gh that gave no token (a locked keyring). */
+  /** `on` unless there is no login at all, GitHub refused each one, or gh gave no token (a locked keyring) and no other works. No answer from GitHub is not a refusal, nor is a missing token. */
   private async ask(): Promise<GithubLogin> {
     const state = await this.d.setup.current();
     if (!state.on) return state.off;
-    const refused = async (account: string | null) => {
-      try { await this.d.api.restAs(account, "user"); return false; } catch (error) {
+    const ask = async (account: string | null): Promise<"on" | "refused" | "no-token"> => {
+      try { await this.d.api.restAs(account, "user"); return "on"; } catch (error) {
         if (isGithubOff(error)) throw error;
-        return error instanceof GithubAuthError && !error.noToken;
+        return !(error instanceof GithubAuthError) ? "on" : error.noToken ? "no-token" : "refused";
       }
     };
-    const dead = await refused(null);
+    const active = await ask(null);
     // gh gave no token because it was signed out meanwhile: the read had the setup look again, so this says so now.
     const since = await this.d.setup.current();
     if (!since.on) return since.off;
-    if (!dead) { this.names = state.explicit ? [] : await this.computers() ?? this.names; return "on"; }
+    if (active === "on") { this.names = state.explicit ? [] : await this.computers() ?? this.names; return "on"; }
     if (state.explicit) return "variable";
-    // gh's active account doesn't work; any other one of the computer's that does is a login too (invariant 394).
+    // gh's active account doesn't work; any other one of the computer's that does is a login too (invariant 394). Asked together: a gh that is stuck takes its whole time limit for each.
     const accounts = await this.computers();
-    if (!accounts) return "on";
+    if (!accounts) return active === "no-token" ? active : "on";
     this.names = accounts;
-    for (const account of accounts) if (!await refused(account)) return "on";
-    return "refused";
+    const said = [active, ...await Promise.all(accounts.map(ask))];
+    return said.includes("on") ? "on" : said.includes("no-token") ? "no-token" : "refused";
   }
   /** The computer's own accounts, without the ones only Follow-up has; null: nobody said. */
   private computers(): Promise<string[] | null> { return this.d.added?.list().length ? this.d.added.own() : this.d.api.accounts().catch(() => null); }
@@ -136,7 +138,7 @@ export class GithubSignIn {
     if (!this.busy && !this.trying && cacheAge(this.now(), this.triedAt) >= RETRY_MS && added?.owed()) void this.finish();
     // A sign-in or removal still to finish that nothing on the page says: it keeps reading, which is what tries again.
     const unsaid = !!added?.owed() && added.command() === null && !/^(starting|code|failed)$/.test(this.step?.state ?? "");
-    return { login, looking: login === null || this.checking !== null || this.busy > 0 && this.step?.state !== "code" || unsaid, computer: this.d.computer?.() ?? null, accounts: login === "on" ? this.names : [],
+    return { login, looking: login === null || this.checking !== null || this.busy > 0 && this.step?.state !== "code" || unsaid, computer: this.d.computer?.() ?? null, keyring: (this.d.keyring ?? (() => hasKeyring(this.env)))(), accounts: login === "on" ? this.names : [],
       added: mine.map(a => ({ login: a, lost: this.lost.has(a), both: this.names.includes(a), why: this.kept.get(a) ?? null })), canAdd: login === "on" ? this.canAdd : null, putBack: added?.command() ?? null, step: now };
   }
   /** Check again: asks gh and GitHub now; the answer says `looking` until they said. */
