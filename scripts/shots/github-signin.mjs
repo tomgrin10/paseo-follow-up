@@ -4,7 +4,7 @@
 // tokens are invented) and no login of this computer is read. 1440 light and dark, and the phone.
 // --only github-signin-variable: the same section when GitHub refuses a GH_TOKEN Paseo was started with.
 // --only github-add-account: under a login that works, another account for Follow-up alone (docs/prs.md#another-account): the row, the code,
-// added, a gh that is too old, and a computer's gh that couldn't be put back.
+// added, on the computer as well later, a gh that is too old, one that couldn't be removed, and a computer's gh that couldn't be put back.
 // Checks: no sideways scroll, no token on the page, no sign-in before a press. Writes github-signin.json, with the
 // pixels of what each shot is about, so scripts can draw a box around it.
 import * as fs from "node:fs/promises";
@@ -23,12 +23,12 @@ const fs = require("node:fs"), at = f => { try { return fs.readFileSync(${JSON.s
 const [a, b] = process.argv.slice(2), login = at("login");
 const ours = /\\/gh\\/[^/]+$/.test(process.env.GH_CONFIG_DIR ?? ""), mine = (process.env.GH_CONFIG_DIR ?? "") + "/user";
 if (a === "--version") { console.log("gh version " + (at("version") || "2.100.0") + " (2026-09-03)"); process.exit(0); }
-if (a === "config") { const user = ours ? fs.existsSync(mine) && "carol" : "alice"; if (!user) process.exit(1); console.log(user); process.exit(0); }
+if (a === "config") { const user = ours ? fs.existsSync(mine) && "carol" : "alice"; if (!user) { console.error('could not find key "user"'); process.exit(1); } console.log(user); process.exit(0); }
 if (a !== "auth") process.exit(1);
 if (b === "switch") process.exit(at("switch") === "fails" ? 1 : 0);
-if (b === "logout") process.exit(0);
+if (b === "logout") { if (at("logout") === "fails") console.error("could not save the change: no space left on device"); process.exit(at("logout") === "fails" ? 1 : 0); }
 if (b === "token") { if (login === "signed-out") process.exit(1); console.log(login === "on" ? ${JSON.stringify(GOOD)} : ${JSON.stringify(OLD)}); process.exit(0); }
-if (b === "status") { if (login !== "signed-out") console.log("github.com\\n  ✓ Logged in to github.com account alice (keyring)"); process.exit(0); }
+if (b === "status") { if (login !== "signed-out") console.log("github.com\\n  ✓ Logged in to github.com account alice (keyring)" + (at("also") ? "\\n  ✓ Logged in to github.com account carol (keyring)" : "")); process.exit(0); }
 if (b !== "login") process.exit(1);
 fs.appendFileSync(${JSON.stringify(dir)} + "/runs", "login\\n");
 const stop = text => { console.error(text); process.exit(1); }, next = at("next");
@@ -54,7 +54,7 @@ export default {
     const path = join(bin, "gh-signin"), set = (name, value) => fs.writeFile(join(dir, name), value);
     /** gh there and signed in: how the run starts, and how the scene leaves it for the next one. */
     const signedIn = async () => {
-      for (const [name, value] of Object.entries({ login: "on", next: "", answer: "", version: "", switch: "" })) await set(name, value);
+      for (const [name, value] of Object.entries({ login: "on", next: "", answer: "", version: "", switch: "", logout: "", also: "" })) await set(name, value);
       await fs.writeFile(path, fakeGh(dir)); await fs.chmod(path, 0o700);
     };
     await signedIn();
@@ -115,9 +115,9 @@ async function signInShots({ shoot, call, out, seeded, billing }) {
   const step = state => until(async () => (await send("read")).step?.state === state, state);
   const ask = async action => { let v = await send(action); await until(async () => !(v = await send("read")).looking, "the look at the login"); return v; };
   const ended = async (answer, state) => { await gh.set("answer", ""); await gh.set("next", ""); await send("start"); await step("code"); await gh.set("answer", answer); await step(state); };
-  try {
+  states: try {
     gh.refuse();
-    if (kit.only.includes("github-signin-variable")) { await ask("check"); await state("variable", "github-variable"); if (await gh.runs()) fail("github-signin: signed in over a GH_TOKEN"); return; }
+    if (kit.only.includes("github-signin-variable")) { await ask("check"); await state("variable", "github-variable"); if (await gh.runs()) fail("github-signin: signed in over a GH_TOKEN"); break states; }
     if (kit.only.includes("github-add-account")) {
       const open = page => kit.openSettingsFold(page, /GitHub's settings$/), row = id("github-add");
       const shot = (name, marks) => state(`add-${name}`, "github-on", { marks, act: async page => { await open(page); await marks[0](page).waitFor({ timeout: 30_000 }); await marks[0](page).scrollIntoViewIfNeeded(); } });
@@ -125,10 +125,14 @@ async function signInShots({ shoot, call, out, seeded, billing }) {
       await shot("offer", [row]);
       await send("add"); await step("code"); await shot("code", [row]);
       await gh.set("answer", "yes"); await step("done"); await shot("added", [id("github-added-carol"), row]);
+      await gh.set("also", "carol"); await ask("check"); await shot("also-here", [id("github-added-carol")]); await gh.set("also", "");
       await gh.set("version", "2.74.2"); await ask("check"); await shot("old", [row]); await gh.set("version", "");
-      await gh.set("switch", "fails"); await call("follow.github-signin", { action: "remove", login: "carol" }); await shot("put-back", [id("github-put-back")]);
-      await gh.set("switch", ""); if ((await send("restore")).putBack) fail("github-add-account: Try again left the command standing");
-      return;
+      const remove = async () => { await call("follow.github-signin", { action: "remove", login: "carol" }); return ask("read"); };
+      await gh.set("logout", "fails"); if (!(await remove()).added[0]?.why) fail("github-add-account: a removal that failed says nothing");
+      await shot("not-removed", [id("github-added-carol")]); await gh.set("logout", "");
+      await gh.set("switch", "fails"); await remove(); await shot("put-back", [id("github-put-back")]);
+      await gh.set("switch", ""); if ((await ask("restore")).putBack) fail("github-add-account: Try again left the command standing");
+      break states;
     }
     await gh.set("login", "signed-out"); await ask("check");
     await state("signed-out", "github-signed-out");

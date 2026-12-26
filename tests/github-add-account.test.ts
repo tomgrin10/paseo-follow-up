@@ -12,12 +12,12 @@ import { GithubAccounts } from "../server/github-accounts";
 import { GithubSetup } from "../server/github-setup";
 import { GithubSignIn } from "../server/github-signin";
 import { githubSignInSchema } from "../shared/github-signin";
-import { CODE, HOST, ghLab, noLab } from "./support/gh-lab";
+import { CODE, GH, HOST, ghFrom, ghLab, noLab } from "./support/gh-lab";
 import { tempDir } from "./support/store-temp-dir";
 import { until } from "./support/until";
 
 type Lab = Awaited<ReturnType<typeof ghLab>>;
-const bin = () => "/usr/bin/gh", real = { skip: noLab, timeout: 90_000 };
+const bin = () => GH, real = { skip: noLab, timeout: 90_000 };
 const note = (dir: string) => existsSync(join(dir, "gh", "put-back.json"));
 /** The worker's sign-in on a lab's computer. `onSwitch`: right before the computer's gh is put back. */
 async function worker(t: { after(fn: () => unknown): void }, lab: Lab) {
@@ -30,7 +30,8 @@ async function worker(t: { after(fn: () => unknown): void }, lab: Lab) {
   const known = async () => { signIn.check(); await until(() => !signIn.view().looking, "the look ended", 30_000); return signIn.view(); };
   /** The whole press: the code, then the person says yes as `login`. */
   const add = async (login: string, end = "done") => { signIn.add(); await step("code"); lab.github.as = login; await step(end); lab.github.as = null; };
-  return { accounts, api, signIn, step, known, add, logs };
+  const remove = async (login: string) => { signIn.remove(login); await until(() => !signIn.view().looking, "the removal ended", 60_000); return signIn.view(); };
+  return { accounts, api, signIn, step, known, add, remove, logs };
 }
 
 test("add another: signing in and removing leave the computer's gh as it was, and plain gh never shows the new account", real, async t => {
@@ -47,13 +48,13 @@ test("add another: signing in and removing leave the computer's gh as it was, an
   assert.deepEqual([...during], [before.plain]);
   assert.deepEqual([await lab.answers(), note(lab.dir)], [before, false], "after the sign-in");
   const view = githubSignInSchema.parse(await w.known());
-  assert.deepEqual([[...view.accounts].sort(), view.added, view.step!.login, view.putBack], [["alice", "bob"], [{ login: "carol", lost: false }], "carol", null]);
+  assert.deepEqual([[...view.accounts].sort(), view.added, view.step!.login, view.putBack], [["alice", "bob"], [{ login: "carol", lost: false, both: false, why: null }], "carol", null]);
   assert.deepEqual((await w.api.accounts()).at(-1), "carol");
   assert.deepEqual(await w.api.restAs("carol", "user"), { login: "carol" }, "Follow-up reads as it");
   assert.deepEqual(await w.api.restAs(null, "user"), { login: "bob" });
   // A new worker finds it again; the removal is its first act.
   const next = await worker(t, lab); assert.deepEqual(next.accounts.list(), ["carol"]);
-  const after = await next.signIn.remove("carol");
+  const after = await next.remove("carol");
   assert.deepEqual([after.added, await lab.answers(), note(lab.dir), await readdir(join(lab.dir, "gh"))], [[], before, false, []], "after the removal");
   assert.equal(await lab.token("--user", "carol"), "none", "its login is gone from the keyring");
   assert.deepEqual([...lab.github.hosts].filter(h => !/localhost$|^api$/.test(h) && h !== new URL(lab.base).hostname), [], "nothing went to the real GitHub");
@@ -66,7 +67,7 @@ test("add another: a worker killed between the sign-in and the switch; the next 
   lab.github.as = "carol"; await child.at; lab.github.as = null;
   child.kill(); await child.gone;
   const between = await lab.answers();
-  assert.deepEqual([between.plain, between.secure === before.secure, note(lab.dir)], [before.plain, false, true], "only the entry extensions read is off");
+  assert.deepEqual([between.plain, between.secure === before.secure, note(lab.dir)], [before.plain, ghFrom(2, 108), true], "only the entry extensions read is off; from 2.108 gh answers them from the account's own");
   const w = await worker(t, lab); await w.accounts.restore();
   assert.deepEqual([await lab.answers(), note(lab.dir), w.accounts.list()], [before, false, ["carol"]], "and the account GitHub said yes to is kept");
 });
@@ -98,14 +99,14 @@ test("add another: the computer's account kept in gh's file, not the keyring", r
   const lab = await ghLab(t); await lab.signIn("alice", "--insecure-storage");
   const before = await lab.answers(), w = await worker(t, lab); await w.known();
   await w.add("carol"); assert.deepEqual(await lab.answers(), before, "after the sign-in");
-  await w.signIn.remove("carol"); assert.deepEqual(await lab.answers(), before, "after the removal");
+  await w.remove("carol"); assert.deepEqual(await lab.answers(), before, "after the removal");
 });
 
 test("add another: the same account signed in on the computer later stays signed in there when Follow-up's goes", real, async t => {
   const lab = await ghLab(t); await lab.signIn("alice");
   const w = await worker(t, lab); await w.known(); await w.add("carol");
   await lab.signIn("carol"); const both = await lab.answers();
-  await w.signIn.remove("carol");
+  await w.remove("carol");
   assert.deepEqual([await lab.answers(), w.accounts.list()], [both, []]);
   assert.notEqual(await lab.token("--user", "carol"), "none");
 });
@@ -118,6 +119,40 @@ test("add another: an account the computer has isn't added again, and Cancel lea
   assert.deepEqual([await lab.answers(), await readdir(join(lab.dir, "gh")), w.signIn.view().step], [before, [], null]);
   await w.add("alice", "already");
   assert.deepEqual([await lab.answers(), w.accounts.list(), w.signIn.view().step!.login], [before, [], "alice"]);
+});
+
+test("add another: from gh 2.106 a sign-out asks GitHub to end the token; one GitHub ended already, or can't, still goes", real, async t => {
+  const lab = await ghLab(t); await lab.signIn("alice"); await lab.signIn("bob");
+  const before = await lab.answers(), w = await worker(t, lab), folder = join(lab.dir, "gh"); await w.known();
+  const asked = () => lab.github.seen.filter(x => x === "DELETE /applications/gh/token").length, ends = ghFrom(2, 106) ? 1 : 0;
+  for (const [n, how] of (["works", "no answer from GitHub", "ended at GitHub"] as const).entries()) {
+    await w.add("carol"); lab.github.revokes = how === "no answer from GitHub" ? 500 : 204;
+    if (how === "ended at GitHub") {
+      for (const [token, login] of lab.github.tokens) if (login === "carol") lab.github.tokens.delete(token);
+      for (const [token, login] of lab.github.renews) if (login === "carol") lab.github.renews.delete(token);
+      w.api.forget!(); assert.equal((await w.known()).added[0]!.lost, true);
+    }
+    const view = await w.remove("carol");
+    assert.deepEqual([view.added, await lab.answers(), await readdir(folder), await lab.token("--user", "carol"), asked()], [[], before, [], "none", ends * (n + 1)], how);
+  }
+});
+
+test("add another: an expiring login (gh 2.108) renews itself in Follow-up's folder, and the computer's gh answers as before", real, async t => {
+  const lab = await ghLab(t); await lab.signIn("alice"); await lab.signIn("bob");
+  const before = await lab.answers(), w = await worker(t, lab); await w.known();
+  lab.github.lives = 1; await w.add("carol"); lab.github.lives = 8 * 3600;
+  const next = await worker(t, lab); assert.deepEqual(await next.api.restAs("carol", "user"), { login: "carol" });
+  assert.equal(lab.github.renewed > 0, ghFrom(2, 108), `renewed as it runs out: ${lab.github.renewed}`);
+  assert.deepEqual([await lab.answers(), (await next.known()).added.map(a => a.lost)], [before, [false]]);
+  await next.remove("carol"); assert.deepEqual([await lab.answers(), await lab.token("--user", "carol")], [before, "none"]);
+});
+
+test("add another: the account the computer has gets the new login, and it is said", real, async t => {
+  const lab = await ghLab(t); await lab.signIn("alice");
+  const had = await lab.token(), w = await worker(t, lab); await w.known();
+  await w.add("alice", "already");
+  const now = await lab.answers(); assert.notEqual(now.plain, had); assert.equal(now.secure, now.plain, "what extensions read is the new one too");
+  assert.deepEqual([w.signIn.view().step!.login, w.accounts.list(), note(lab.dir)], ["alice", [], false]);
 });
 
 /** A worker of its own that stops dead at one point of adding an account. */
@@ -135,7 +170,7 @@ async function rig(t: { after(fn: () => unknown): void }, over: Record<string, s
     const key = args[0] === "--version" ? args[0] : args.slice(0, 2).join(" "), folder = e.GH_CONFIG_DIR?.startsWith(dir);
     runs.push(`${folder ? "ours: " : ""}${args.join(" ")}`);
     const out = folder && key === "config get" ? says.signed ?? false : says[key]!;
-    return { ok: out !== false, out: out || "", ran: true };
+    return { code: out === false ? 1 : 0, out: out === false ? key === "config get" ? "could not find key \"user\"" : "no" : out };
   } });
   return { dir, runs, says, accounts };
 }
@@ -158,7 +193,7 @@ test("add another: not with an old gh, a token set for Paseo, or an account that
 test("add another: a switch that fails is said with the exact command, kept over a restart, and tried again", async t => {
   const r = await rig(t, { signed: "carol", "auth switch": false });
   const opened = await r.accounts.open(); assert.ok(typeof opened !== "string");
-  assert.deepEqual(await opened.close(true), { login: "carol", already: false });
+  assert.deepEqual(await opened.close(() => true), { login: "carol", already: false });
   const command = "gh auth switch --hostname github.com --user alice";
   assert.deepEqual([r.accounts.command(), note(r.dir)], [command, true]);
   assert.equal(r.runs.at(-1), command.slice(3), "the very command Follow-up ran");
@@ -214,13 +249,13 @@ test("add another: an added account comes last also for an owner of its own name
   assert.equal(await twoAccounts(sees, ["alice", "carol"]).writes("carol/site"), "carol");
 });
 
-test("add another: Follow-up's accounts read last, their token from their own folder first; a folder of another name is no account", async t => {
+test("add another: Follow-up's accounts read last, their token from the computer first; a folder of another name is no account", async t => {
   assert.deepEqual(ownerOrder("acme", ["zoe", "alice", "bob"], ["alice"]), ["bob", "zoe", "alice"]);
   assert.deepEqual(ownerOrder("alice", ["zoe", "alice"], ["alice"]), ["zoe", "alice"], "also for an owner of the same name");
   const asked: string[] = [], added = { list: () => ["carol"], folder: (l: string) => l === "carol" ? "/ours/carol" : null };
-  const token = ghAccountToken({ GH_CONFIG_DIR: "/computer" }, async (_b, args, env) => { asked.push(`${env.GH_CONFIG_DIR} ${args.at(-1)}`); if (env.GH_CONFIG_DIR === "/ours/carol") throw new Error("gone"); return args.at(-1) === "nobody" ? "" : "t"; }, () => added);
+  const token = ghAccountToken({ GH_CONFIG_DIR: "/computer" }, async (_b, args, env) => { asked.push(`${env.GH_CONFIG_DIR} ${args.at(-1)}`); if (env.GH_CONFIG_DIR === "/computer" && args.at(-1) === "carol") throw new Error("none"); return args.at(-1) === "nobody" ? "" : "t"; }, () => added);
   await token("carol"); await token("alice"); await token(null);
-  assert.deepEqual(asked, ["/ours/carol carol", "/computer carol", "/computer alice", "/computer token"]);
+  assert.deepEqual(asked, ["/computer carol", "/ours/carol carol", "/computer alice", "/computer token"]);
   await assert.rejects(token("nobody"), GithubAuthError);
   const dir = await tempDir(t as never, "gh-added-"); for (const name of ["carol", ".new-1-1", "a b"]) await mkdir(join(dir, "gh", name), { recursive: true });
   await writeFile(join(dir, "gh", "dave"), "");

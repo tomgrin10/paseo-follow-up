@@ -85,14 +85,14 @@ function realGh(environment: NodeJS.ProcessEnv) {
 /** Accounts only Follow-up uses, each in a gh folder of its own (server/github-accounts.ts, invariant 1404). */
 export type AddedAccounts = { list(): string[]; folder(login: string): string | null };
 
-/** A gh account's token (`gh auth token --user`), or the active account's for null. One of `added` is asked of its own folder first. */
+/** A gh account's token (`gh auth token --user`), or the active account's for null. The computer's own login first; one of `added` it doesn't have, from its folder. */
 export function ghAccountToken(environment: NodeJS.ProcessEnv = process.env, run: GhRun = ghRun, added?: () => AddedAccounts | null) {
   return async (account: string | null): Promise<string> => {
     if (!account && (environment.GH_TOKEN || environment.GITHUB_TOKEN)) return (environment.GH_TOKEN || environment.GITHUB_TOKEN)!;
     const { env, bin } = realGh(environment);
     const ask = async (from: NodeJS.ProcessEnv) => (await run(bin, ["auth", "token", ...(account ? ["--user", account] : [])], from).catch(() => "")).trim();
     const folder = account ? added?.()?.folder(account) : null;
-    const token = folder && await ask({ ...env, GH_CONFIG_DIR: folder }) || await ask(env);
+    const token = await ask(env) || folder && await ask({ ...env, GH_CONFIG_DIR: folder });
     if (!token) throw new GithubAuthError(account ? `No GitHub token for the gh account ${account}; sign in with gh auth login` : "No GitHub token for this repository's owner; sign in with gh auth login", true);
     return token;
   };

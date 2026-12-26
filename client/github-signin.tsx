@@ -28,7 +28,7 @@ function useSignIn() {
     queryKey: KEY, staleTime: 0, retry: false, refetchOnWindowFocus: true, queryFn: () => call({ action: "read" }),
     refetchInterval: q => {
       const v = q.state.data as GithubSignInView | undefined;
-      return !v ? false : v.looking ? LOOKING_MS : v.step?.state === "code" || v.step?.state === "starting" ? SOON_MS : v.login === "missing" || v.login === "signed-out" ? IDLE_MS : false;
+      return !v ? false : v.looking ? LOOKING_MS : v.step?.state === "code" || v.step?.state === "starting" ? SOON_MS : v.login === "missing" || v.login === "signed-out" || v.putBack || v.step?.state === "failed" ? IDLE_MS : false;
     },
   });
   return { call, read };
@@ -115,7 +115,7 @@ function Added({ theme, compact, v, call, press }: { theme: Theme; compact: bool
   const said = old ? tr("githubSignIn.addOld", { computer }) : step?.state === "code" ? tr("githubSignIn.enter") : starting ? tr("githubSignIn.starting") : addEnded(tr, step, computer);
   return <>
     <PutBack {...look} v={v} press={press} />
-    {v.added.map(a => <SubRow key={a.login} {...look} unlisted testID={`github-added-${a.login}`} label={a.login} hint={tr(a.lost ? "githubSignIn.lost" : "githubSignIn.onlyFollowUp")}>
+    {v.added.map(a => <SubRow key={a.login} {...look} unlisted testID={`github-added-${a.login}`} label={a.login} hint={a.why || tr(a.lost ? "githubSignIn.lost" : a.both ? "githubSignIn.both" : "githubSignIn.onlyFollowUp")}>
       <Button {...look} title={tr("githubSignIn.remove")} accessibilityLabel={tr("githubSignIn.removeLabel", { login: a.login })} loading={remove.isPending && remove.variables === a.login} disabled={remove.isPending} onPress={() => remove.mutate(a.login)} />
     </SubRow>)}
     {v.canAdd && <View accessibilityLiveRegion="polite"><SubRow {...look} fold="brief.github" testID="github-add" label={tr("githubSignIn.add")}

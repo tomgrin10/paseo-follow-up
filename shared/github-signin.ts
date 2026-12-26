@@ -43,8 +43,8 @@ export const githubSignInSchema = lazySchema(() => z.object({
   computer: z.string().nullable(),
   /** gh's accounts here, once one works; empty with a GH_TOKEN, which names none. */
   accounts: z.array(z.string()).default([]),
-  /** Accounts only Follow-up uses; `lost`: GitHub or gh no longer takes its login. */
-  added: z.array(z.object({ login: z.string(), lost: z.boolean() })).default([]),
+  /** Accounts Follow-up added. `lost`: GitHub or gh no longer takes its login; `both`: the computer has it by now too; `why`: it couldn't be removed. */
+  added: z.array(z.object({ login: z.string(), lost: z.boolean(), both: z.boolean().default(false), why: z.string().nullable().default(null) })).default([]),
   /** Another account can be added; `old` when gh is too old for it, null when it can't be. */
   canAdd: z.enum(["ok", "old"]).nullable().default(null),
   /** The command that puts this computer's gh back to its own account, while Follow-up couldn't. */

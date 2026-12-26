@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
-import { mkdir, rename, rm } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, mkdtemp, rename, rm } from "node:fs/promises";
+import { basename, join } from "node:path";
 import { ghAccounts, ghEnv } from "./github-api";
 import { writeAtomic } from "./write-behind";
 
@@ -12,21 +12,36 @@ import { writeAtomic } from "./write-behind";
  *
  * gh's keyring has one entry every gh folder shares: the active account's token, which gh extensions read. A sign-in or
  * a sign-out in our folder changes it, so after each one the computer's gh is switched to the account active there right
- * then, which writes the entry back. A note on disk (`gh/put-back.json`) from before the change until that switch worked
- * makes the next start do it when the worker was stopped in between.
+ * then, which writes the entry back.
+ *
+ * What is on disk says what is still to do, so gh failing, gh not answering and the worker stopping all end the same way
+ * (the table in docs/prs.md): `.new-…` is a sign-in, kept once an account is in it; `.old-…` is one to sign out and
+ * delete; `put-back.json` stays until neither is left and the computer's gh was switched back. No answer is never "no account".
  */
 
 /** From 2.75.0 plain `gh auth token` asks for the active account by name, so a sign-in here never shows in it. */
 export const GH_LEAST = [2, 75] as const;
 export type AddAccount = "ok" | "old";
 const LOGIN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/;
-const FRESH = ".new-", NOTE = "put-back.json";
-type Said = { ok: boolean; out: string; /** gh ran and said no; false when it couldn't run or never answered. */ ran: boolean };
+const FRESH = ".new-", OLD = ".old-", NOTE = "put-back.json";
+/** `code`: how gh exited; null when it couldn't run or was stopped before it answered. */
+type Said = { code: number | null; out: string };
 type Run = (bin: string, args: string[], env: NodeJS.ProcessEnv) => Promise<Said>;
-const defaultRun: Run = (bin, args, env) => new Promise(done => execFile(bin, args, { env, timeout: 15_000 }, (error, stdout, stderr) =>
-  done({ ok: !error, out: `${stdout ?? ""}${stderr ?? ""}`, ran: !error || typeof error.code === "number" })));
+/** From 2.106 a sign-out asks GitHub to end the token first, and gh waits up to half a minute for that. */
+const defaultRun: Run = (bin, args, env) => new Promise(done => execFile(bin, args, { env, timeout: args[1] === "logout" ? 45_000 : 15_000 }, (error, stdout, stderr) =>
+  done({ code: !error ? 0 : typeof error.code === "number" ? error.code : null, out: `${stdout ?? ""}${stderr ?? ""}` })));
+/** From 2.106 a sign-out also has git forget its saved login for the host, which is the computer's: git gets no helper to ask. */
+const NO_GIT = "'credential.helper='";
+
+/** gh's last line when it stopped for a reason of its own, without anything that looks like a code or a token. */
+export function ghWhy(said: string): string | null {
+  const line = said.split("\n").map(l => l.trim()).filter(l => l && !/one-time code|Open this URL|Press Enter/i.test(l)).at(-1);
+  return line ? line.replace(/\b[A-Z0-9]{4}-[A-Z0-9]{4}\b|\b(?:gh[a-z]_|github_pat_)\w+|\b[0-9a-f]{40}\b/g, "…").slice(0, 200) : null;
+}
 type Deps = { dir: string; binary: () => string | null; env?: NodeJS.ProcessEnv; run?: Run; /** gh's host; a test has its own. */ host?: string };
-export type Opened = { env: NodeJS.ProcessEnv; /** Ends it: `keep` the account gh signed in to, or drop it. */ close: (keep: boolean) => Promise<{ login: string | null; already: boolean }> };
+/** `already`: the computer has the account, so nothing was added; its login there is the new one. */
+type Ended = { login: string | null; already: boolean };
+export type Opened = { env: NodeJS.ProcessEnv; /** Ends it. `keep` is asked again at the last moment: keep the account gh signed in to, or sign it out. */ close: (keep: () => boolean) => Promise<Ended> };
 
 export class GithubAccounts {
   private env: NodeJS.ProcessEnv;
@@ -35,9 +50,8 @@ export class GithubAccounts {
   private logins = new Set<string>();
   /** The computer's gh couldn't be put back: the account it should have. */
   private failed: string | null = null;
-  /** Sign-ins under way: the note stays until the last one ends. */
-  private pending = 0;
-  private count = 0;
+  /** The folders of sign-ins under way: the note stays until the last one ends. */
+  private live = new Set<string>();
   private queue: Promise<unknown> = Promise.resolve();
   constructor(private d: Deps) {
     this.env = d.env ?? process.env; this.host = d.host ?? "github.com"; this.run = d.run ?? defaultRun;
@@ -45,23 +59,25 @@ export class GithubAccounts {
   }
   private get root() { return join(this.d.dir, "gh"); }
   private names(): string[] { try { return readdirSync(this.root, { withFileTypes: true }).filter(e => e.isDirectory()).map(e => e.name); } catch { return []; } }
+  /** Folders a sign-in or a removal left half way. */
+  private left(): string[] { return this.names().filter(n => n.startsWith(".") && !this.live.has(n)); }
   /** gh in the computer's own folder, or in one of ours. */
   private gh(args: string[], folder?: string): Promise<Said> {
-    const bin = this.d.binary(); if (!bin) return Promise.resolve({ ok: false, out: "", ran: false });
+    const bin = this.d.binary(); if (!bin) return Promise.resolve({ code: null, out: "" });
     const env = ghEnv(this.env);
-    return this.run(bin, args, folder ? { ...env, GH_CONFIG_DIR: folder } : env);
+    return this.run(bin, args, folder ? { ...env, GH_CONFIG_DIR: folder, GIT_CONFIG_PARAMETERS: NO_GIT } : env);
   }
   /** One change at a time: each reads the account active on the computer and writes it back. */
   private next<T>(work: () => Promise<T>): Promise<T> { const turn = this.queue.then(work, work); this.queue = turn.catch(() => undefined); return turn; }
-  /** The account a folder's gh has active, from gh's own settings, nobody asked; null: none; undefined: gh gave no answer. */
+  /** The account a folder's gh has active, from gh's own settings, nobody asked; null: gh says there is none; undefined: it didn't say, or couldn't read them. */
   private async active(folder?: string): Promise<string | null | undefined> {
-    const said = await this.gh(["config", "get", "user", "--host", this.host], folder), login = said.out.trim();
-    return said.ok ? LOGIN.test(login) ? login : null : said.ran ? null : undefined;
+    const { code, out } = await this.gh(["config", "get", "user", "--host", this.host], folder), login = out.split("\n")[0]!.trim();
+    return code === 0 && LOGIN.test(login) ? login : code && /could not find key/.test(out) ? null : undefined;
   }
   /** The computer's own accounts; null when gh didn't say. */
-  private async own(): Promise<string[] | null> {
-    const list = ghAccounts((await this.gh(["auth", "status", "--hostname", this.host])).out);
-    return list.length ? list : await this.active() === null ? [] : null;
+  async own(): Promise<string[] | null> {
+    const { code, out } = await this.gh(["auth", "status", "--hostname", this.host]), list = ghAccounts(out);
+    return code === null ? null : list.length ? list : await this.active() === null ? [] : null;
   }
 
   /** Follow-up's own accounts, by name. */
@@ -79,6 +95,12 @@ export class GithubAccounts {
     return major > GH_LEAST[0] || major === GH_LEAST[0] && minor >= GH_LEAST[1] ? "ok" : "old";
   }
 
+  /** gh has no login for one of ours any more, as after a sign-out on the computer. A keyring that is locked says the same, so only while it gives the computer's. */
+  async gone(login: string): Promise<boolean> {
+    const { code, out } = await this.gh(["auth", "token", "--hostname", this.host, "--user", login], join(this.root, login));
+    return !!code && /no oauth token/.test(out) && (await this.gh(["auth", "token", "--hostname", this.host, "--secure-storage"])).code === 0;
+  }
+
   private async note(was: string | null): Promise<void> { await mkdir(this.root, { recursive: true, mode: 0o700 }); await writeAtomic(join(this.root, NOTE), JSON.stringify({ was })); }
   private noted(): { was: string | null } | null {
     try { const { was } = JSON.parse(readFileSync(join(this.root, NOTE), "utf8")) as { was?: unknown }; return { was: typeof was === "string" && LOGIN.test(was) ? was : null }; }
@@ -87,18 +109,17 @@ export class GithubAccounts {
   /** Writes the keyring's shared entry back: the account active on the computer now, not the one from before. */
   private async putBack(): Promise<void> {
     const active = await this.active();
-    const ok = active === null || !!active && (await this.gh(["auth", "switch", "--hostname", this.host, "--user", active])).ok;
+    const ok = active === null || !!active && (await this.gh(["auth", "switch", "--hostname", this.host, "--user", active])).code === 0;
     if (!ok) { this.failed = active ?? this.noted()?.was ?? this.failed; return; }
     this.failed = null;
-    if (!this.pending) await rm(join(this.root, NOTE), { force: true });
+    if (!this.names().some(n => n.startsWith("."))) await rm(join(this.root, NOTE), { force: true });
   }
-  /** Signs a folder's account out of gh's storage and drops the folder. An account the computer has too keeps its login there. */
-  private async drop(folder: string, login: string | null, own: string[]): Promise<void> {
-    if (login && !own.includes(login)) {
-      const out = await this.gh(["auth", "logout", "--hostname", this.host, "--user", login], folder);
-      if (!out.ok && await this.active(folder) !== null) throw new Error(`gh couldn't sign ${login} out. Try again.`);
-    }
-    await rm(folder, { recursive: true, force: true });
+  /** Signs a folder's account out of gh's storage. gh keeps it when GitHub couldn't end the token (no connection, or ended already); then only here. */
+  private async signOut(folder: string, login: string): Promise<void> {
+    const args = ["auth", "logout", "--hostname", this.host, "--user", login];
+    let said = await this.gh(args, folder);
+    if (said.code && said.out.includes("--no-revoke")) said = await this.gh([...args, "--no-revoke"], folder);
+    if (said.code !== 0 && await this.active(folder) !== null) throw new Error(`gh couldn't sign ${login} out (${said.code === null ? "no answer" : `exit ${said.code}`}). ${ghWhy(said.out) ?? ""}`.trim());
   }
 
   /** Opens an empty gh folder for a sign-in. Nothing starts unless the computer's own account can be written back after. */
@@ -106,27 +127,36 @@ export class GithubAccounts {
     return this.next(async () => {
       const can = await this.can();
       if (can !== "ok") return can === "old" ? "old" : "no-token";
+      // What the last worker left comes first: this one's note would take the place of its.
+      if (this.owed()) await this.recover();
       const was = await this.active();
-      if (!was || !(await this.gh(["auth", "token", "--hostname", this.host, "--user", was])).ok) return "no-token";
+      if (!was || this.failed !== null || (await this.gh(["auth", "token", "--hostname", this.host, "--user", was])).code !== 0) return "no-token";
       await this.note(was);
-      const folder = join(this.root, `${FRESH}${process.pid}-${++this.count}`);
-      await mkdir(folder, { recursive: true, mode: 0o700 });
-      this.pending++;
-      let ended: Promise<{ login: string | null; already: boolean }> | null = null;
+      const folder = await mkdtemp(join(this.root, FRESH)), name = basename(folder);
+      this.live.add(name);
+      let ended: Promise<Ended> | null = null;
       return { env: { ...ghEnv(this.env), GH_CONFIG_DIR: folder }, close: keep => ended ??= this.next(async () => {
-        this.pending--;
+        this.live.delete(name);
         try { return await this.settle(folder, keep); } finally { await this.putBack(); }
       }) };
     });
   }
-  /** What a sign-in left in its folder: the account moves to its own, unless the computer has it already or nobody wants it. */
-  private async settle(folder: string, keep: boolean): Promise<{ login: string | null; already: boolean }> {
-    const login = await this.active(folder) ?? null;
-    if (!login) { await rm(folder, { recursive: true, force: true }); return { login: null, already: false }; }
-    const own = await this.own() ?? await this.own();
-    // Signed in again over one we have: gh's storage holds the new login, so only the old folder goes.
-    if (!keep) { await this.drop(folder, login, [...own ?? [login], ...this.logins]); return { login: null, already: false }; }
-    if (own?.includes(login)) { await rm(folder, { recursive: true, force: true }); return { login, already: true }; }
+  /** What a sign-in left in its folder: the account moves to its own, unless the computer has it already or nobody wants it. Throws while gh doesn't say; the folder then waits for `restore`. */
+  private async settle(folder: string, keep: () => boolean): Promise<Ended> {
+    const drop = async () => { if (basename(folder).startsWith(OLD)) return; const old = join(this.root, basename(folder).replace(FRESH, OLD)); await rename(folder, old); folder = old; };
+    const end = async (login: string | null, already = false): Promise<Ended> => { await rm(folder, { recursive: true, force: true }); return { login, already }; };
+    if (!keep()) await drop();
+    const login = await this.active(folder);
+    if (login === null) return end(null);
+    const own = login && await this.own();
+    if (!own) throw new Error("nothing yet. Follow-up asks it again.");
+    if (own.includes(login)) return end(login, true);
+    if (!keep()) {
+      await drop();
+      // Signed in again over one we have: gh's storage holds the new login, so only the folder goes.
+      if (!this.logins.has(login)) await this.signOut(folder, login);
+      return end(null);
+    }
     const home = join(this.root, login);
     await rm(home, { recursive: true, force: true }); await rename(folder, home);
     this.logins.add(login);
@@ -135,19 +165,27 @@ export class GithubAccounts {
   /** Removes one of ours. The computer's gh keeps its own login of the same account. */
   remove(login: string): Promise<void> {
     return this.next(async () => {
-      const folder = this.folder(login); if (!folder) return;
-      const own = await this.own(); if (!own) throw new Error("The GitHub CLI didn't answer, so nothing was removed. Try again.");
-      await this.note(await this.active() ?? null);
-      try { await this.drop(folder, login, own); this.logins.delete(login); } finally { await this.putBack(); }
+      const home = this.folder(login); if (!home) return;
+      const own = await this.own(), was = await this.active();
+      if (!own || was === undefined) throw new Error("The GitHub CLI didn't answer, so nothing was removed. Try again.");
+      await this.note(was);
+      // Stopped from here on, the next start finishes it.
+      const old = join(this.root, `${OLD}${login}`); await rm(old, { recursive: true, force: true }); await rename(home, old);
+      try {
+        if (!own.includes(login)) await this.signOut(old, login).catch(async (error: unknown) => { await rename(old, home); throw error; });
+        this.logins.delete(login); await rm(old, { recursive: true, force: true });
+      } finally { await this.putBack(); }
     });
   }
-  /** Puts the computer's gh back when it is still owed: a worker stopped half way, or a switch that failed. */
-  restore(): Promise<void> {
-    return this.next(async () => {
-      if (!this.noted() || this.pending) return;
-      // A sign-in GitHub had already said yes to is kept; one it hadn't leaves an empty folder.
-      for (const name of this.names()) if (name.startsWith(FRESH)) await this.settle(join(this.root, name), true).catch(() => undefined);
-      await this.putBack();
-    });
+  /** Something is still to do: a folder left half way, or the computer's gh to put back. */
+  owed(): boolean { return this.failed !== null || this.left().length > 0 || !this.live.size && this.noted() !== null; }
+  /** Finishes what a stopped worker, or a gh that failed or didn't answer, left. True when Follow-up's accounts changed. */
+  restore(): Promise<boolean> { return this.next(async () => this.owed() && await this.recover()); }
+  private async recover(): Promise<boolean> {
+    const before = this.list().join();
+    // A sign-in GitHub had already said yes to is kept; one it hadn't leaves an empty folder.
+    for (const name of this.left()) await this.settle(join(this.root, name), () => name.startsWith(FRESH)).catch(() => undefined);
+    await this.putBack();
+    return this.list().join() !== before;
   }
 }

@@ -246,7 +246,8 @@ Inside the GitHub row, once a login works: Add another account signs in one more
 `server/github-accounts.ts`). Agents and the terminal keep the computer's own.
 
 - **Where it lives.** One gh folder for each account, `gh/<login>/` in Follow-up's data folder, with gh's normal storage: the
-  keyring, or a file in that folder where there is none. Its token is always asked of gh. Reads try the computer's
+  keyring, or a file in that folder where there is none. Its token is always asked of gh, the computer's own login first
+  where it has one for that account. Reads try the computer's
   accounts first, also for an owner of the added account's name (`ownerOrder`). One the computer has as well counts as
   the computer's.
 - **Writes.** A comment, review or merge on a repository only the added account can see is made as that account. While
@@ -254,17 +255,44 @@ Inside the GitHub row, once a login works: Add another account signs in one more
 - **The computer's gh stays as it is.** gh's keyring has one entry that every gh folder shares, the active account's
   token, which gh extensions read (`gh auth token --secure-storage`). A sign-in or sign-out in our folder changes it. So
   right after each one `gh auth switch --user <the account active there now>` runs in the computer's own folder, which
-  writes it back. `gh/put-back.json` is there from before the change until that worked; a worker that finds it on start
-  runs the switch, and keeps an account whose sign-in had finished. If the switch fails, the row says so with the command.
+  writes it back. If that fails, the row says so with the command for the account active now, and goes once it worked.
+- **Signing out.** From 2.106 `gh auth logout` first asks GitHub to end the token. When that fails (no connection, or
+  GitHub ended it already) it keeps the login, so the same runs again with `--no-revoke`. It also has git forget its saved
+  login for github.com, which is the computer's, so in our folder git gets no credential helper to ask.
+- **Expiring logins.** From 2.108 gh's logins run out after some hours and gh renews them by itself, ours in our folder.
 - **When not.** gh before 2.75.0 (its plain `gh auth token` could show the new account), a `GH_TOKEN` or
   `GITHUB_TOKEN`, or an active account gh has no token for: nothing is started.
 - **An account the computer has** isn't added. gh keeps one token for each account in the keyring, so signing in to it
-  again leaves the computer with the new one; the line under the code says to switch accounts on GitHub first. If the computer signs in later to one of ours, Remove deletes only
-  our folder. If the computer signs that account out, ours goes with it, and its row says to add it again.
+  again leaves the computer with the new one, which the page says; the line under the code says to switch accounts on
+  GitHub first. If the computer signs in later to one of ours, its row says so and Remove deletes only our folder. If the computer signs that account out, ours goes with it, and its row says to add it again.
 
-`tests/github-add-account.test.ts` shows it with the real `gh` on a keyring of its own (`tests/support/gh-lab.ts`), comparing
-hashes: sign-in, removal, a worker killed half way, a switch by the person meanwhile, a login kept in gh's file, and the
-same account signed in on the computer later. It skips where gh, D-Bus or GNOME's keyring is missing. CI's full run installs them; a draft's quick run doesn't.
+**When gh fails or the worker stops.** What is still to do is on disk, in `gh/`: `.new-…` is a sign-in, kept once an
+account is in it; `.old-…` is one to sign out and delete; `put-back.json` stays until neither is left and the computer's
+gh was switched back. Only gh's own "could not find key" means there is no account: an error, a config it can't read or
+no answer in time is never that. What is left is tried again at the worker's start, before the next Add, and every 5
+seconds while the page is open. Every row ends with the computer's gh as it was and no login that nobody lists.
+
+| Step | gh's command | gh says no, or gives no answer | The worker stops there | In the end |
+| --- | --- | --- | --- | --- |
+| Add | version, active account, its token | Nothing on disk. "Nothing was changed" | Nothing on disk | Not added |
+| Signed in | the account signed in; the computer's accounts | `.new`, note. The sign-in didn't finish; asked again | `.new`, note | Added |
+| | the active account; the switch back | `<login>`, note. Added, with the command | `<login>`, note | Added |
+| Cancel | the account signed in; the computer's accounts; sign-out | `.old`, note. Nothing | `.old`, note | Signed out |
+| | the active account; the switch back | Note. The command | Note | Signed out |
+| Remove | the computer's accounts; the active account | `<login>`. Its row says nothing was removed | `<login>` | Still there |
+| | sign-out | `<login>`. Its row says why | `.old`, note | Still there; signed out if the worker stopped |
+| | the switch back | Note. The command | Note | Signed out |
+
+A Cancel is honoured until the account moves to its own folder; after that the page shows the account.
+
+Known limits:
+
+- An account switch or a sign-in in a terminal in the moment between our look and our command (one start of `gh`) can be undone by it.
+- Two Follow-ups of one user (two Paseo homes) share the keyring: removing an account in one signs it out in the other.
+
+`tests/github-add-account-steps.test.ts` is that table, on a model of gh. `tests/github-add-account.test.ts` shows it with the real `gh` on a keyring of its own (`tests/support/gh-lab.ts`), comparing
+hashes: sign-in, removal, GitHub not ending the token, a login that runs out, a worker killed half way, a switch by the person meanwhile, a login kept in gh's file, and the
+same account signed in on the computer later. It skips where gh is missing or before 2.75, or without D-Bus or GNOME's keyring; `GH_LAB_BIN` runs it on another gh. CI's full run installs them; a draft's quick run doesn't.
 
 `tests/github-signin.test.ts` runs the real `gh`, in a temporary folder, against an invented GitHub.
 Review scene: `node scripts/screenshots.mjs --only github-signin` (and `github-signin-variable`).

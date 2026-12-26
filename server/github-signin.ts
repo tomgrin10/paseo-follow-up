@@ -4,7 +4,7 @@ import { GithubOffError, isGithubOff } from "../shared/github-setup";
 import { GITHUB_CODE_MS, type GithubLogin, type GithubSignInView, type GithubStep } from "../shared/github-signin";
 import { GithubAuthError, ghEnv, type AccountReads } from "./github-api";
 import type { GithubSetup } from "./github-setup";
-import type { AddAccount, GithubAccounts, Opened } from "./github-accounts";
+import { ghWhy, type AddAccount, type GithubAccounts, type Opened } from "./github-accounts";
 
 /**
  * Signing in to GitHub from Settings (invariant 1304, docs/prs.md#signing-in-from-settings): runs
@@ -22,13 +22,15 @@ export const DONE_MS = 10 * 60_000;
 const GRACE_MS = 30_000;
 /** gh says the code within a second or two; without one by then, it never will. */
 const CODE_WAIT_MS = 30_000;
+/** What gh still owes (GithubAccounts.owed) is tried again this often while the page is open. */
+export const RETRY_MS = 5_000;
 
 type Child = { stdout: NodeJS.ReadableStream | null; stderr: NodeJS.ReadableStream | null; kill(): unknown; on(event: "error", fn: (e: Error) => void): unknown; on(event: "close", fn: (code: number | null) => void): unknown };
 type Deps = {
   setup: Pick<GithubSetup, "current" | "check" | "binary">;
   api: Pick<AccountReads, "accounts" | "restAs" | "forget">;
   /** The accounts only Follow-up uses. */
-  added?: Pick<GithubAccounts, "list" | "can" | "command" | "open" | "remove" | "restore"> | null;
+  added?: Pick<GithubAccounts, "list" | "own" | "can" | "gone" | "command" | "open" | "remove" | "owed" | "restore"> | null;
   /** This computer's name, when Follow-up knows several. */
   computer?: () => string | null;
   /** GitHub just came on: read the PRs now. */
@@ -39,13 +41,11 @@ type Deps = {
   /** gh's host; a test signs in to its own. */
   host?: string;
 };
+const why = (error: unknown) => ghWhy(error instanceof Error ? error.message : String(error));
 const step = (state: GithubStep["state"], more: Partial<Omit<GithubStep, "state">> = {}): GithubStep => ({ state, add: false, code: null, minutes: null, login: null, why: null, ...more });
 
-/** gh's last line when it stopped for a reason of its own, without anything that looks like a code or a token. */
-export function ghWhy(said: string): string | null {
-  const line = said.split("\n").map(l => l.trim()).filter(l => l && !/one-time code|Open this URL|Press Enter/i.test(l)).at(-1);
-  return line ? line.replace(/\b[A-Z0-9]{4}-[A-Z0-9]{4}\b|\b(?:gh[a-z]_|github_pat_)\w+|\b[0-9a-f]{40}\b/g, "…").slice(0, 200) : null;
-}
+/** gh's one-time code, in both of its lines: from 2.101 it says another one where it can put the code on the clipboard. */
+export const GH_CODE = /one-time code:? *\(?([A-Z0-9]{4}-[A-Z0-9]{4})\b/i;
 /** How a sign-in that gh gave up on ended, from its words (gh 2.100.0). */
 export function ghEnded(said: string): GithubStep {
   if (/access_denied/i.test(said)) return step("denied");
@@ -70,6 +70,12 @@ export class GithubSignIn {
   private lost = new Set<string>();
   private canAdd: AddAccount | null = null;
   private checking: Promise<void> | null = null;
+  /** Work on Follow-up's own accounts under way: the page keeps reading until it ended. */
+  private busy = 0;
+  private triedAt = 0;
+  private removing = new Set<string>();
+  /** Why an account couldn't be removed. */
+  private kept = new Map<string, string>();
   constructor(private d: Deps) { this.now = d.now ?? Date.now; this.env = d.env ?? process.env; }
 
   /** `on` unless there is no login at all, or GitHub refused each one. No answer from GitHub is not a refusal. */
@@ -82,21 +88,23 @@ export class GithubSignIn {
         return error instanceof GithubAuthError;
       }
     };
-    if (!await refused(null)) { this.names = state.explicit ? [] : await this.d.api.accounts().catch(() => this.names); return "on"; }
+    if (!await refused(null)) { this.names = state.explicit ? [] : await this.computers() ?? this.names; return "on"; }
     if (state.explicit) return "variable";
-    // gh's active account doesn't work; any other one that does is a login too (invariant 394).
-    const accounts = await this.d.api.accounts().catch(() => null);
+    // gh's active account doesn't work; any other one of the computer's that does is a login too (invariant 394).
+    const accounts = await this.computers();
     if (!accounts) return "on";
     this.names = accounts;
     for (const account of accounts) if (!await refused(account)) return "on";
     return "refused";
   }
+  /** The computer's own accounts, without the ones only Follow-up has; null: nobody said. */
+  private computers(): Promise<string[] | null> { return this.d.added?.list().length ? this.d.added.own() : this.d.api.accounts().catch(() => null); }
   /** What only the section draws: whether another account can be added, and which of Follow-up's own GitHub refuses. */
   private async askAdded(login: GithubLogin): Promise<GithubLogin> {
     const { added, api } = this.d; if (!added || login !== "on") { this.canAdd = null; return login; }
     this.canAdd = await added.can();
     const lost = new Set<string>();
-    for (const account of added.list()) await api.restAs(account, "user").catch((error: unknown) => { if (error instanceof GithubAuthError) lost.add(account); });
+    for (const account of added.list()) await api.restAs(account, "user").catch(async (error: unknown) => { if (error instanceof GithubAuthError && (!error.noToken || await added.gone(account))) lost.add(account); });
     this.lost = lost;
     return login;
   }
@@ -117,9 +125,10 @@ export class GithubSignIn {
     if (ended && (this.step!.add || this.step!.state === "done") && (login !== "on" || old)) this.step = null;
     const left = this.until - this.now();
     const now = this.step?.state === "code" ? { ...this.step, minutes: Math.max(1, Math.ceil(left / 60_000)) } : this.step;
-    const mine = login === "on" ? this.d.added?.list() ?? [] : [];
-    return { login, looking: login === null || this.checking !== null, computer: this.d.computer?.() ?? null, accounts: login === "on" ? this.names.filter(n => !mine.includes(n)) : [],
-      added: mine.map(a => ({ login: a, lost: this.lost.has(a) })), canAdd: login === "on" ? this.canAdd : null, putBack: this.d.added?.command() ?? null, step: now };
+    const added = this.d.added, mine = login === "on" ? added?.list().filter(a => !this.removing.has(a)) ?? [] : [];
+    if (!this.busy && cacheAge(this.now(), this.triedAt) >= RETRY_MS && added?.owed()) void this.finish();
+    return { login, looking: login === null || this.checking !== null || this.busy > 0 && this.step?.state !== "code", computer: this.d.computer?.() ?? null, accounts: login === "on" ? this.names : [],
+      added: mine.map(a => ({ login: a, lost: this.lost.has(a), both: this.names.includes(a), why: this.kept.get(a) ?? null })), canAdd: login === "on" ? this.canAdd : null, putBack: added?.command() ?? null, step: now };
   }
   /** Check again: asks gh and GitHub now; the answer says `looking` until they said. */
   check(): GithubSignInView {
@@ -131,15 +140,31 @@ export class GithubSignIn {
   start(): GithubSignInView { return this.press(false); }
   /** Add another: the same sign-in, in a gh folder of Follow-up's own, so the computer's gh keeps its accounts. */
   add(): GithubSignInView { return this.press(true); }
-  /** Removes an account only Follow-up uses. */
-  async remove(login: string): Promise<GithubSignInView> { await this.d.added?.remove(login); this.changed(); return this.view(); }
-  /** Tries again to put the computer's gh back to its own account. */
-  async restore(): Promise<GithubSignInView> { await this.d.added?.restore(); return this.view(); }
+  /** Removes an account only Follow-up uses: gone from the page now; back with the reason when gh couldn't sign it out. */
+  remove(login: string): GithubSignInView {
+    const { added } = this.d;
+    if (added?.list().includes(login) && !this.removing.has(login)) {
+      this.removing.add(login); this.kept.delete(login);
+      this.work(added.remove(login).then(() => this.changed(), (error: unknown) => { this.kept.set(login, why(error) ?? ""); }).finally(() => this.removing.delete(login)));
+    }
+    return this.view();
+  }
+  /** Tries again to finish what is still owed: the computer's gh back to its own account, a folder left half way. */
+  restore(): GithubSignInView { this.work(this.finish()); return this.view(); }
+  private async finish(): Promise<void> {
+    this.triedAt = this.now();
+    if (!await this.d.added?.restore().catch(() => false)) return;
+    // A sign-in that had ended with no answer from gh is an account after all.
+    if (this.step?.add && this.step.state === "failed") this.step = null;
+    this.changed();
+  }
+  private work(done: Promise<unknown>): void { this.busy++; const end = () => { this.busy--; }; void done.then(end, end); }
   private changed(): void { this.d.api.forget?.(); this.lost.clear(); this.looked = null; this.d.onSignedIn?.(); }
   private press(add: boolean): GithubSignInView {
     if (!this.child && this.step?.state !== "starting") {
       const turn = ++this.turn; this.step = step("starting", { add });
-      void (add ? this.beginAdd(turn) : this.begin(turn)).catch((error: unknown) => { if (turn === this.turn) this.doneAt = this.now(), this.step = step("failed", { add, why: ghWhy(error instanceof Error ? error.message : String(error)) }); });
+      const begun = (add ? this.beginAdd(turn) : this.begin(turn)).catch((error: unknown) => { if (turn === this.turn) this.doneAt = this.now(), this.step = step("failed", { add, why: why(error) }); });
+      if (add) this.work(begun);
     }
     return this.view();
   }
@@ -157,7 +182,7 @@ export class GithubSignIn {
     if (!bin || !this.d.added || login !== "on") { this.step = null; return; }
     const opened = await this.d.added.open();
     if (typeof opened === "string") { if (turn === this.turn) { this.step = step(opened, { add: true }); this.doneAt = this.now(); } return; }
-    if (turn !== this.turn) { await opened.close(false); return; }
+    if (turn !== this.turn) { await opened.close(() => false); return; }
     this.signIn(bin, opened.env, opened);
   }
   /** Runs gh's sign-in in `login`'s environment. No --git-protocol: gh then leaves git's settings alone. */
@@ -168,23 +193,31 @@ export class GithubSignIn {
     let said = "", timer = setTimeout(() => child.kill(), CODE_WAIT_MS); timer.unref();
     const hear = (chunk: unknown) => {
       said = (said + String(chunk)).slice(-8_192);
-      const code = this.child === child && this.step?.state === "starting" ? /one-time code: *([A-Z0-9]{4}-[A-Z0-9]{4})\b/.exec(said)?.[1] : null;
+      const code = this.child === child && this.step?.state === "starting" ? GH_CODE.exec(said)?.[1] : null;
       if (!code) return;
       this.until = this.now() + GITHUB_CODE_MS; this.step = step("code", { code, add });
       clearTimeout(timer); timer = setTimeout(() => child.kill(), GITHUB_CODE_MS + GRACE_MS); timer.unref();
     };
     child.stdout?.on("data", hear); child.stderr?.on("data", hear);
+    let ends = () => {}; if (opened) this.work(new Promise<void>(done => { ends = done; }));
     const end = async (ended: GithubStep) => {
       clearTimeout(timer);
       const dropped = () => this.child !== child; // cancelled: the page has moved on
       if (opened) {
         // The worker stopping leaves it to the next start (GithubAccounts.restore), which has the time.
         if (this.stopped) return;
-        const kept = await opened.close(!dropped() && ended.state === "done").catch((error: unknown) => { ended = step("failed", { why: ghWhy(error instanceof Error ? error.message : String(error)) }); return null; });
+        const yes = ended.state === "done";
+        const kept = await opened.close(() => yes && !dropped()).catch((error: unknown) => { ended = step("failed", { why: why(error) }); return null; });
+        if (dropped() && kept?.login) {
+          // Cancelled too late: the computer's login is the new one, or the account is added. The page says so.
+          if (kept.already && !this.step) { this.step = step("already", { add: true, login: kept.login }); this.doneAt = this.now(); }
+          this.changed(); return;
+        }
         if (ended.state === "done") ended = kept?.login ? step(kept.already ? "already" : "done", { login: kept.login }) : step("failed");
         ended.add = true;
       }
       if (dropped()) return;
+      if (ended.state === "already") this.d.api.forget?.();
       if (ended.state === "done") {
         this.d.api.forget?.();
         await this.d.setup.check().catch(() => undefined);
@@ -194,9 +227,9 @@ export class GithubSignIn {
       this.child = null; this.step = ended; this.doneAt = this.now();
       if (ended.state === "done") this.d.onSignedIn?.();
     };
-    child.on("error", error => void end(step("failed", { why: ghWhy(error.message) })));
+    child.on("error", error => void end(step("failed", { why: ghWhy(error.message) })).finally(ends));
     child.on("close", code => void end(code === 0 ? step("done", { login: /Logged in as (\S+)/.exec(said)?.[1] ?? null })
-      : this.step?.state === "code" && this.now() >= this.until ? step("expired") : ghEnded(said)));
+      : this.step?.state === "code" && this.now() >= this.until ? step("expired") : ghEnded(said)).finally(ends));
   }
   /** Cancel: stops gh and forgets the code. */
   cancel(): GithubSignInView { this.end(); return this.view(); }
