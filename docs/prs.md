@@ -241,7 +241,8 @@ GitHub row link to it.
   code out of what gh says, and nothing else: `gh` asks GitHub, keeps the token and exits. It asks for `repo`,
   `read:org` and `gist`, the least gh takes, and without `--git-protocol` leaves git's settings alone. A login that
   works is never replaced; another account's login stays beside the new one. gh from 2.101 is told to keep the code off
-  the clipboard of the computer it runs on (`--clipboard=false`; an older gh may not know the flag).
+  the clipboard of the computer it runs on (`--clipboard=false`; an older gh may not know the flag, so a gh that doesn't say
+  its version isn't given it).
 - **A sign-in in a terminal meanwhile.** gh reads its list of accounts when it starts and writes all of it back at the end.
   So while the code waits, `hosts.yml` is looked at every second; when it changed, our gh is stopped, and the row shows the
   login there is now, or that the sign-in didn't finish. Once GitHub has said yes gh is never stopped, as it may be writing:
@@ -308,7 +309,7 @@ Known limits:
 
 - An account switch or a sign-in in a terminal in the moment between our look and our command (one start of `gh`) can be undone by it.
 - gh empties `hosts.yml` before it writes it. Read in that instant, the computer has no accounts, so removing one it has as well signs it out there too.
-- Where the computer's login is in gh's file and ours in a keyring that can't be reached, a sign-out leaves ours there: gh reports success, and nothing tells it from a login that is gone.
+- Where the computer's login is in gh's file and ours in a keyring that can't be reached, a sign-out leaves ours there: gh reports success, and nothing tells it from a login that is gone. The same while the computer is signed out: refusing then would keep an account that is really gone from ever being removed.
 - If the computer's last account is signed out in a terminal while the code waits, there is no account to switch back to, so the keyring's shared entry keeps the added account's token until the computer signs in again.
 - Two Follow-ups of one user (two Paseo homes) share the keyring: removing an account in one signs it out in the other.
 

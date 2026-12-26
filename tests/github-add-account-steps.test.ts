@@ -228,3 +228,11 @@ test("sign-in: gh leaves the clipboard alone from 2.101, where it copies by itse
     assert.equal(m.runs.find(x => x.startsWith("start ")), `start auth login --hostname github.com --web${flag ? " --clipboard=false" : ""}`, `${version}, ${own ? "Sign in" : "Add"}`);
   }
 });
+
+test("sign-in: a login made in a terminal while gh is asked its version is noticed, so ours never starts", async t => {
+  const m = await ghModel(t); m.signOut("alice"); let asked = 0;
+  const w = m.worker({ run: async (bin, args, env) => { const said = await m.run(bin, args, env); if (args[0] === "--version" && ++asked === 1) m.signIn("alice"); return said; } });
+  w.page.start(); await until(() => m.runs.some(x => x.startsWith("start ")) || asked > 0 && w.page.view().step?.state !== "starting", "the press is over or gh started");
+  assert.deepEqual([w.page.view().step, m.runs.filter(x => x.startsWith("start "))], [null, []]);
+  assert.equal((await known(w)).login, "on");
+});

@@ -187,12 +187,12 @@ export class GithubSignIn {
     return this.view();
   }
   private async begin(turn: number): Promise<void> {
+    // Before the look at the login, so nothing slow comes between that and gh's start: a sign-in made in a terminal meanwhile is seen.
+    const flags = await this.d.added?.noClipboard() ?? [];
     await this.d.setup.check();
     const login = await this.login(true), bin = this.d.setup.binary();
     if (turn !== this.turn) return; // cancelled meanwhile
     if (!bin || login !== "signed-out" && login !== "refused") { this.step = null; return; }
-    const flags = await this.d.added?.noClipboard() ?? [];
-    if (turn !== this.turn) return;
     // The environment gh's reads run in (server/github-api.ts), so the login lands where they look.
     this.signIn(bin, ghEnv(this.env), null, flags);
   }
