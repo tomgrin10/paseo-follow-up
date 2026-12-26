@@ -36,7 +36,7 @@ async function dispatchSettingsShots({ shoot, call, out }) {
       }, { noWide: true });
     }
   };
-  await state("default", ["What it offers, in this order", "Everywhere else"]);
+  await state("default", ["What it offers, in this order", "Every project"]);
   const { projects } = await call("follow.dispatch-settings", {});
   const web = projects.find(p => p.worktree && /web/.test(p.name)) ?? projects.find(p => p.worktree);
   for (const id of ["open", "do"]) await call("follow.set-dispatch-actions", { change: { op: "hide", id, hidden: true } }).catch(() => null);
