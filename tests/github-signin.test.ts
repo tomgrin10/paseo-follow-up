@@ -93,10 +93,10 @@ test("github sign-in: a login that works is never touched, whichever account it 
 test("github sign-in: a gh that stops answering is not a refusal; signed out and refused are still told apart", async () => {
   // gh, its setup and the reads as the worker wires them. gh's three answers: a token, none (signed out), and killed at
   // its time limit (a locked keyring).
-  let gh: "token" | "none" | "stuck" = "token", status = 200, now = 1_700_000_000_000, started = 0;
+  let gh: "token" | "none" | "stuck" = "token", status = 200, now = 1_700_000_000_000, started = 0, hosts = "";
   const env = { PATH: "", HOME: "/fake/home", FOLLOW_UP_GH_BIN: "/fake/gh" };
   const run = async () => { if (gh === "token") return TOKEN; throw Object.assign(new Error("gh stopped"), gh === "stuck" ? { killed: true, signal: "SIGTERM" } : { code: 1 }); };
-  const setup = new GithubSetup({ env, now: () => now, run, read: () => "", stat: path => path === "/fake/gh" ? { mtimeMs: 1, size: 1, isFile: true } : null });
+  const setup = new GithubSetup({ env, now: () => now, run, read: path => path.endsWith("hosts.yml") ? hosts : "", stat: path => path === "/fake/gh" || path.endsWith("hosts.yml") ? { mtimeMs: 1, size: path === "/fake/gh" ? 1 : hosts.length, isFile: true } : null });
   const api = httpApi({ setup, env, now: () => now, tokens: ghTokens(env, run), accountToken: ghAccountToken(env, run), status: async () => "account alice\n",
     request: async () => new Response(JSON.stringify({ login: "alice" }), { status, headers: { "content-type": "application/json" } }) });
   const signIn = new GithubSignIn({ setup, api, env, now: () => now, start: () => { started++; throw new Error("gh must not start"); } });
@@ -106,7 +106,11 @@ test("github sign-in: a gh that stops answering is not a refusal; signed out and
   status = 200; gh = "stuck"; await later("on");
   signIn.start(); await until(() => signIn.view().step === null, "nothing to sign in to");
   assert.equal(started, 0, "a press leaves the login alone");
-  gh = "none"; await later("signed-out");
+  // Gone at once without the session bus: the same words from gh as signed out, but its file still names the account.
+  gh = "none"; hosts = "github.com:\n    users:\n        alice:\n    user: alice\n"; await later("on");
+  signIn.start(); await until(() => signIn.view().step === null, "nothing to sign in to");
+  assert.equal(started, 0);
+  hosts = "{}\n"; await later("signed-out");
 });
 
 test("github sign-in: every login refused is said and can be signed in again; GitHub is asked once a minute at most", async () => {

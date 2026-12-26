@@ -986,7 +986,7 @@ export class Github {
           }
           // Any other failure (a timeout, a 5xx, a refused token) keeps what is known too: a PR with a status keeps it
           // until a read succeeds (a-github-limit-never-blanks-a-known-pr); only a never-read PR says it has none.
-          for (const p of group) { this.unread.failed(p.key, error); result.set(p.key, this.standIn(p, owner, error instanceof GithubAuthError ? "GitHub refused the sign-in for this repository; sign in again from Follow-up's settings (Pull requests) or with gh auth login" : "GitHub status unavailable; check gh authentication and repository access")); }
+          for (const p of group) { this.unread.failed(p.key, error); result.set(p.key, this.standIn(p, owner, error instanceof GithubAuthError ? error.noToken ? "The GitHub CLI didn't hand over its login for this repository; unlock the computer's keyring, or sign in with gh auth login" : "GitHub refused the sign-in for this repository; sign in again from Follow-up's settings (Pull requests) or with gh auth login" : "GitHub status unavailable; check gh authentication and repository access")); }
         }
       }
     }

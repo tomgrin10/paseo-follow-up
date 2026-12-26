@@ -199,7 +199,10 @@ GitHub is optional (invariant 110, `works-without-github`). `GithubSetup` (`serv
 token (`gh auth token`), or an explicit `GH_TOKEN`/`GITHUB_TOKEN`. It checks once on first use; while off it looks
 again at most every `LOOK_MS` (30 s) with stat calls only, and checks again (one spawn) only when something that could
 turn it on changed: a `gh` on PATH, gh's `hosts.yml` (written by `gh auth login`), a token variable. A token GitHub
-later refuses (`invalidate`) checks once more. So nothing spawns, retries or logs while it's off, and installing gh and
+later refuses (`invalidate`) checks once more. gh says "no oauth token found" both when nobody is signed in and when
+its keyring can't be reached, so when it gives no token the setup reads `hosts.yml`: an account still named there is
+unknown, not signed out. GitHub stays on, PRs keep what was known, never-read ones say gh didn't hand over its login,
+and gh is asked again at most every `LOOK_MS`. So nothing spawns, retries or logs while it's off, and installing gh and
 signing in is picked up without a restart.
 
 - **Reads.** `githubApi()` takes the setup: while off every call (`graphql`, `rest`, `restAs`, `accounts`, `send`)
