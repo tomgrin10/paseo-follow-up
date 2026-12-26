@@ -2,20 +2,20 @@
 // named together share one daemon, so what one leaves changed is what the next one draws.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileTempDir } from "./support/store-temp-dir";
 import { keepSettings } from "../scripts/keep-settings.mjs";
 
 const DATA = "plugin-data/follow-up", DISPLAY = "plugin-settings/follow-up";
 /** A daemon's home, with a worker that holds its settings in memory and writes them when it stops. */
-function host(name: string) {
+function host(name: string, display = true) {
   const home = join(fileTempDir("keep-settings-"), name);
   const write = (path: string, text: string) => { mkdirSync(join(home, path, ".."), { recursive: true }); writeFileSync(join(home, path), text); };
   // Two that were missed once: a part's own choice while Keep tasks moving is off, and a repository's saved team.
   write(`${DATA}/agents.json`, `{"enable_keep_tasks":false,"enable_task_nudges":true}`);
   write(`${DATA}/pr-stats/settings.json`, `{"repos":{"example/app":{"team":"everyone"}}}`);
-  write(`${DISPLAY}/display.json`, `{"revision":4,"values":{"sidebar_rows":"one"}}`);
+  if (display) write(`${DISPLAY}/display.json`, `{"revision":4,"values":{"sidebar_rows":"one"}}`);
   const read = () => Object.fromEntries([DATA, DISPLAY].flatMap(d => (readdirSync(join(home, d), { recursive: true }) as string[]).filter(f => /\./.test(f)).map(f => [`${d}/${f}`, readFileSync(join(home, d, f), "utf8")])).sort());
   let on = true, memory = "", starting = 0;
   const cli = async (_: string, verb: string) => {
@@ -47,7 +47,7 @@ test("so does one that fails, and its own error is the one shown", async () => {
 });
 
 test("settings Paseo had not stored yet are gone again", async () => {
-  const h = host("fresh"); rmSync(join(h.home, DISPLAY), { recursive: true });
+  const h = host("fresh", false);
   await keepSettings(h, h.change);
   assert.ok(!existsSync(join(h.home, DISPLAY)));
 });
