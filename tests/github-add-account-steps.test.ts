@@ -100,7 +100,8 @@ test("add another: the command names the account active now, and the row goes by
   const m = await ghModel(t); m.signIn("bob"); m.switchTo("alice"); const w = m.worker(); m.trouble = { "computer auth switch": "no" }; await w.add("carol");
   assert.match(w.page.view().putBack!, /--user alice$/);
   m.switchTo("bob"); await until(() => { m.clock += RETRY_MS; return /--user bob$/.test(w.page.view().putBack ?? ""); }, "bob's command");
-  m.trouble = {}; await until(() => { m.clock += RETRY_MS; return w.page.view().putBack === null; }, "the row gone");
+  // The row goes first, then the note in Follow-up's folder: wait for both.
+  m.trouble = {}; await until(() => { m.clock += RETRY_MS; return w.page.view().putBack === null && !w.accounts.owed(); }, "the row gone, and nothing owed");
   assert.deepEqual([m.read(m.computer).user, m.settled()], ["bob", { halfWay: false, shared: true, stray: [] }]);
 });
 
