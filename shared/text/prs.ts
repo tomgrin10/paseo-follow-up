@@ -392,6 +392,8 @@ export default texts(() => ({
     },
     session: {
       start: ["Review {{count}}", "Review session on the Pull requests page (the PRs that need the developer's review, one after another). Button at the head of Needs your review that starts it. {{count}} is how many PRs wait."],
+      startHome_one: ["Review {{count}} pull request", "The same button on Home, beside Catch up."],
+      startHome_other: ["Review {{count}} pull requests", "The same button on Home, beside Catch up."],
       title: ["Review", "Heading over that session's queue, and of its keys window."],
       place: ["{{place}} of {{total}}", "On a phone, over the PR: which one is on screen, of how many."],
       doneOf: ["{{done}} of {{total}} done", "Over the queue on a computer: how many are reviewed, skipped or gone from the list, of how many."],

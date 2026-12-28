@@ -77,6 +77,7 @@ import { ToolsOffNotice } from "./tools-off";
 import { WhatsNewGate } from "./release-notes";
 import { ViewSync, useViewVersion } from "./view-store";
 import { BriefAsk, CatchUp, CatchUpButton, KeysSheet } from "./catch-up";
+import { WaysIn } from "./prs-entry";
 import { searchEnter } from "../shared/list-keys";
 import { HOME_KEYS, homeKey } from "../shared/home-keys";
 import { deckCards, needsSource } from "../shared/catch-up";
@@ -287,6 +288,7 @@ function HomeBody(props: PluginScreenProps & { deps: HomeDeps; onboarding: Onboa
   // The Pull requests page holds PR stats under its header switch: while it is on, Home's header opens it instead.
   const prsOn = useFeatureOn("prs");
   const openPrs = prsOn && deps.openPrs ? () => deps.openPrs!() : undefined;
+  const openReview = openPrs ? () => deps.openPrs!({ view: "list", start: "review", n: String(Date.now()) }) : null;
   const openStats = !openPrs && prStatsOn && deps.openStats ? () => deps.openStats!() : undefined;
   // Home's `?view=stats` (an older link) moves to the page's Stats view while the page is on.
   useEffect(() => {
@@ -440,7 +442,7 @@ function HomeBody(props: PluginScreenProps & { deps: HomeDeps; onboarding: Onboa
   // A row in the panel shows that row (client/panel-row.ts, invariant 387): in Home's detail pane beside the list, or,
   // drawn alone (`view=overseer`), on Home with it selected.
   const panelRow = panelRowOpener({ alone: params.view === "overseer", route, select: setSelected, openItem: deps.openItem ? key => deps.openItem!(key, { at: String(Date.now()) }) : null });
-  const panel = <OverseerPanel catchUp={deps.openCatchUp && deckSize > 0 ? { count: deckSize, onPress: deps.openCatchUp } : null} needs={pillNeeds} theme={theme} compact={compact} o={overseer} model={model} onRow={panelRow} focus={replyFocus} pending={pendingAsk}
+  const panel = <OverseerPanel catchUp={deps.openCatchUp && deckSize > 0 ? { count: deckSize, onPress: deps.openCatchUp } : null} review={openReview} needs={pillNeeds} theme={theme} compact={compact} o={overseer} model={model} onRow={panelRow} focus={replyFocus} pending={pendingAsk}
     agentId={overseerStatus?.agentId ?? null} agentModel={overseerStatus?.model ?? null} restartWith={overseerStatus?.restartWith ?? null} configured={overseerStatus?.configured ?? null} deps={deps} navigation={navigation} onBack={compact && !route ? () => setSelected(null) : undefined}
     opened={params.view === "overseer" || selected === OVERSEER_KEY} />;
   const detail = current
@@ -523,7 +525,9 @@ function HomeBody(props: PluginScreenProps & { deps: HomeDeps; onboarding: Onboa
       {/* No title row on phones. The strip has the row to itself, so every chip is reachable (Q51: "Sending" pushed
           Waiting, Quiet and Later behind the version); the version is at the end of the list. */}
       <StatusStrip theme={theme} model={model} counts={stripCounts} filter={filter} onFilter={setFilter} touch dense />
-      {model.needs > 0 && deps.openCatchUp && <View style={{ paddingHorizontal: 16 }}><CatchUpButton theme={theme} compact count={deckSize} onPress={deps.openCatchUp} /></View>}
+      <WaysIn theme={theme} compact review={openReview} pad={16}>
+        {model.needs > 0 && deckSize > 0 && deps.openCatchUp ? <CatchUpButton theme={theme} compact count={deckSize} onPress={deps.openCatchUp} /> : null}
+      </WaysIn>
       {updateNotice}
       <SettingsMeetingCard theme={theme} compact />
       {model.needs === 0 && <><SetupOffer theme={theme} compact view={props.onboarding} /><FinishSetupLine theme={theme} compact /></>}

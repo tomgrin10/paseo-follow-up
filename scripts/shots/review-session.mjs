@@ -4,10 +4,10 @@ import * as fs from "node:fs/promises";
 import { join } from "node:path";
 import { PUSHED } from "../review-session-fixture.mjs";
 let kit;
-export default { names: ["review-session"], review: true, traits: ["prs-api"], init: k => { kit = k; }, run: ({ shoot }) => shots({ shoot }) };
+export default { names: ["review-session"], review: true, traits: ["prs-api"], init: k => { kit = k; }, run: o => shots(o) };
 
 const vis = l => l.filter({ visible: true }).first();
-async function shots({ shoot }) {
+async function shots({ shoot, call }) {
   const { PHONE, openHome, out } = kit;
   const W1440 = { width: 1440, height: 9e2 }, W2560 = { width: 2560, height: 1440 };
   const url = () => `${kit.ORIGIN.replace(/\/$/, "")}/h/${kit.SERVER_ID}/plugin/follow-up/surface/prs?${new URLSearchParams({ "param.n": String(Date.now()) })}`;
@@ -73,6 +73,11 @@ async function shots({ shoot }) {
     await add(`phone-list-${theme}`, PHONE, theme, async page => { await start(page, PHONE); await tap(page, "Approve"); await tap(page, "Skip"); await tap(page, /show the list/); });
     await add(`phone-writing-${theme}`, PHONE, theme, async page => { await start(page, PHONE); await tap(page, "Request changes"); await page.keyboard.type(words); });
   }
+
+  // Home's way in, beside Catch up: what it looks like, then pressed.
+  const home = async (page, vp) => { await call("follow.regenerate-day", {}); await page.setViewportSize(vp); await openHome(page); await vis(page.getByRole("button", { name: /^Review \d+ pull requests$/ })).waitFor({ timeout: 60_000 }); await page.waitForTimeout(900); };
+  for (const theme of ["dark", "light"]) for (const [size, vp] of [["2560", W2560], ["1440", W1440], ["phone", PHONE]]) await add(`home-${size}-${theme}`, vp, theme, page => home(page, vp));
+  await add("home-pressed", W2560, "dark", async page => { await home(page, W2560); await vis(page.getByRole("button", { name: /^Review \d+ pull requests$/ })).click(); await ready(page); await page.waitForTimeout(700); });
 
   // Whole sessions. Every PR is read to its end; presses and the wait from the verdict to the next PR's first diff.
   const session = by => async page => {

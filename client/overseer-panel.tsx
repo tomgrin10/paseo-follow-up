@@ -55,6 +55,8 @@ export type OverseerPanelProps = {
   model: HomeModel;
   /** "Catch up on N that need you": what Needs you lists, which the panel never repeats. */
   catchUp?: { count: number; onPress: () => void } | null;
+  /** Starts a review session on the Pull requests page. */
+  review?: (() => void) | null;
   /** What waits on the developer now, the pill's number (useHomeCounts over every host): the headline's clause (#884). */
   needs?: number;
   onRow: (key: string) => void;
@@ -77,7 +79,7 @@ export type OverseerPanelProps = {
 const short = (summary: string) => summary.split(" · ").slice(1).join(" · ") || summary;
 
 export function OverseerPanel(props: OverseerPanelProps) {
-  const { theme, compact, o, model, catchUp = null, needs = 0, onRow, focus = 0, pending = null, agentId, agentModel, restartWith, configured, deps, navigation, onBack, opened = true, chat = true, lead = null } = props;
+  const { theme, compact, o, model, catchUp = null, review = null, needs = 0, onRow, focus = 0, pending = null, agentId, agentModel, restartWith, configured, deps, navigation, onBack, opened = true, chat = true, lead = null } = props;
   const c = theme.colors; const t = text(c, compact);
   const toast = useToast();
   const hostLabel = useAssistantHostLabel();
@@ -181,7 +183,7 @@ export function OverseerPanel(props: OverseerPanelProps) {
       timeZone={view?.timeZone ?? "UTC"} onConnect={o ? () => void startSetup() : () => deps.openSettings("brief")} onFix={o ? () => void startSetup() : undefined} onSettings={() => deps.openSettings("brief")} />}
   </View>;
 
-  const message = view ? <DailyMessageView theme={theme} compact={compact} view={view} regenerate={() => void regenerate()} navigation={navigation} onRow={onRow} onSource={setSelectedSource} rowShown={rowShown} onSetup={inviteShows ? undefined : o ? () => void startSetup() : () => deps.openSettings("brief")} catchUp={catchUp} needs={needs} openQueue={compassOn ? deps.openQueue : undefined} /> : null;
+  const message = view ? <DailyMessageView theme={theme} compact={compact} view={view} regenerate={() => void regenerate()} navigation={navigation} onRow={onRow} onSource={setSelectedSource} rowShown={rowShown} onSetup={inviteShows ? undefined : o ? () => void startSetup() : () => deps.openSettings("brief")} catchUp={catchUp} review={review} needs={needs} openQueue={compassOn ? deps.openQueue : undefined} /> : null;
   const moving = <MovingSection theme={theme} compact={compact} model={model} view={view} onRow={onRow} />;
 
   const started = !!o && o.state !== "start";

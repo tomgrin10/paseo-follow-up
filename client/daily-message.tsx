@@ -20,6 +20,7 @@ import { withAlpha } from "./theme";
 import { appLookedAt, onLookedAtChange } from "./visibility";
 import { RichText } from "./rich-text";
 import { CatchUpButton } from "./catch-up";
+import { WaysIn } from "./prs-entry";
 import { openNew } from "./new";
 import { followDispatch } from "./dispatch-toast";
 import { openLinkQuietly } from "./open-link";
@@ -179,11 +180,13 @@ export function readWords(m: Pick<DailyMessage, "readAt" | "sources">, timeZone:
  * Today's message: date and what's in it, Catch up on what Needs you lists, then what to do first and what happened:
  * Action items, Your main tasks, Since yesterday, the day; and its footer (buttons only: when it was updated and from what sits in the date line). Zero sources: the card that says what connecting adds.
  */
-export function DailyMessageView({ theme, compact, view, regenerate, navigation, onRow, onSetup, catchUp, openQueue, onSource, rowShown = false, needs = 0 }: {
+export function DailyMessageView({ theme, compact, view, regenerate, navigation, onRow, onSetup, catchUp, review = null, openQueue, onSource, rowShown = false, needs = 0 }: {
   theme: Theme; compact: boolean;
   view: DayView; regenerate: () => void; navigation: Nav; onRow: (key: string) => void; onSetup?: () => void;
   /** "Catch up on N that need you": the workspaces Needs you lists, which Your main tasks leaves out. */
   catchUp?: { count: number; onPress: () => void } | null;
+  /** Starts a review session: Review N beside Catch up, while PRs wait for the developer's review. */
+  review?: (() => void) | null;
   /** The queue screen (`?view=queue`): a link in the footer beside Regenerate, when the round read Linear. */
   openQueue?: () => void;
   /** A source mark in the date line was tapped: the panel opens that source's detail under its strip. */
@@ -233,7 +236,9 @@ export function DailyMessageView({ theme, compact, view, regenerate, navigation,
   </Section>;
   return <View ref={box} style={{ gap: compact ? 16 : 20 }} onLayout={(e: LayoutChangeEvent) => setWidth(Math.round(e.nativeEvent.layout.width))}>
     {head}
-    {catchUp && catchUp.count > 0 && <CatchUpButton theme={theme} compact={compact} count={catchUp.count} onPress={catchUp.onPress} rows />}
+    <WaysIn theme={theme} compact={compact} review={review}>
+      {catchUp?.count ? <CatchUpButton theme={theme} compact={compact} count={catchUp.count} onPress={catchUp.onPress} rows /> : null}
+    </WaysIn>
     {wide ? <View style={{ flexDirection: "row", gap: 32, alignItems: "flex-start" }}>
       <View style={{ flex: 1, minWidth: 0, gap: 20 }}>{actions}{tasks}</View>
       <View style={{ flex: 1, minWidth: 0, gap: 20 }}>{since}{dayPart}</View>

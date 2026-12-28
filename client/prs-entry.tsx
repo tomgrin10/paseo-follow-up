@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 import { type PluginClientContext, type PluginSidebarItemProps } from "@getpaseo/plugin/client";
 import { useRoutedRpc as useRpc } from "./fleet";
 import { OwnedSidebarRow } from "./sidebar-mark";
-import type { Theme } from "./kit";
+import { Button, type Theme } from "./kit";
 import { hashKey, replaceEqualDeep, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { SwitchRow } from "./settings-rows";
 import { Text } from "./text";
@@ -12,8 +12,9 @@ import { FeatureSwitch, featureOnNow, useFeatureOn } from "./features";
 import { sidebarVisibility } from "./sidebar-visibility";
 import { ROW_ICONS, ownedTitle, rowRegistered, sidebarBadges } from "../shared/sidebar-rows";
 import { prInboxBadgeRpc } from "../shared/contracts";
-import { buildInbox, olderView, pageNoun, pageOffered, reviewCount, type PageNoun, type PrInboxView } from "../shared/pr-inbox";
-import { useCallback, useEffect } from "react";
+import { buildInbox, olderView, pageNoun, pageOffered, reviewCount, sessionRows, type PageNoun, type PrInboxView } from "../shared/pr-inbox";
+import { Children, useCallback, useEffect, type ReactNode } from "react";
+import { View } from "react-native";
 import { subscribeClock } from "./home-data";
 import { useViewChoice } from "./view-choice";
 import { sharedRead } from "./shared-read";
@@ -94,7 +95,7 @@ function useHeldPrs(cache: QueryClient): PrInboxView | undefined {
  * reads and the minute clock itself, so a row that draws it needs no other redraw to stay current: `overDay` turns on
  * the minute a review has waited a day, and a tick that changes nothing draws nothing.
  */
-export function usePrsSummary(): { name: string; review: number; overDay: boolean } {
+export function usePrsSummary(): { name: string; review: number; overDay: boolean; /** Those a review session goes through. */ session: number } {
   const on = useFeatureOn("prs");
   const read = useRpc(prInboxBadgeRpc);
   const cache = useQueryClient();
@@ -107,9 +108,20 @@ export function usePrsSummary(): { name: string; review: number; overDay: boolea
   useEffect(() => { if (isOffered !== undefined) notePrsOffered(isOffered); }, [isOffered]);
   const late = () => !!inbox && reviewCount(inbox, Date.now()).overDay;
   const overDay = useSyncExternalStore(subscribeClock, late, late);
-  if (!inbox) return { name: prsNoun().Many, review: 0, overDay: false };
-  return { name: inbox.noun.Many, review: reviewCount(inbox, Date.now()).count, overDay };
+  if (!inbox) return { name: prsNoun().Many, review: 0, overDay: false, session: 0 };
+  return { name: inbox.noun.Many, review: reviewCount(inbox, Date.now()).count, overDay, session: sessionRows(inbox).length };
 }
+
+type Ways = { theme: Theme; compact: boolean; pad?: number; children?: ReactNode };
+/** Home's row of ways in: Catch up (`children`), and Review N while PRs wait for the developer's review; no row for neither. */
+export function WaysIn({ review, ...p }: Ways & { /** Starts a review session; null: no Pull requests page, and nothing is read for it. */ review: (() => void) | null }) {
+  return review ? <WithReview {...p} review={review} /> : <WaysRow {...p} />;
+}
+function WithReview({ review, children, ...p }: Ways & { review: () => void }) {
+  const count = usePrsSummary().session, tr = useText();
+  return <WaysRow {...p}>{children}{count > 0 && <Button theme={p.theme} compact={p.compact} grow={p.compact} icon={ROW_ICONS.prs} title={tr("prs.session.startHome", { count })} shortTitle={tr("prs.session.start", { count })} onPress={review} />}</WaysRow>;
+}
+const WaysRow = ({ compact, pad = 0, children }: Ways) => Children.toArray(children).length ? <View style={{ flexDirection: "row", flexWrap: compact ? "nowrap" : "wrap", gap: 8, paddingHorizontal: pad }}>{children}</View> : null;
 
 /**
  * The sidebar's Pull requests row (`addSidebarHeaderItem`, id "prs"), under Follow-up and Dispatch: the

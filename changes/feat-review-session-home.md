@@ -1,0 +1,1 @@
+- Home has a Review button beside Catch up while pull requests wait for your review. It takes you straight into going through them.

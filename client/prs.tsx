@@ -79,7 +79,7 @@ import {
   rowLabel, CUSTOM_MAX, SORTS, statusGlyphs, threadsTone, threadsWords, type Action, type BatchKind, type Column, type Glyph, type Inbox, type InboxPr,
   type Outcome, type PageNoun, type PrInboxView, type PrSections, type Row, type Section, type SectionPref, type Tone,
   offerOf, refuseWhy, stackLabel,
-  compactRef, rowSubLine, threadsShort, wideLayout, shareRoom, previews, facesWidth, namedReviewers, peopleFirst, COLUMNS, changesWidth, reviewerName, linkedRow,
+  compactRef, rowSubLine, threadsShort, wideLayout, shareRoom, previews, facesWidth, namedReviewers, peopleFirst, COLUMNS, changesWidth, reviewerName, linkedRow, sessionRows,
 } from "../shared/pr-inbox";
 import { STABLE_GUTTER } from "./scroll-gutter";
 import { ReviewSessionScreen } from "./review-session";
@@ -97,7 +97,7 @@ import { dateText } from "../shared/kept-intl";
  */
 export type PrsParams = { item?: string; view?: string; repo?: string;
   /** Opened from a PR link (invariant 462): "link", the press's time (a new press reopens it) and how the link's PR ships. */
-  from?: string; n?: string; via?: string };
+  from?: string; n?: string; via?: string; /** "review": starts a review session, once per `n` (Home's Review N). */ start?: string };
 export type PrsDeps = {
   /** Back out of the page, shown while Paseo's sidebar is closed (client/prs-leave.tsx). */ leave?: LeaveDeps;
   openPr?: (key: string) => void; openSettings?: () => void; openQueueSetting?: () => void; onView?: (view: PrsView) => void;
@@ -187,6 +187,8 @@ export function PrsPage(props: PrsPageProps) {
   const closed = useSidebarClosed(can, hides === true);
   return <PrsFleetRouter fleet={fleet} alone={props.deps.copies?.[0]?.hostId}><View ref={box} style={{ flex: 1 }}><PrsPageBody {...props} onSession={setInSession} deps={closed ? props.deps : { ...props.deps, leave: undefined }} fleet={fleet} sidebar={can ? { hidden: sidebar !== "shown", set: on => setSidebar(on ? "hidden" : "shown") } : null} /></View></PrsFleetRouter>;
 }
+/** The press on Home (`params.n`) that last started a review session. */
+let startedFor: string | undefined;
 function PrsPageBody({ theme, compact, params, deps, stats, fleet, sidebar, onSession }: PrsPageProps & { onSession: (on: boolean) => void; fleet: PrsFleet | null; sidebar: SidebarChoice | null }) {
   const c = theme.colors;
   const on = useFeatureOn("prs");
@@ -470,7 +472,7 @@ function PrsPageBody({ theme, compact, params, deps, stats, fleet, sidebar, onSe
   const [session, setSession] = useState(false);
   useEffect(() => { onSession(session); }, [session]);
   const reviewSection = inbox.sections.find(x => x.id === "review");
-  const toReview = useMemo(() => (reviewSection?.rows ?? []).filter(r => forgeOf(r.pr.repo) === "github"), [reviewSection]);
+  const toReview = useMemo(() => sessionRows(inbox), [reviewSection]); // eslint-disable-line react-hooks/exhaustive-deps
   // A PR read in the session is told to the worker at once and to this page only on leaving: its list isn't on screen,
   // and drawing the page again would draw the PR being read and the one after it again too.
   const readInSession = useRef(new Map<string, number>());
@@ -480,6 +482,11 @@ function PrsPageBody({ theme, compact, params, deps, stats, fleet, sidebar, onSe
   };
   const leaveSession = () => { setSession(false); markRead(readInSession.current); readInSession.current = new Map(); };
   const startReview = () => { setKeysOpen(false); setMenu(null); setSession(true); };
+  // Home's Review N: each press starts it once, as soon as the list is read; coming back to the page later doesn't.
+  useEffect(() => {
+    if (params.start !== "review" || !v || startedFor === params.n) return;
+    startedFor = params.n; if (toReview.length) startReview();
+  }, [params.start, params.n, !v]); // eslint-disable-line react-hooks/exhaustive-deps
   const targets = keyTargets(selected, cursor && inbox.rows.has(cursor) ? cursor : null);
   const keyMerge = keyBatch("merge", targets, inbox, running);
   const keyApprove = keyBatch("approve", targets, inbox, running);

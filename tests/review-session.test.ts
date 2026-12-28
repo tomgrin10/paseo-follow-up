@@ -151,5 +151,5 @@ test("the queue keeps a stack together, its base first", () => {
   const i = got.indexOf(41); assert.deepEqual(got.slice(i, i + 3), [41, 42, 43]);
 });
 test("no session for GitLab's merge requests until their files show here", async () => {
-  assert.match(await src("client/prs.tsx"), /toReview = useMemo\(\(\) => .*filter\(r => forgeOf\(r\.pr\.repo\) === "github"\)/);
+  assert.match(await src("client/prs.tsx"), /toReview = useMemo\(\(\) => sessionRows\(inbox\)/); // tests/home-review-button.test.ts counts them
 });

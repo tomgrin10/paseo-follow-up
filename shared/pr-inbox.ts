@@ -1334,6 +1334,9 @@ export function reviewCount(inbox: Pick<Inbox, "sections">, now: number): { coun
   return { count: rows.length, overDay: rows.some(r => now - r.pr.pushedAt > RECENT_MS) };
 }
 
+/** What a review session goes through: Needs your review on GitHub, until GitLab's files show on the page. */
+export const sessionRows = (inbox: Pick<Inbox, "sections">): Row[] => (inbox.sections.find(s => s.id === "review")?.rows ?? []).filter(r => forgeOf(r.pr.repo) === "github");
+
 // ---------- search (invariant 379) ----------
 
 /** What the page's search reads on a row: its title, number, author, repository and connected workspace's name. */
