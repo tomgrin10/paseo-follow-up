@@ -15,6 +15,7 @@ import {
 } from "../shared/workflows";
 import { cacheAge } from "../shared/cache-age";
 import { forgeOf } from "../shared/forge";
+import { noteWrite } from "./write-notes";
 
 /**
  * The PR workflow setting (`pr-workflow.json`, owner-only, next to state.json) and its auto-detection. Detection
@@ -132,9 +133,10 @@ export class PrWorkflowStore {
 
   mutate(work: (config: PrWorkflowConfig) => void): Promise<PrWorkflowConfig> {
     const next = this.tail.then(async () => {
-      const config = structuredClone(await this.read());
+      const was = await this.read(), config = structuredClone(was);
       work(config);
       const parsed = prWorkflowConfigSchema.parse(normalise(config));
+      noteWrite(was, parsed);
       this.cached = parsed; setReviewRules(configReviewRules(parsed));
       this.persist.set(parsed);
       this.onChanged();

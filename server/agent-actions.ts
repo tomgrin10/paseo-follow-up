@@ -70,6 +70,8 @@ import { buildInbox, type PrInboxView } from "../shared/pr-inbox";
 import { AGENTS_ASK, mayLabel } from "../shared/pr-workflow";
 import { blockedByDesign } from "../shared/merge-queue";
 import { sendWords } from "../shared/pr-menu";
+import { changeSetting, type SettingGate } from "./setting-gate";
+import { noteWrite } from "./write-notes";
 
 type DispatchToolInput = Partial<Omit<DispatchInput, "images">> & { images?: string[]; dry_run?: boolean; planId?: string; confirm?: boolean; host?: string };
 type DispatchPreview = DispatchPlan;
@@ -103,6 +105,8 @@ export const READ_ONLY_TOOLS: readonly AgentTool[] = ["list_prs", "inbox_list", 
 export const DESTRUCTIVE_TOOLS: readonly AgentTool[] = ["merge"];
 /** Tools that plan first and run only with `confirm: true` and the plan's id. */
 export const PLANNED_TOOLS: readonly AgentTool[] = ["make_main_agent", "add_reviewers", "rerun_checks", "merge", "enable_merge_when_ready", "disable_merge_when_ready", "read", "sign_off", "snooze", "snooze_workspace", "set_finish_flags", "set_priorities", "set_display", "use_sidebar_view", "set_question_mode", "ai_rename", "pin_workspace", "dispatch", "pr_send_to_agent", ...RPC_TOOLS.filter(t => t.kind === "planned").map(t => t.name as AgentTool), "mark_important"];
+/** Tools that act at once for an agent. Only the worker plans them, for a card (`AgentActions.dry`). */
+const AT_ONCE: readonly AgentTool[] = ["set_auto_send", "clear_hold", "track"];
 /** Tools with a dry run and confirm of their own (not AgentActions' plans): report_issue (server/report-issue/). */
 export const SELF_PLANNED_TOOLS: readonly AgentTool[] = ["report_issue", "start_workspace"];
 const RPC_TOOL = new Map<string, RpcTool>(RPC_TOOLS.map(t => [t.name, t]));
@@ -292,6 +296,8 @@ export type AgentActionDeps = {
   secrets?: { ask(caller: string, args: Record<string, any>): Promise<unknown> };
   /** the-assistant-acts-on-their-word (server/their-word-gate.ts): the Assistant's merges, posts, closes and archives run only on the developer's own words. */
   theirWord?: { applies(caller: string): Promise<boolean>; run(caller: string, act: Act, work: (saw: (answer: unknown) => void) => Promise<unknown>): Promise<unknown>; workspace(id: string): Promise<{ title: string; url: string | null }>; mergeLabels(repo: string): Promise<MergeLabels | null> };
+  /** a-setting-that-starts-something-takes-a-press (server/setting-gate.ts): the Assistant's settings, at once or on a card. */
+  settings?: SettingGate;
   /** start_workspace (server/start-workspace.ts): the developer asked an agent for a new workspace. */
   startWorkspace?: Pick<StartWorkspace, "start">;
   now?: () => number;
@@ -401,7 +407,7 @@ export class AgentActions {
   async dry(caller: string, tool: AgentTool, args: Record<string, unknown>, /** What the worker adds to the call itself, that no agent gives. */ carries: Record<string, unknown> = {}): Promise<{ reply: Record<string, any>; run: (began: () => void) => Promise<unknown> }> {
     const { confirm: _c, planId: _p, dry_run: _d, ...given } = structuredClone(args);
     if ("dry_run" in ((TOOL_INPUT[tool] as { shape?: object }).shape ?? {})) given.dry_run = true;
-    else if (!PLANNED_TOOLS.includes(tool)) throw new Error(`${tool} acts at once, so it can't be on a card.`);
+    else if (!PLANNED_TOOLS.includes(tool) && !AT_ONCE.includes(tool)) throw new Error(`${tool} acts at once, so it can't be on a card.`);
     const reply = await this.dispatch(caller, tool, given, carries) as Record<string, any>, plan = this.plans.get(reply?.planId ?? "");
     this.plans.delete(reply?.planId ?? "");
     return { reply, run: async began => { if (!plan) throw new Error("There is nothing to run."); 
@@ -448,8 +454,8 @@ export class AgentActions {
       case "read": case "sign_off": case "snooze": case "set_finish_flags": return this.planInbox(caller, tool, args);
       case "set_priorities": return this.planPriorities(caller, args as { priorities?: z.infer<typeof priorityInputSchema>[]; replace?: boolean });
       case "send_repairs": return this.sendRepairs(caller, args as { workspace: string; batchId?: string; dry_run?: boolean });
-      case "set_auto_send": return this.control(caller, tool, args.task ? { workspaceId: args.workspace, taskAuto: { key: args.task, auto: args.value } } : { workspaceId: args.workspace, enable_auto_sends: args.value });
-      case "clear_hold": return this.control(caller, tool, { workspaceId: args.workspace, clearHold: true });
+      case "set_auto_send": return this.atOnce(caller, tool, args, carries, () => this.control(caller, tool, args.task ? { workspaceId: args.workspace, taskAuto: { key: args.task, auto: args.value } } : { workspaceId: args.workspace, enable_auto_sends: args.value }));
+      case "clear_hold": return this.atOnce(caller, tool, args, carries, () => this.control(caller, tool, { workspaceId: args.workspace, clearHold: true }));
       case "ai_rename": return this.planRename(caller, args as { workspaceId?: string; title?: string; undo?: boolean });
       case "pin_workspace": return this.planPin(caller, args as { workspaceId: string; pinned: boolean });
       case "mark_important": return this.planImportant(caller, args as { workspace?: string; important?: boolean }, carries ? "developer" : `agent:${caller}`);
@@ -458,14 +464,18 @@ export class AgentActions {
       case "snooze_workspace": return this.planWorkspaceSnooze(caller, args as { workspace?: string; until?: string; bring_back?: boolean });
       case "add_repair": return this.control(caller, tool, { workspaceId: args.workspace, repairCheck: { prKey: args.prKey, check: args.check } });
       case "retry_batch": return this.control(caller, tool, args.task ? { workspaceId: args.workspace, retryTask: args.task } : { workspaceId: args.workspace, retryBatchId: args.batchId });
-      case "track": {
+      case "track": return this.atOnce(caller, tool, args, carries, async () => {
         const w = await this.d.engine.activate(args.workspace);
         await this.note(caller, w.mainAgentId, tool);
         return { workspaceId: w.id, title: w.title, enable_tracking: w.enable_tracking, enable_auto_sends: w.enable_auto_sends };
-      }
+      });
     }
   }
 
+  /** One of `AT_ONCE`: planned when the worker asks for a card (`carries`), else done now, for the Assistant by the rules of a setting. */
+  private async atOnce(caller: string, tool: AgentTool, args: Record<string, any>, carries: Record<string, unknown> | undefined, work: () => Promise<unknown>): Promise<unknown> {
+    return carries ? { dryRun: true, planId: this.plan(caller, tool, work), tool, change: args } : changeSetting(this.d.settings, caller, tool, { args, change: args, before: async () => null }, work);
+  }
   private async note(caller: string, target: string | null | undefined, action: string) {
     if (target) await this.d.inbox.noteAction(`agent:${caller}`, target, action).catch(() => undefined);
   }
@@ -552,12 +562,13 @@ export class AgentActions {
     }
     // Invariant 264: the confirm answers with what changed against the read just before it ran, never the whole config.
     const going = t.pin ? { ...(checked as Record<string, unknown>), ...t.pin(before) } : checked;
-    const planId = this.plan(caller, t.name as AgentTool, began => this.onTheirWord(caller, t.name as AgentTool, going, async (now = going, saw) => {
+    const setting = { args: given, change: own as Record<string, unknown>, before: async () => t.before ? await readBefore() as Record<string, any> : null };
+    const planId = this.plan(caller, t.name as AgentTool, began => changeSetting(this.d.settings, caller, t.name as AgentTool, setting, along => this.onTheirWord(caller, t.name as AgentTool, going, async (now = going, saw) => {
       const was = t.before ? await readBefore().catch(() => null) : undefined;
       began?.();
-      const out = await this.d.rpc!.call(t.rpc, now, actor); saw?.(out); await this.note(caller, caller, t.name);
+      const out = await this.d.rpc!.call(t.rpc, along ? { ...(now as Record<string, unknown>), ...along } : now, actor); saw?.(out); await this.note(caller, caller, t.name);
       return confirmedResult(t.name, was, seen(out));
-    }));
+    })));
     // a-change-keeps-what-it-does-not-name: what will be different, by its old and new value, also where the call doesn't name it.
     const will = before ? t.changes?.(checked, before) : undefined;
     // The plan names the images by name and size, never their bytes.
@@ -604,6 +615,7 @@ export class AgentActions {
     if (!this.d.display) throw new Error(`${tool} isn't available in this Follow-up.`);
     const current = await this.d.display.read();
     if (tool === "display_settings") return { values: { home_sort: DEFAULT_SORT, sidebar_sort: current.values.home_sort ?? DEFAULT_SORT, home_view: DEFAULT_HOME_VIEW, home_active: "any", sidebar_active: "any", home_detail_fraction: HOME_DETAIL_DEFAULT, catch_up_rail_fraction: CATCH_UP_RAIL_DEFAULT, search_shortcut: DEFAULT_SEARCH_SHORTCUT, open_workspace_on: DEFAULT_OPEN_WORKSPACE_ON, header_button_opens: DEFAULT_HEADER_BUTTON_OPENS, view_choices: {}, language: SAME_AS_PASEO, sidebar_rows: "one", ...current.values, prs_files_view: filesView(current.values), enable_ranker: rankerEnabled(current.values as { enable_ranker?: boolean }, await this.d.installKind?.() ?? null), enable_trust_bypass: trustBypassEnabled(current.values as { enable_trust_bypass?: boolean }, await this.d.installKind?.() ?? null), enable_follow_up_sidebar_row: followUpRowOn(current.values as { enable_follow_up_sidebar_row?: boolean; showSidebar?: boolean }), showSidebar: undefined }, languages: [SAME_AS_PASEO, ...Object.keys(LOCALES)], sorts: MENU_SORTS, active_windows: ACTIVE_WINDOWS, groupings: GROUPINGS, show_items: SHOW_ITEMS, open_workspace_on: OPEN_WORKSPACE_ON, header_button_opens: HEADER_BUTTON_OPENS, files_views: FILES_VIEWS, search_shortcuts: SEARCH_SHORTCUTS, new_shortcuts: NEW_SHORTCUTS, change: "set_display changes these, only when the developer asked. home_sort orders Home and sidebar_sort the sidebar view (priority, recent, oldest, name); home_sort alone sets both, so give sidebar_sort too (or only it) to set them apart. home_active filters Home and sidebar_active the sidebar view to workspaces active within a window (any, 1, 7 or 30 days; rows that need the developer, run, send, are snoozed or pinned always show); each is its own, and neither sets the other. home_view arranges both: grouping (status, project, none), title (title or branch), show (branch, project, pr, labels, time: true or false), projects, hosts and labels (Display's filters: only rows of these projects, on these hosts, carrying one of these labels, and every count, the badge and Catch up follow; empty lists clear them; hosts are labels as the app names them and narrow the app's lists over two hosts or more, while this host's own tools read only its own workspaces) and show_background. home_detail_fraction is the share of Home's width its right pane takes (0.2 to 0.8, default 0.42). catch_up_rail_fraction is the share of the Catch up screen its queue rail takes on a desktop (0.16 to 0.5, default 0.28). search_shortcut is the key that opens Home's search from anywhere: mod-shift-k (the default), mod-shift-h or none. new_shortcut is the key that opens New from anywhere: mod-shift-n, mod-shift-o or none; unset, it is ⌘⇧N in Paseo's desktop app and ⌘⇧O in a browser tab (Chrome keeps Ctrl/Cmd+Shift+N). open_workspace_on is what opening a workspace from Follow-up's sidebar list and Home's Open shows: view (its workspace view as a tab, the default) or chat (its main agent's chat). prs_files_view is how the Pull requests pane lists a PR's changed files: list (the default), tree (folders that fold) or all (every diff in one scroll). view_choices holds the choices made on Follow-up's pages, each absent for its default: prs_repo (the Pull requests page's repository, owner/name; absent: all), prs_view (list or stats), stats_period (week, last-week, 30d, 90d), stats_sort (a PR stats column) and usage_period (window, today, week); it merges, and null forgets one. language is Follow-up's own UI language: app (Same as Paseo, the default) or one of languages; it changes only Follow-up's screens, never what agents read. notices_seen holds Home's one-time notices closed with Got it (notice key → when, e.g. { \"outside-runs:progress\": \"2026-11-28\" }); it merges." };
+    const called = structuredClone(args.values);
     let values = args.values as Record<string, unknown> | undefined;
     if (!values || !Object.keys(values).length) throw new Error("set_display: give values, e.g. { enable_trust_bypass: false } or { home_sort: \"recent\" }. display_settings lists them.");
     // showSidebar is the Follow-up row's 2.8 name: accepted for a release, saved under its 2.9 name.
@@ -640,12 +652,19 @@ export class AgentActions {
     const was = (k: string, set = current.values) => k === "enable_follow_up_sidebar_row" ? followUpRowOn(set) : set[k] ?? (k === "home_sort" ? DEFAULT_SORT : k === "sidebar_sort" ? set.home_sort ?? DEFAULT_SORT : k === "home_view" ? DEFAULT_HOME_VIEW : k === "home_active" || k === "sidebar_active" ? "any" : k === "home_detail_fraction" ? HOME_DETAIL_DEFAULT : k === "catch_up_rail_fraction" ? CATCH_UP_RAIL_DEFAULT : k === "search_shortcut" ? DEFAULT_SEARCH_SHORTCUT : k === "open_workspace_on" ? DEFAULT_OPEN_WORKSPACE_ON : k === "header_button_opens" ? DEFAULT_HEADER_BUTTON_OPENS : k === "prs_files_view" ? DEFAULT_FILES_VIEW : k === "view_choices" ? {} : k === "language" ? SAME_AS_PASEO : k === "sidebar_rows" ? "one" : undefined);
     const changes = Object.entries(values).filter(([k, v]) => JSON.stringify(was(k)) !== JSON.stringify(v)).map(([key, to]) => ({ key, from: was(key), to }));
     const planId = changes.length ? this.plan(caller, "set_display", async began => {
-      const now = await this.d.display!.read(), values = onto(now.values);
-      const { showSidebar: _old, ...kept } = now.values;
-      began?.();
-      await this.d.display!.write(now.revision, { ...(values.enable_follow_up_sidebar_row !== undefined ? kept : now.values), ...values });
-      await this.note(caller, caller, "set_display");
-      return { changed: Object.keys(values).filter(k => JSON.stringify(was(k, now.values)) !== JSON.stringify(values[k])), values: { ...now.values, ...values } };
+      // Judged on what is set at the confirm, as the save will write it: a switch turned off since the dry run is turned on by it.
+      const judged = (await this.d.display!.read()).values, will = onto(judged), keys = Object.keys(will).filter(k => JSON.stringify(was(k, judged)) !== JSON.stringify(will[k]));
+      return changeSetting(this.d.settings, caller, "set_display", { args: { values: called }, change: Object.fromEntries(keys.map(k => [k, will[k]])), before: async () => Object.fromEntries(keys.map(k => [k, was(k, judged)])) }, async () => {
+        const now = await this.d.display!.read(), values = onto(now.values);
+        if (Object.keys({ ...will, ...values }).some(k => JSON.stringify(was(k, now.values)) !== JSON.stringify(was(k, judged)))) throw new Error("set_display: one of these settings was changed just now. Nothing was saved; call it again.");
+        const { showSidebar: _old, ...kept } = now.values;
+        began?.();
+        await this.d.display!.write(now.revision, { ...(values.enable_follow_up_sidebar_row !== undefined ? kept : now.values), ...values });
+        // Saved only over the revision just read, so what that held is what this replaced.
+        noteWrite(Object.fromEntries(Object.keys(values).map(k => [k, was(k, now.values)])), values);
+        await this.note(caller, caller, "set_display");
+        return { changed: Object.keys(values).filter(k => JSON.stringify(was(k, now.values)) !== JSON.stringify(values[k])), values: { ...now.values, ...values } };
+      });
     }) : null;
     return { dryRun: true, planId, changes, next: planId ? `Only when the developer asked for this: call set_display with confirm=true and planId=${planId}.` : "Nothing changes." };
   }
@@ -659,14 +678,14 @@ export class AgentActions {
   private async planSidebarView(caller: string, view: SidebarViewChoice) {
     if (!this.d.display) throw new Error("use_sidebar_view isn't available in this Follow-up.");
     const back = view === "default";
-    const planId = this.plan(caller, "use_sidebar_view", async () => {
+    const planId = this.plan(caller, "use_sidebar_view", () => changeSetting(this.d.settings, caller, "use_sidebar_view", { args: { view }, change: { view }, before: async () => null }, async () => {
       const at = new Date().toISOString();
       const now = await this.d.display!.read();
       await this.d.display!.write(now.revision, { ...now.values, sidebar_view_request: { at, by: caller, view } });
       await this.note(caller, caller, "use_sidebar_view");
       return { requested: at, view, applies: `Open Paseo apps (0.21 and later) switch the sidebar to ${back ? "Paseo's default list" : "Follow-up's view"} within a few seconds, each once. A device opened more than ${SIDEBAR_REQUEST_FRESH_MS / 60_000} minutes from now doesn't.`,
         older: back ? "Older Paseo can't be switched by a plugin: tell the developer to pick Paseo's default in Paseo's Settings → Sidebar → View." : `Older Paseo can't be switched by a plugin: tell the developer to pick ${SIDEBAR_SETUP_PLACE}.` };
-    }, 5 * 60_000);
+    }), 5 * 60_000);
     return { dryRun: true, planId, view: back ? "Paseo's default sidebar" : "Follow-up: Needs you",
       next: `Only when the developer asked for this: call use_sidebar_view with confirm=true and planId=${planId} within 5 minutes.${back ? " (planned with view=default)" : " They switch back with use_sidebar_view view=default, or in Paseo's Settings → Sidebar."}` };
   }
@@ -684,6 +703,7 @@ export class AgentActions {
     const now = Date.now(), saved = stillNeededValues(current.values, now), stillNeeded = saved.still_needed_after;
     if (tool === "question_settings") return { mode, modes, secret_lifetime: lifetime, secret_lifetimes: [...SECRET_LIFETIMES], still_needed_after: stillNeeded, still_needed_choices: [...STILL_NEEDED_CHOICES], still_needed_hidden_until: saved.still_needed_hidden_until, change: "set_question_mode changes them, only when the developer asked. The mode applies to every agent's open questions from the next turn; secret_lifetime to secrets written from now on; still_needed_after to Needs you's Still needed? row at once." };
     if (!args.mode && !args.secret_lifetime && !args.still_needed_after && !args.still_needed_hide) throw new Error(`set_question_mode: give mode (${QUESTION_MODES.join(", ")}), secret_lifetime (${SECRET_LIFETIMES.join(", ")}), still_needed_after (${STILL_NEEDED_CHOICES.join(", ")}) or still_needed_hide (2w, show). question_settings lists them.`);
+    const { planId: _p, confirm: _c, ...given } = args;
     // A new period shows the row again; then still_needed_hide, as the row's x and its Undo (the-still-needed-row-can-be-hidden).
     const period = args.still_needed_after ? { still_needed_after: args.still_needed_after, still_needed_hidden_until: null } : saved;
     const row = args.still_needed_hide ? hideStillNeeded(period, args.still_needed_hide, now) : period;
@@ -692,15 +712,16 @@ export class AgentActions {
       ...(args.secret_lifetime && args.secret_lifetime !== lifetime ? [{ key: "secret_lifetime", from: lifetime, to: args.secret_lifetime }] : []),
       ...(["still_needed_after", "still_needed_hidden_until"] as const).flatMap(key => row[key] === saved[key] ? [] : [{ key, from: saved[key], to: row[key] }]),
     ];
-    const planId = changes.length ? this.plan(caller, "set_question_mode", async () => {
+    const planId = changes.length ? this.plan(caller, "set_question_mode", () => changeSetting(this.d.settings, caller, "set_question_mode", { args: given, change: given, before: async () => { const now = (await this.d.questions!.read()).values; return { mode: now.mode ?? DEFAULT_QUESTION_MODE, secret_lifetime: secretLifetimeOf(now.secret_lifetime), ...stillNeededValues(now, Date.now()) }; } }, async () => {
       const now = await this.d.questions!.read();
       const next = Object.fromEntries(changes.map(c => [c.key, c.to]));
       // The developer may have hidden the row since the plan: a new period shows it all the same.
       if (args.still_needed_after) next.still_needed_hidden_until = row.still_needed_hidden_until;
       await this.d.questions!.write(now.revision, { ...now.values, ...next });
+      noteWrite(Object.fromEntries(Object.keys(next).map(k => [k, now.values[k] ?? null])), next);
       await this.note(caller, caller, "set_question_mode");
       return { changed: changes.map(c => c.key), ...next };
-    }) : null;
+    })) : null;
     return { dryRun: true, planId, changes, next: planId ? `Only when the developer asked for this: call set_question_mode with confirm=true and planId=${planId}.` : "Nothing changes." };
   }
 

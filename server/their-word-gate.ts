@@ -136,6 +136,14 @@ export class TheirWord {
   private now() { return this.d.now?.() ?? Date.now(); }
   applies(caller: string): Promise<boolean> { return this.d.applies(caller); }
 
+  /** Whether the developer wrote something of their own this turn: no pick, notice, quote or other agent's words. Not known is no. */
+  async wrote(caller: string): Promise<boolean> {
+    try { return (await theirMessages(limit => this.d.read(caller, limit), caller, this.d.sources, this.d.turn(caller), this.now())).some(m => !m.picked); } catch (error) {
+      console.warn(`[follow-up] couldn't read whether the developer asked for a setting: ${messageOf(error)}`);
+      return false;
+    }
+  }
+
   /**
    * Runs `work` when the developer said so, each of their messages once per target; otherwise a card, and nothing runs.
    * `saw`: the run's own answer, when what it returns is a shorter one.

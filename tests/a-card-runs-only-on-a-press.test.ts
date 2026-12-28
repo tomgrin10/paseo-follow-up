@@ -22,7 +22,7 @@ import { tempDir, testStore } from "./support/store-temp-dir";
 
 const KEY = "example/app#1", AGENT = "a-9", at = new Date(NOW - 3_600_000).toISOString();
 /** What only reads. Anything else a tool calls did something. */
-const READS = new Set(["store.snapshot", "inbox.list", "display.read", "pins.read", "prActions.rerunTarget", "reviewersFor", "agentTitle", "now", "rpc.validate", "mergeLabels", "workspaces", "fleet.hostOfAgent",
+const READS = new Set(["store.snapshot", "inbox.list", "display.read", "questions.read", "pins.read", "prActions.rerunTarget", "reviewersFor", "agentTitle", "now", "rpc.validate", "mergeLabels", "workspaces", "fleet.hostOfAgent",
   ...RPC_TOOLS.flatMap(t => t.before ? [`rpc ${t.before.rpc}`] : [])]);
 /** Said of what was done, beside it: it isn't the act. */
 const SAYS = new Set(["inbox.noteAction", "inbox.noteDelivery"]);
@@ -31,14 +31,18 @@ const theState = (): State => ({ version: 1, workspaces: [workspace({
   id: "w1", title: "Refunds", prs: [pr({ snapshot: snapshot({ checks: { state: "failed", failed: ["lint"], running: 0, total: 1 }, reviewers: { author: "sam", requested: [], teams: [], reviewed: [], complete: true } } as never) })],
   batches: [{ id: "b1", state: "pending", createdAt: at, tasks: [{ key: "checks:1", target: KEY, title: "Fix the failing lint on #1", detail: "", kind: "checks" }] }],
   obligations: [{ id: "o1", title: "Rename the menu", status: "blocked", ask: "Which name?", detail: "", revision: 7, createdAt: at, updatedAt: at, source: "agent" }],
+  enable_auto_sends: true, hold: "You stopped it.",
   questions: [{ id: "Q2", title: "Wide or tall?", question: "Which banner stays?", options: [{ letter: "A", label: "Wide" }, { letter: "B", label: "Tall" }], recommend: "A", askedBy: "main-agent", askedAt: at, answer: null, closed: null }],
-} as never)] }) as unknown as State;
+} as never), workspace({ id: "w3", title: "Menu", enable_tracking: false } as never)] }) as unknown as State;
 const flow = (id: string, name: string) => ({ id, name, ship: "auto", mergeMethod: "squash", review: "team", reviewComments: "fix", reviewFix: { kind: "builtin" } });
 /** What the read beside a setting answers. */
 const BEFORE: Record<string, unknown> = {
   "follow.pr-batch-plan": { runs: [{ key: KEY, head: "first-head", reviewers: ["dana"] }], refused: [] },
   "follow.brief-settings": { queue: { sweepAt: "07:00" }, clock: {} }, "follow.compass": { settings: { sources: [], instructions: "", glossary: [], routing: {}, expiry: {}, cadence: "2h" }, plan: null, brief: { queue: {} } },
   "follow.reviewer-settings": { config: { repos: {}, defaults: [] } }, "follow.features": { features: [{ id: "prs", label: "Pull requests", on: true, does: "Lists them.", off: "The page goes away." }] }, "follow.still-needed": {}, "follow.pr-workflow": {},
+  "follow.follow-settings": { maxAutoSends: 3, workspaces: [] }, "follow.project-settings": { projects: [{ id: "p1", name: "app", enable_default_tracking: false }] }, "follow.report-destination": { workspaceId: null, workspaces: [{ id: "w1", title: "Refunds" }] },
+  "follow.agent-settings": { roles: [{ role: "about", dailyCap: 40 }], wait: { enable_wait: false }, outsideRuns: { enabled: false } }, "follow.settings-hosts": { differ: [{ setting: "Home sort", values: [] }], pending: null }, "follow.pr-stats-settings": { settings: { repos: {} } }, "follow.pr-sections": { custom: [], prefs: {} },
+  "follow.brief-plan": { mode: "compass", link: null }, "follow.brief-sources": { sources: [{ id: "gh", label: "GitHub", on: false }] }, "follow.dispatch-actions": { actions: [{ id: "tidy", name: "Tidy" }] }, "follow.dispatch-settings": { noTeam: "last" }, "follow.telegram-status": { questions: false },
 };
 /** One real call of each tool a card can hold. */
 const CASES: Record<string, (s: State) => Record<string, unknown>> = {
@@ -62,6 +66,26 @@ const CASES: Record<string, (s: State) => Record<string, unknown>> = {
   save_reviewers: () => ({ repo: "example/app", reviewers: [{ name: "Dana", login: "dana" }] }),
   set_pr_workflow: () => ({ repo: "example/app", mergeMethod: "rebase" }),
   set_feature: () => ({ id: "prs", on: false }),
+  set_follow_settings: () => ({ maxAutoSends: 5 }),
+  set_auto_send: () => ({ workspace: "w1", value: false }),
+  track: () => ({ workspace: "w3" }),
+  clear_hold: () => ({ workspace: "w1" }),
+  set_project_tracking: () => ({ projectId: "p1", enable_default_tracking: true }),
+  set_report_destination: () => ({ workspaceId: "w1" }),
+  set_wait_for_jobs: () => ({ enable_wait: true }),
+  set_outside_runs: () => ({ progress: true }),
+  set_question_mode: () => ({ mode: "keep-building" }),
+  set_agent_setting: () => ({ role: "about", entry: { dailyCap: 60 } }),
+  use_host_settings: () => ({ host: "laptop" }),
+  set_task_trigger: () => ({ workspaceId: "w1", obligationId: "o1", expectedRevision: 7, trigger: { event: "merge", delayDays: 1 } }),
+  set_pr_stats: () => ({ repo: "example/app", enable: true }),
+  set_pr_sections: () => ({ custom: [{ id: "mine", name: "Mine", filter: "author:dana" }], prefs: {} }),
+  set_brief_plan: () => ({ mode: "off" }),
+  set_brief_sources: () => ({ on: { gh: true } }),
+  use_sidebar_view: () => ({ view: "follow-up" }),
+  set_dispatch_actions: () => ({ change: { op: "delete", id: "tidy" } }),
+  set_dispatch_settings: () => ({ noTeam: "ask" }),
+  telegram_act: () => ({ action: "questions", enable_questions: true }),
 };
 
 /** The worker's own wiring (index.server.ts), over parts that are watched. */
@@ -78,9 +102,10 @@ function wired(did: string[], noted: string[] = [], more: { requestReviewers?: u
   const actions = new AgentActions({
     now: () => NOW, reviewersFor: more.reviewersFor ?? (() => []), agentTitle: async () => "Assistant", inbox,
     store: watch("store", { snapshot: async () => structuredClone(state), mutate: async (fn: (s: State) => unknown) => fn(state) }),
-    engine: watch("engine", { sendPending: async () => { state.workspaces[0]!.batches[0]!.state = "sent"; return state.workspaces[0]!; }, activate: async () => undefined }),
+    engine: watch("engine", { sendPending: async () => { state.workspaces[0]!.batches[0]!.state = "sent"; return state.workspaces[0]!; }, activate: async () => ({ ...state.workspaces[1]!, enable_tracking: true }) }),
     prActions: watch("prActions", { requestReviewers: more.requestReviewers ?? (async () => ({ state: "submitted", result: "Asked." })), rerunTarget: async () => ({ workspaceId: "w1", key: KEY, head: "first-head", failedNames: ["lint"], runs: [{ id: 1 }], state: "OPEN" }), rerunChecks: async () => ({ state: "submitted", result: "Asked." }) }),
     display: watch("display", { read: async () => ({ revision: "1", values: { home_sort: "priority" } }), write: async () => ({}) }),
+    questions: watch("questions", { read: async () => ({ revision: "1", values: { mode: "stop" } }), write: async () => ({}) }),
     pins: watch("pins", { read: async () => ({ title: "Refunds", pinnedAt: null }), set: async () => ({ pinnedAt: at }) }),
     rpc: watch("rpc", { validate: async (_m: string, input: unknown) => input, call: async (method: string) => BEFORE[method] ?? {} }),
   } as unknown as AgentActionDeps);
@@ -111,11 +136,10 @@ for (const tool of Object.keys(ON_A_CARD) as CardTool[]) test(`${tool}: its card
   assert.equal(did.length, 1, "a second press");
 });
 
-test("a tool that would act without a plan can't be on a card: it is refused before it is called", async () => {
+test("what acts at once for an agent is planned for a card, whatever its arguments say; what can't be planned is refused before it is called", async () => {
   const did: string[] = [], { dry } = wired(did);
-  for (const [tool, args] of [["track", { workspace: "w1" }], ["set_auto_send", { workspace: "w1", value: true }], ["clear_hold", { workspace: "w1" }]] as const) await assert.rejects(dry(tool as CardTool, args, {}), /can't be on a card/, tool);
-  // Whatever the arguments say.
-  await dry("send_repairs", { workspace: "w1", batchId: "b1", dry_run: false }, {}); await dry("mark_important", { workspace: "w1", important: true, confirm: true, planId: "p" }, {});
+  for (const [tool, args] of [["track", { workspace: "w3" }], ["set_auto_send", { workspace: "w1", value: true }], ["clear_hold", { workspace: "w1" }], ["send_repairs", { workspace: "w1", batchId: "b1", dry_run: false }], ["mark_important", { workspace: "w1", important: true, confirm: true, planId: "p" }]] as const) await dry(tool as CardTool, args, {});
+  for (const [tool, args] of [["add_repair", { workspace: "w1", prKey: KEY, check: "lint" }], ["retry_batch", { workspace: "w1", batchId: "b1" }]] as const) await assert.rejects(dry(tool as CardTool, args, {}), /can't be on a card/, tool);
   assert.deepEqual(did, []);
 });
 
@@ -133,9 +157,9 @@ test("a press that was given up on while it still read writes no display setting
   for (const [tool, args] of [["set_display", { values: { home_sort: "recent" } }], ["send_repairs", { workspace: "w1", batchId: "b1" }]] as const) {
     const did: string[] = [], order: string[] = [], real = wired(did), { run } = await real.dry(tool as CardTool, args, {});
     await assert.rejects(run(() => { throw new Error("given up"); }), /given up/, tool); assert.deepEqual(did, [], tool);
-    // It begins after the last read, right before the write.
+    // It begins after the last read (one to judge it, one to save on), right before the write.
     real.reads.length = 0; await run(() => { order.push(...real.reads, "began"); });
-    assert.deepEqual([order, did.length], [tool === "set_display" ? ["display.read", "began"] : ["began"], 1], tool);
+    assert.deepEqual([order, did.length], [tool === "set_display" ? ["display.read", "display.read", "began"] : ["began"], 1], tool);
   }
 });
 

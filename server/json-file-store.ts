@@ -3,6 +3,7 @@ import { dirname } from "node:path";
 import { randomUUID } from "node:crypto";
 import type { z } from "zod";
 import { copyOnAccess, deepFreeze, detach, type Collection } from "./cow";
+import { noteWrite } from "./write-notes";
 
 /**
  * A JSON file one worker owns (about.json, linked.json, rename.json): read and validated once, then kept in memory,
@@ -61,6 +62,7 @@ export class JsonFileStore<T extends object> {
         for (const field of done.changes.fields) if (!this.o.collections?.[field]) deepFreeze(next[field]);
         Object.freeze(next);
         await this.write(next as T);
+        noteWrite(current, next);
       }
       return detach(value);
     });

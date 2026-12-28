@@ -459,6 +459,27 @@ it answers itself, bigger work goes to a new workspace.
     before it sends, starts or saves (`began`), also between two pull requests and after a message's delivery is noted, and stops there. So "not done" stays
     true, and one that had begun is "nobody knows". A new card whose dry run doesn't answer in time asks for a new plan.
   - **A note or a picture** with the press: nothing runs, and the Assistant reads it and does it itself. While Paseo is away the press stays due and is tried again.
+- <a id="settings-on-their-word"></a>**Settings: done when they asked, and a press for what starts something** (invariant 1505, `a-setting-that-starts-something-takes-a-press`,
+  `server/setting-rules.ts`, `server/setting-gate.ts`). Only for the Assistant; every other agent's calls run as they did.
+  - **The rule for each field** is in `SETTINGS`: null when it can be set back and nothing more happens by itself, else the
+    sentence of what starts. What counts is what can happen by itself afterwards, so turning off a review, a hold, a dry
+    run or a limit is on the press side too, and so is what the reply can't give back whole: a source or workflow removed,
+    words taken off the glossary, an old value over 300 characters. A setting with two directions compares with what is
+    set now, and takes the press when that can't be read. How pull requests ship is judged by what it does in each repository (`starts` in
+    `server/workflow-words.ts`), not by the field. `NOT_A_SETTING` says why every other tool isn't one, and
+    `tests/setting-rules.test.ts` fails on a new tool or field that is on neither.
+  - **What is judged is the whole change**: the rule, the card's words and the save all read it with the saved parts filled
+    in (`server/saved-parts.ts`), so a field that moves because another was named (a role's model when its provider
+    changes, a New action's mode when none is given) is judged and shown too. What an agent may do changes also when it
+    starts or stops copying another one, and when it has no mode of its own and moves to another provider, whose default
+    counts then. `set_display` is judged at its confirm on what is set then, as the save will write it.
+  - **At its confirm** (`changeSetting`; `set_auto_send`, `clear_hold` and `track`, which act at once, as they are called): any field that starts something puts the
+    whole call on a card, whatever was said. Otherwise it is done when the developer wrote something this turn
+    (`TheirWord.wrote`: no pick, notice, quote or other agent's words), and is a card when they didn't or the chat can't be read.
+  - **The card** is the worker's (`CardActs.ask`), a one-press card like any other, with what starts under its option. The
+    same call again keeps the open one. What an option can't hold stands whole in the card's own text, over "Do all of this". An address a source is read from, and whom a chat line answers, have none: a person sets them.
+  - **The old value** in the reply comes from the write itself: each settings store notes what it replaced (`noteWrite` in
+    `server/write-notes.ts`), and `capturedWrites` hears only the writes of that call.
 - **What it does only on the developer's word** (invariant 1484, `the-assistant-acts-on-their-word`): Follow-up's own tools
   merge, turn on merge when ready, fast-track, approve, send a review, reply, close an issue, archive a workspace and
   file a report for the Assistant only when the developer said so themselves. `server/held-acts.ts` lists which calls those are.

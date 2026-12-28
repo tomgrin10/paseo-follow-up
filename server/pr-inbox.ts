@@ -44,6 +44,7 @@ import { lastAsked as askedNow, mergeAsked, repoKey, reviewerConfig } from "../s
 import { keysFromBranch } from "../shared/about";
 import { nameStacks } from "../shared/stack-name";
 import { ownAsked, type LastAsked } from "../shared/reviewer-preset";
+import { noteWrite } from "./write-notes";
 
 /**
  * The Pull requests page's reads (docs/prs.md#the-pull-requests-page). One GraphQL request per gh account holds every
@@ -1244,6 +1245,7 @@ export class PrInbox {
   async setSections(next: PrSections) {
     const parsed = checkSections(next);
     const before = await this.sections();
+    noteWrite(before, parsed);
     this.sectionsValue = parsed; this.sectionsStore!.set(parsed);
     // A new or changed filter is one more alias in the next search: read again on the page's next ask (the page asks
     // right after the save), keeping the last read's time on screen rather than "Not read yet".

@@ -116,7 +116,8 @@ leaves out what wasn't there, so its saves still replace: the worker's RPC bridg
   mode without a provider wouldn't be used there, so the call has to name the provider, and the mode too when the saved
   one holds the agent back.
 - **A repository's merge queue and deploy check** (`set_pr_workflow`): merged while the kind of queue is the same.
-  A card says, and its press saves, the change with those saved parts in it. A new label that is another of the saved
+  A card says, and its press saves, the change with those saved parts in it. A `define` equal to a workflow of that
+  name isn't made again, by a tool's confirm or a card's press (`madeAlready`). A new label that is another of the saved
   ones is refused at the dry run.
 - **Null clears one part** that can be missing: the provider, model, effort or mode of a role or of a New action's agent, a
   label queue's `check`, `needsYou`, `fast` and `every`, and the deploy check's `buildShaEnv`. The contract is the app's

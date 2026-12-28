@@ -368,7 +368,12 @@ export function applyChange(config: PrWorkflowConfig, input: SetPrWorkflowInput,
   }
   if (input.workflow !== undefined) assignWorkflow(config, repo, input.workflow);
   const fields = defined({ ship: input.setting, mergeMethod: input.mergeMethod, review: input.review, reviewComments: input.reviewComments, reviewFix: input.reviewFix });
-  if (Object.keys(fields).length) changeRepo(config, repo, fields, logins);
+  if (Object.keys(fields).length) {
+    const picked = input.workflow ? config.repos[repoKey(repo)]?.workflow : undefined;
+    changeRepo(config, repo, fields, logins);
+    // Picked in this very change, and the fields leave it as it is: the pick stays, also when the rule picks the same.
+    if (picked && sameSettings(workflowById(config, picked), workflowFor(config, repo, logins).workflow)) (config.repos[repoKey(repo)] ??= {}).workflow = picked;
+  }
   if (input.deploy !== undefined) { const entry = config.repos[repoKey(repo)] ??= {}; if (input.deploy === null) delete entry.deploy; else entry.deploy = input.deploy; normalise(config); }
   if (input.mergeQueue !== undefined) { const entry = config.repos[repoKey(repo)] ??= {}; if (input.mergeQueue === null) delete entry.mergeQueue; else entry.mergeQueue = input.mergeQueue; normalise(config); }
 }

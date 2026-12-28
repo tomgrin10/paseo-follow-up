@@ -1,0 +1,1 @@
+- Ask the Assistant to change a setting of Follow-up and it does it at once, and tells you what it was before. What would start something by itself always waits for your press on a card that says so.

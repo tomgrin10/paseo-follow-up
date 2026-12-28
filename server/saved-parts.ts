@@ -7,7 +7,7 @@ import { runnableRole } from "../shared/job-rows";
 import { landedSettings, mergeLandedSettings, type LandedSettingsFile } from "../shared/landed-closes";
 import { changedValues, type Changed } from "../shared/plan-change";
 import { repoKey } from "../shared/reviewers";
-import { applyChange, workflowFor, type PrWorkflowConfig, type PrWorkflowView, type SetPrWorkflowInput } from "../shared/workflows";
+import { applyChange, findWorkflow, sameSettings, workflowById, workflowFor, type PrWorkflowConfig, type PrWorkflowView, type SetPrWorkflowInput } from "../shared/workflows";
 import { FULL_TRUST_MODES } from "./trust-bypass";
 
 /**
@@ -67,12 +67,19 @@ export const actionAfter = <T extends AgentOf<DispatchAction>>(prior: AgentOf<Di
 const ownAgent = <T extends object>(agent: T): T | null => Object.keys(agent).length ? agent : null;
 type AgentOf<A extends DispatchAction> = { [K in "agent" | "name"]: A[K] };
 
+/** A workflow of that name with these very settings is there: making it again would only add a second one. */
+function madeAlready(config: PrWorkflowConfig, { name, from: ref, ...patch }: NonNullable<SetPrWorkflowInput["define"]>): boolean {
+  // The name `defineWorkflow` gives one without.
+  const from = ref ? findWorkflow(config, ref) : workflowById(config, config.rule.other), there = from && findWorkflow(config, name ?? `${from.name} copy`);
+  return !!there && !!from && sameSettings(there, { ...from, ...Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) });
+}
 /** A repository's deploy check and merge queue after an agent's change. Another kind of queue starts without the old one's labels. */
-export function workflowInput(config: Pick<PrWorkflowConfig, "repos">, input: SetPrWorkflowInput): SetPrWorkflowInput {
+export function workflowInput(config: PrWorkflowConfig, input: SetPrWorkflowInput): SetPrWorkflowInput {
   const { deploy, mergeQueue } = input, saved = input.repo ? config.repos[repoKey(input.repo)] : undefined;
   const parsed = mergeQueue ? mergeQueueSettingSchema.safeParse(whole({ ...saved?.mergeQueue?.kind === mergeQueue.kind ? saved.mergeQueue : {}, ...mergeQueue })) : null;
   if (parsed?.error) throw new Error(`With the rest of the merge queue as it is saved, this can't be: ${parsed.error.issues.map(i => i.message).join(" ")}`);
-  return { ...input, ...(deploy ? { deploy: whole({ ...saved?.deploy, ...deploy }) } : {}),
+  const { define, ...rest } = input;
+  return { ...rest, ...(define && !madeAlready(config, define) ? { define } : {}), ...(deploy ? { deploy: whole({ ...saved?.deploy, ...deploy }) } : {}),
     ...(parsed ? { mergeQueue: parsed.data } : {}) };
 }
 /**
@@ -97,7 +104,7 @@ export function workflowChanges(input: SetPrWorkflowInput, { workflows, rule, re
 export function halfAWait(c: { workspaceId?: string; obligationId?: string; trigger?: unknown; afterPrs?: unknown }, state: State): string | null {
   const o: Obligation | undefined = state.workspaces.find(w => w.id === c.workspaceId)?.obligations.find(o => o.id === c.obligationId);
   if (c.trigger === undefined && o?.trigger) return `set_task_trigger: say trigger too. That task has one now (${o.trigger.event}); pass it to keep it, or null to clear it.`;
-  if (c.afterPrs === undefined && o?.afterPrs.length) return `set_task_trigger: say afterPrs too. That task waits for ${o.afterPrs.join(", ")} now; pass them to keep them, or [] to clear them.`;
+  if (c.afterPrs === undefined && o?.afterPrs?.length) return `set_task_trigger: say afterPrs too. That task waits for ${o.afterPrs.join(", ")} now; pass them to keep them, or [] to clear them.`;
   return null;
 }
 
@@ -123,6 +130,12 @@ function roleChanges(role: AgentRole, entry: SavedRole | null, { saved, catalog 
   // It runs on the same one without it: only what is saved changes.
   const at = `${role}.provider`, before = saved?.[role]?.provider;
   if (entry && (entry as Picked).provider === null && before !== undefined && out.every(c => c.at !== at)) out.push({ at, before, after: null });
+}
+/** The same for the words of a card and the rule that sorts it: only the fields that change, by name. */
+export function roleChange(role: AgentRole, entry: SavedRole | null, now: SavedRoles & Partial<AgentSettingsView>): { was: Record<string, unknown>; is: Record<string, unknown> } {
+  const out: Changed[] = [], by = (pick: (c: Changed) => unknown) => Object.fromEntries(out.map(c => [c.at.slice(role.length + 1), pick(c)]));
+  roleChanges(role, entry, now, out);
+  return { was: by(c => c.before), is: by(c => c.after) };
 }
 type AgentChange = { role?: AgentRole; entry?: SavedRole | null; agent_messages_per_hour?: number | null; landed_closes?: LandedSettingsFile | null; turn_dispositions?: TurnDispositionSettingsFile | null; task_updates?: TaskUpdateSettingsFile | null; outdated_asks?: OutdatedAskSettingsFile | null };
 /** Every value set_agent_setting changes, the ones that go back to a default too. */

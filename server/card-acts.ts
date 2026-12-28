@@ -4,6 +4,7 @@ import { clipText } from "../shared/clip-text";
 import { ALL_READERS, applyCompassChange, type CompassChange, type CompassSettings, type CompassSource } from "../shared/compass";
 import { andList } from "../shared/dispatch";
 import { resolveUntil, type InboxRow } from "../shared/inbox";
+import { featureById } from "../shared/features.mjs";
 import { dateText } from "../shared/kept-intl";
 import { lazySchema } from "../shared/lazy-schema";
 import type { State, Workspace } from "../shared/model";
@@ -12,6 +13,7 @@ import type { Question } from "../shared/questions";
 import { isDismissed, isOther } from "../shared/questions";
 import type { SetPrWorkflowInput } from "../shared/workflows";
 import type { AgentTool } from "./agent-actions";
+import { SETTINGS, startsOf, TOO_LONG } from "./setting-rules";
 import { speaksOfActing } from "./their-word";
 import { NO_WAY_BACK } from "../shared/relay";
 import { workflowShown, workflowWords, type Workflows } from "./workflow-words";
@@ -168,8 +170,12 @@ export const SETTING_FIELDS: Partial<Record<AgentTool, { card: readonly string[]
     card: ["enable_header_button", "enable_follow_up_sidebar_row", "enable_composer_pill", "enable_inbox", "enable_inbox_pr_closed", "enable_brief_nudge", "enable_overseer", "enable_ranker", "enable_trust_bypass", "home_sort", "sidebar_sort", "home_active", "sidebar_active", "home_view", "home_detail_fraction", "catch_up_rail_fraction", "prs_pane_fraction", "review_pane_fraction", "view_index_fraction", "search_shortcut", "new_shortcut", "enable_new_sidebar_row", "enable_catch_up_sidebar_row", "enable_dispatch", "enable_compass", "enable_prs", "enable_prs_sidebar_row", "enable_issues", "issue_triage", "enable_slack", "sidebar_rows", "prs_files_view", "view_choices", "open_workspace_on", "header_button_opens", "enable_dock_beside_chat", "enable_cards", "enable_chat_questions", "enable_summaries", "enable_chat_cards", "enable_workspace_view_beta", "language"],
     never: ["notices_seen", "showSidebar", "sidebar_view_request"],
   },
+  ...Object.fromEntries((["set_follow_settings", "set_auto_send", "track", "clear_hold", "set_project_tracking", "set_report_destination", "set_wait_for_jobs", "set_outside_runs", "set_question_mode", "set_agent_setting", "use_host_settings", "set_task_trigger", "set_pr_stats", "set_pr_sections", "set_brief_plan", "use_sidebar_view", "set_dispatch_actions", "set_dispatch_settings"] as const).map(t => [t, { card: Object.keys(SETTINGS[t]!.fields), never: [] }])),
+  // Where they are read from is an address a person gives.
+  set_brief_sources: { card: ["on", "retry", "check", "preview"], never: ["endpoint"] },
+  telegram_act: { card: ["action", "enable_redaction", "enable_reactions", "enable_questions", "rules"], never: ["secret_file", "who"] },
   set_brief_settings: { card: ["states", "sweepAt", "timeZone", "workdays", "since", "chatHours", "calendarDays"], never: [] },
-  set_compass: { card: ["source", "remove", "instructions", "glossary", "expiry", "routing", "cadence", "plan", "queue"], never: ["inputs"] },
+  set_compass: { card: ["source", "remove", "instructions", "glossary", "expiry", "routing", "cadence", "plan", "queue", "inputs"], never: [] },
   save_reviewers: { card: ["repo", "reviewers"], never: [] },
   set_pr_workflow: { card: ["repo", "workflow", "define", "edit", "delete", "rule", "setting", "mergeMethod", "reviewFix", "reviewComments", "review", "default", "deploy", "mergeQueue"], never: [] },
   set_feature: { card: ["id", "on"], never: [] },
@@ -185,7 +191,7 @@ function leaves(to: unknown, from: unknown, known: boolean, path: string[] = [])
   if (!isRecord(to)) return known && json(to) === json(from ?? null) ? [] : [{ path, to, from, known }];
   return Object.entries(to).flatMap(([k, v]) => leaves(v, isRecord(from) ? from[k] : undefined, isRecord(from) && k in from, [...path, k]));
 }
-const settingWords = (l: Leaf) => { const what = l.what ?? fieldWords(l.path), now = l.known ? ` (now ${valueWords(l.from).trim()})` : ""; return `${what[0]!.toUpperCase()}${what.slice(1)}: ${valueWords(l.to)}${now}`; };
+const settingWords = (l: Leaf) => { const what = l.what ?? fieldWords(l.path), now = l.known ? ` (now ${clipText(valueWords(l.from).trim(), 300)})` : ""; return `${what[0]!.toUpperCase()}${what.slice(1)}: ${valueWords(l.to)}${now}`; };
 function settings(changed: readonly Leaf[], where = ""): Said {
   const lines = changed.map(settingWords);
   return { label: changed.length === 1 && lines[0]!.length <= 90 && !lines[0]!.includes("\n") ? `Change a setting${where}: ${lines[0]}` : `Change ${n(changed.length, "setting")}${where}`,
@@ -194,7 +200,9 @@ function settings(changed: readonly Leaf[], where = ""): Said {
 }
 /** The field that can't be changed from a card, or null. */
 export function refusedField(tool: AgentTool, given: Record<string, unknown>): string | null {
-  const fields = SETTING_FIELDS[tool], bad = Object.keys(given).find(k => given[k] !== undefined && !fields?.card.includes(k));
+  const fields = SETTING_FIELDS[tool], inputs = tool === "set_compass" && isRecord(given.inputs) ? refusedField("set_brief_sources", given.inputs) : null;
+  if (inputs) return inputs;
+  const bad = Object.keys(given).find(k => given[k] !== undefined && !fields?.card.includes(k));
   return bad ? `${tool}'s ${bad} can't be changed from a card: the developer sets it in Follow-up's Settings.` : null;
 }
 const NOW_UNREAD = "What is set now couldn't be read just now.";
@@ -212,8 +220,35 @@ const change = (tool: AgentTool, say: (change: Record<string, any>, before: Reco
   say: (reply, _args, world) => refusedField(tool, reply.change ?? {}) ?? (reply.before ? say(reply.change ?? {}, reply.before, world) : NOW_UNREAD),
 });
 
+/** Any other setting, in the words of its view (server/setting-rules.ts). `blind`: it has no read of its own, the state says what is so now. */
+const setting = (tool: AgentTool, more: { where?: string; blind?: boolean; label?(change: Args, before: Args, world: CardWorld): Said | string | null } & Partial<OnCard> = {}): OnCard => {
+  const { where, blind, label, ...card } = more;
+  return { readBack: true, ...card, say(reply, args, world) {
+    const given = (reply.change ?? args) as Args, bad = refusedField(tool, given);
+    if (bad) return bad;
+    if (!blind && !reply.before) return NOW_UNREAD;
+    const own = label?.(given, reply.before ?? {}, world);
+    if (own) return own;
+    const view = SETTINGS[tool]!.view(given, reply.before ?? null, world), to = Object.fromEntries(Object.entries(view.to).filter(([, v]) => v !== undefined));
+    const c = leaves(to, view.from, true).map(l => { const what = view.name?.(l.path); return what ? { ...l, what: ["on", "workspaces"].includes(l.path[0]!) && l.path.length > 1 ? `${l.path[0] === "on" ? `reading ${what}` : `${fieldWords(l.path.slice(2))} of ${what}`}` : what } : l; });
+    return c.length ? settings(c, where) : NOTHING;
+  } };
+};
+/** What is one setting under two tools' names, for `clash`. */
+const SAME = { brief: "=brief.", plan: "=plan", input: "=input.", display: "=display.", workspace: "=workspace." };
+const followed = (world: CardWorld, id: unknown) => { const w = workspaceOf(world, id); return w && w.enable_tracking && !w.archived ? w : null; };
+/** With what starts happening on it, which is what the press is for. A workflow's own words say it. */
+const sayStarts = (tool: AgentTool, card: OnCard): OnCard => tool === "set_pr_workflow" ? card : { ...card, say(reply, args, world) {
+  const said = card.say(reply, args, world);
+  if (typeof said === "string") return said;
+  // These two answer with their changes by field. Any other's list goes by path, and what is set now is its `before`.
+  const own = tool === "set_display" || tool === "set_question_mode", changes = (own ? reply.changes ?? [] : []) as { key: string; from: unknown; to: unknown }[];
+  const starts = startsOf(tool, tool === "set_display" ? Object.fromEntries(changes.map(c => [c.key, c.to])) : tool === "set_question_mode" ? args : reply.change ?? args, own ? Object.fromEntries(changes.map(c => [c.key, c.from])) : reply.before ?? null, world).filter(t => t !== TOO_LONG);
+  return starts.length ? { ...said, detail: [said.detail && !/[.!?\n]$/.test(said.detail) ? `${said.detail}.` : said.detail, ...starts].filter(Boolean).join(" ") } : said;
+} };
+
 /** Compass' change, whose new source is looked for by what it holds: saved, but with its answer lost, it is done. */
-const compassCard = (card: OnCard): OnCard => ({ ...card, touches: key => { const [what, id] = key.split("."); return what !== "source" && what !== "remove" ? key : id === "new" ? null : `source.${id}`; }, shows: (reply, args, world) => {
+const compassCard = (card: OnCard): OnCard => ({ ...card, touches: key => { const [what, id, one] = key.split("."); if (what === "plan") return SAME.plan; if (what === "queue") return SAME.brief + id; if (what === "inputs") return SAME.input + (id === "on" ? one : id); return what !== "source" && what !== "remove" ? key : id === "new" ? null : `source.${id}`; }, shows: (reply, args, world) => {
   const { source, ...rest } = (reply.change ?? {}) as CompassChange;
   return shownBy(card.say(hasSource(source, reply.before?.settings ?? {}) ? { ...reply, change: rest } : reply, args, world));
 } });
@@ -222,7 +257,7 @@ const compassCard = (card: OnCard): OnCard => ({ ...card, touches: key => { cons
 
 const message = (key: string, to: string, text: string, label = `Send this to ${clipText(to, 90)}`): Said => ({ label, sends: { to, text }, items: [{ key, name: `sending the message to ${to}`, exact: json([key, text]) }] });
 /** Every tool a card's option can run, with the worker's words for it. A new tool goes here or in `OFF_CARD`. */
-export const ON_A_CARD: Partial<Record<CardTool, OnCard>> = {
+const CARDS: Partial<Record<CardTool, OnCard>> = {
   // Hand work to an agent, forward an answer.
   send_to_agent: { readBack: false, tells: result => result.answersBack === false ? NO_WAY_BACK : null, say: reply => message(String(reply.agentId), `${reply.to}${reply.host ? ` on ${reply.host}` : ""}`, String(reply.text)) },
   // The question's own words stand beside the answer, so the press says yes to what it asks and not to its title. One that
@@ -304,15 +339,15 @@ export const ON_A_CARD: Partial<Record<CardTool, OnCard>> = {
   pin_workspace: { readBack: true, say: reply => reply.pinned.from === reply.pinned.to ? NOTHING : single(String(reply.workspaceId), `${reply.pinned.to ? "Pin" : "Unpin"} ${name(reply.workspace)}`, reply.pinned.to) },
   // Settings.
   // home_view and view_choices are written whole.
-  set_display: { readBack: true, touches: key => key.split(".")[0]!, say(reply, args) {
+  set_display: { readBack: true, touches: key => SAME.display + key.split(".")[0], say(reply, args) {
     const bad = refusedField("set_display", args.values ?? {});
     if (bad) return bad;
     const changed = (reply.changes as { key: string; from: unknown; to: unknown }[]).flatMap(c => leaves(c.to, c.from, true, [c.key]));
     return changed.length ? settings(changed) : NOTHING;
   } },
-  set_brief_settings: change("set_brief_settings", (to, before) => { const c = leaves(to, before.queue, true); return c.length ? settings(c, " of the brief") : NOTHING; }),
+  set_brief_settings: { ...change("set_brief_settings", (to, before) => { const c = leaves(to, before.queue, true); return c.length ? settings(c, " of the brief") : NOTHING; }), touches: key => SAME.brief + key.split(".")[0] },
   set_compass: compassCard(change("set_compass", (to, before) => { 
-    const { source, remove, ...rest } = to, now = before.settings ?? {}, sources = (now.sources ?? []) as Reply[], c = leaves(rest, { ...now, plan: before.plan, queue: before.brief?.queue }, false);
+    const { source, remove, ...rest } = to, now = before.settings ?? {}, sources = (now.sources ?? []) as Reply[], view = SETTINGS.set_compass!.view(to, before, {} as CardWorld), c = leaves(rest, { ...now, plan: before.plan, queue: before.brief?.queue, inputs: view.from.inputs }, false).map(l => { const what = view.name!(l.path); return what ? { ...l, what: `reading ${what}` } : l; });
     const at = source?.id ? sources.find(s => s.id === source.id) : null, gone = remove ? sources.find(s => s.id === remove) : null;
     if (source?.id && !at) return "That source isn't in Compass any more.";
     if (hasSource(source, now)) return `A source just like "${source.label ?? "this one"}" is in Compass already.`;
@@ -325,7 +360,7 @@ export const ON_A_CARD: Partial<Record<CardTool, OnCard>> = {
     const logins = (list: unknown) => ((list ?? []) as { login: string }[]).map(r => r.login), where = to.repo ? ` for ${to.repo}` : "";
     const own = to.repo ? before.config?.repos?.[String(to.repo).toLowerCase()] : before.config?.defaults ?? [], was = own ?? before.config?.defaults ?? [];
     if (own && json(logins(own)) === json(logins(to.reviewers))) return NOTHING;
-    return single(`reviewers:${to.repo ?? "default"}`, `Set the ${to.repo ? "" : "default "}reviewers${where} to ${logins(to.reviewers).length ? andList(logins(to.reviewers)) : "nobody"}`, logins(to.reviewers), `Now ${own ? "" : "the default list: "}${andList(logins(was)) || "nobody"}.`);
+    return single(`reviewers:${to.repo ? String(to.repo).toLowerCase() : "default"}`, `Set the ${to.repo ? "" : "default "}reviewers${where} to ${logins(to.reviewers).length ? andList(logins(to.reviewers)) : "nobody"}`, logins(to.reviewers), `Now ${own ? "" : "the default list: "}${andList(logins(was)) || "nobody"}.`);
   }),
   // What the card said goes along, so the save itself refuses when a workflow was edited in between.
   set_pr_workflow: { readBack: true, carries(args, world) { const shown = world.workflows && workflowShown(args as SetPrWorkflowInput, world.workflows); return shown ? { shown } : {}; }, say(reply, _args, world) {
@@ -335,20 +370,71 @@ export const ON_A_CARD: Partial<Record<CardTool, OnCard>> = {
     const said = workflowWords(to as SetPrWorkflowInput, world.workflows);
     return typeof said === "string" ? said : !said ? NOTHING : { label: said.label, detail: said.detail, items: [{ key: "workflow", name: "changing how pull requests ship", exact: json(said.exact) }] };
   } },
-  set_feature: change("set_feature", (to, before) => {
+  set_feature: { ...change("set_feature", (to, before) => {
     const f = ((before.features ?? []) as Reply[]).find(f => f.id === to.id);
     return f && f.on === to.on ? NOTHING : single(`feature:${to.id}`, `Turn ${f?.label ?? to.id} ${to.on ? "on" : "off"}`, to.on, [`Now ${f?.on === undefined ? "not known" : f.on ? "on" : "off"}.`, to.on ? f?.does : f?.off].filter(Boolean).join(" "));
-  }),
+  }), touches: key => { const f = featureById(key.slice("feature:".length)); return `${SAME.display}${f?.field ?? key}`; } },
+  set_follow_settings: setting("set_follow_settings", { touches: key => key.startsWith("workspaces.") ? SAME.workspace + key.split(".")[1] : key }),
+  set_auto_send: setting("set_auto_send", { blind: true, touches: key => SAME.workspace + key, label(args, _before, world) {
+    const w = followed(world, args.workspace);
+    if (!w) return "That workspace isn't followed.";
+    if (!args.task && !!w.enable_auto_sends === args.value) return NOTHING;
+    return single(w.id, `Turn sending repairs by itself ${args.value ? "on" : "off"} for ${args.task ? `${name(String(args.task))} in ` : ""}${name(w.title)}`, [args.task ?? null, args.value]);
+  } }),
+  track: setting("track", { blind: true, touches: key => SAME.workspace + key, label: (args, _before, world) => followed(world, args.workspace) ? NOTHING : single(String(args.workspace), `Follow ${name(workspaceOf(world, args.workspace)?.title ?? String(args.workspace))}`, true) }),
+  clear_hold: setting("clear_hold", { blind: true, touches: key => SAME.workspace + key, label(args, _before, world) {
+    const w = followed(world, args.workspace);
+    return !w ? "That workspace isn't followed." : !w.hold ? NOTHING : single(w.id, `Take the hold off ${name(w.title)}`, w.hold, `Held now: ${clipText(w.hold, 200)}`);
+  } }),
+  set_project_tracking: setting("set_project_tracking"), set_report_destination: setting("set_report_destination"),
+  set_wait_for_jobs: setting("set_wait_for_jobs", { touches: () => `${SAME.display}enable_wait` }), set_outside_runs: setting("set_outside_runs", { touches: () => `${SAME.display}enable_outside_runs` }),
+  // "Hide it for two weeks" is about the press, not about when it was planned.
+  set_question_mode: { readBack: true, say(reply, args) {
+    const c = ((reply.changes ?? []) as { key: string; from: unknown; to: unknown }[]).map((c): Leaf => c.key === "still_needed_hidden_until" ? { path: [c.key], what: "the Still needed? row", to: c.to ? "hidden for 2 weeks" : "shown", from: c.from ? "hidden" : "shown", known: true }
+      : { path: [c.key], to: c.to, from: c.from, known: true, what: c.key === "mode" ? "what agents do while a question waits" : fieldWords([c.key]) }).filter(l => l.to !== l.from);
+    return refusedField("set_question_mode", args) ?? (c.length ? settings(c) : NOTHING);
+  } },
+  // A role is one thing: another model or provider takes the effort, the model and the mode saved with the old one along.
+  set_agent_setting: setting("set_agent_setting", { where: " of the agents", touches: key => key.startsWith("entry") ? "entry" : key }),
+  use_host_settings: setting("use_host_settings", { label(args, before) {
+    const differ = (before.differ ?? []) as { setting: string }[];
+    return !differ.length || String(before.pending?.host ?? "").toLowerCase() === String(args.host).toLowerCase() ? NOTHING : single("host", `Use the settings of ${name(String(args.host))} on every host`, [String(args.host).toLowerCase(), differ.map(d => d.setting).sort()], `They differ in: ${differ.map(d => d.setting).join(", ")}.`);
+  } }),
+  set_task_trigger: setting("set_task_trigger", { blind: true, now: (args, world) => ({ ...args, expectedRevision: taskOf(world, args)?.o.revision ?? args.expectedRevision }),
+    // A time from now is saved as the moment it is, so a look finds one set by this press.
+    shows: (reply, args, world, since) => key => {
+      const o = taskOf(world, args)?.o as Reply | undefined, to = args.trigger;
+      if (!o) return "That task isn't there any more.";
+      if (key.split(".")[0] !== "trigger" || !to?.inMinutes) return shownBy(CARDS.set_task_trigger!.say(reply, args, world))(key);
+      return o.trigger?.event === to.event && Date.parse(o.trigger.at ?? "") >= since ? null : undefined;
+    },
+    label: (args, _before, world) => { const at = taskOf(world, args); return !at ? "That task isn't there any more." : ["done", "waived"].includes(at.o.status) ? "It is closed already." : null; } }),
+  set_pr_stats: setting("set_pr_stats"), set_pr_sections: setting("set_pr_sections", { where: " of the Pull requests page", touches: () => "sections" }),
+  set_brief_plan: setting("set_brief_plan", { touches: () => SAME.plan }), set_brief_sources: setting("set_brief_sources", { touches: key => { const [what, ...id] = key.split("."); return SAME.input + (what === "on" ? id.join(".") : what); } }),
+  use_sidebar_view: { readBack: false, say: (_reply, args) => single("view", args.view === "default" ? "Switch the sidebar back to Paseo's own list" : "Switch the sidebar to Follow-up's view", args.view ?? "follow-up", "On every device where Paseo is open now.") },
+  set_dispatch_actions: setting("set_dispatch_actions", { touches: () => "actions", label({ change: c }, before) {
+    const all = (before.actions ?? []) as Reply[], a = all.find(a => a.id === c?.id), is = `the action ${name(String(a?.name ?? c?.id))}`, one = (label: string, exact: unknown) => single(`action.${c.id}`, label, exact);
+    if (!c) return "Say what changes.";
+    if (c.op === "reset-all") return before.edited === false ? NOTHING : single("actions", "Put every action of New back to the original", "reset-all");
+    if (c.op === "delete") return a ? one(`Delete ${is}`, a) : NOTHING;
+    if (c.op !== "upsert" && !a) return "That action isn't there any more.";
+    if (c.op === "reset") return one(`Put ${is} back to the original`, a);
+    if (c.op === "move") return all.indexOf(a!) === c.to ? NOTHING : one(`Move ${is} to place ${c.to + 1}`, c.to);
+    return c.op === "hide" ? !!a!.hidden === c.hidden ? NOTHING : one(`${c.hidden ? "Hide" : "Show"} ${is}`, c.hidden) : null;
+  } }),
+  set_dispatch_settings: setting("set_dispatch_settings", { where: " of New" }),
+  telegram_act: setting("telegram_act", { label: args => ["redaction", "reactions", "questions"].includes(args.action) ? null : "Whom that line answers is the developer's to set, in Follow-up's Settings." }),
 };
+export const ON_A_CARD: Partial<Record<CardTool, OnCard>> = Object.fromEntries(Object.entries(CARDS).map(([tool, card]) => [tool, tool in SETTINGS ? sayStarts(tool as AgentTool, card) : card]));
 
 /** Why each other tool that changes something isn't on a card. */
 export const OFF_CARD: Partial<Record<CardTool, string>> = {
   ...Object.fromEntries((["merge", "enable_merge_when_ready", "pr_reply", "pr_review", "decide_issue", "archive_finished", "archive_review_act", "dispatch_undo", "report_issue", "report_send"] as const).map(t => [t, "It merges, posts, closes or archives."])),
   ...Object.fromEntries((["start_workspace", "dispatch", "pr_send_to_agent"] as const).map(t => [t, "It starts work: start_workspace's own dry run goes on a card."])),
-  ...Object.fromEntries((["telegram_act", "telegram_send", "slack_act", "slack_send", "request_secrets", "alert_action", "install_recommended", "install_update", "turn_on_paseo_tools", "set_up_send_to_paseo"] as const).map(t => [t, "It has its own place where the developer presses."])),
-  ...Object.fromEntries((["overseer_start", "overseer_restart", "overseer_ask", "make_main_agent", "retry_move", "run_recovery", "use_host_settings"] as const).map(t => [t, "It moves or restarts an agent."])),
+  ...Object.fromEntries((["telegram_send", "slack_act", "slack_send", "request_secrets", "alert_action", "install_recommended", "install_update", "turn_on_paseo_tools", "set_up_send_to_paseo"] as const).map(t => [t, "It has its own place where the developer presses."])),
+  ...Object.fromEntries((["overseer_start", "overseer_restart", "overseer_ask", "make_main_agent", "retry_move", "run_recovery"] as const).map(t => [t, "It moves or restarts an agent."])),
   ...Object.fromEntries((["reply_item", "brief_action", "ask_context", "question_action", "card_action", "compass_note", "queue_action"] as const).map(t => [t, "Send it to the agent with send_to_agent instead."])),
-  ...Object.fromEntries((["set_auto_send", "clear_hold", "retry_batch", "add_repair", "track", "disable_merge_when_ready", "set_priorities", "set_brief_plan", "set_brief_sources", "read_compass", "set_follow_settings", "set_report_destination", "set_project_tracking", "pr_resolve", "pr_viewed", "set_pr_sections", "set_pr_stats", "set_agent_setting", "set_wait_for_jobs", "set_outside_runs", "set_onboarding", "rerank_priorities", "inbox_act", "refresh", "set_workspace_spec", "set_task_trigger", "reopen_task", "set_linked_items", "check_updates", "set_updates", "use_sidebar_view", "set_question_mode", "ai_rename", "regenerate_day", "sweep_queue", "set_dispatch_actions", "set_dispatch_settings", "retry_job"] as const).map(t => [t, "Its card isn't built: ask in plain words, and do it when they say yes."])),
+  ...Object.fromEntries((["retry_batch", "add_repair", "disable_merge_when_ready", "set_priorities", "read_compass", "pr_resolve", "pr_viewed", "set_onboarding", "rerank_priorities", "inbox_act", "refresh", "set_workspace_spec", "reopen_task", "set_linked_items", "check_updates", "set_updates", "ai_rename", "regenerate_day", "sweep_queue", "retry_job"] as const).map(t => [t, "Its card isn't built: ask in plain words, and do it when they say yes."])),
 };
 
 // ---------- on the card ----------
@@ -365,7 +451,7 @@ export function clash(acts: readonly { tool?: string; items?: readonly ActItem[]
   const seen = new Set<string>();
   for (const { tool, items } of acts) {
     if (!tool || !(tool in SETTING_FIELDS)) continue;
-    const touches = ON_A_CARD[tool as CardTool]?.touches ?? (key => key), mine = new Map((items ?? []).flatMap(i => { const what = touches(i.key); return what === null ? [] : [[`${tool} ${what}`, i.name] as const]; }));
+    const touches = ON_A_CARD[tool as CardTool]?.touches ?? (key => key), mine = new Map((items ?? []).flatMap(i => { const what = touches(i.key); return what === null ? [] : [[what.startsWith("=") ? what : `${tool} ${what}`, i.name] as const]; }));
     for (const [what, name] of mine) if (seen.has(what)) return `Two things on that option change the same (${name}). Put both into one call, so all of it is saved or nothing. What one call can't hold goes on a card of its own.`;
     for (const what of mine.keys()) seen.add(what);
   }

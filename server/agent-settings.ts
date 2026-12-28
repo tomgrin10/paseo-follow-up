@@ -8,6 +8,7 @@ import {
 } from "../shared/agent-settings";
 import { landedSettings, mergeLandedSettings, type LandedSettings, type LandedSettingsFile } from "../shared/landed-closes";
 import { runnableRole } from "../shared/job-rows";
+import { noteWrite } from "./write-notes";
 import { providerCleared, roleAfter } from "./saved-parts";
 
 /**
@@ -68,7 +69,7 @@ export class AgentSettingsStore {
         copy.roles[role] = clean(role, parsed.file.roles[role] ?? {});
         if (!Object.keys(copy.roles[role]!).length) delete copy.roles[role];
       }
-      this.cached = { file: copy, invalid: (this.cached?.invalid ?? []).filter(r => r !== role) };
+      noteWrite(file, copy); this.cached = { file: copy, invalid: (this.cached?.invalid ?? []).filter(r => r !== role) };
       this.persist.set(copy);
       return copy;
     });
@@ -84,7 +85,7 @@ export class AgentSettingsStore {
       const copy: AgentSettingsFile = { ...structuredClone(file), enable_outside_runs: enabled };
       // On is the default: absent, like enable_wait.
       if (enabled) delete copy.enable_outside_runs;
-      this.cached = { file: copy, invalid };
+      noteWrite(file, copy); this.cached = { file: copy, invalid };
       this.persist.set(copy);
       return copy;
     });
@@ -99,7 +100,7 @@ export class AgentSettingsStore {
       const { file, invalid } = await this.load();
       const copy: AgentSettingsFile = { ...structuredClone(file) };
       if (value === null || value === LOAD.agentMessagesPerHour) delete copy.agent_messages_per_hour; else copy.agent_messages_per_hour = value;
-      this.cached = { file: copy, invalid };
+      noteWrite(file, copy); this.cached = { file: copy, invalid };
       this.persist.set(copy);
       return copy;
     });
@@ -112,7 +113,7 @@ export class AgentSettingsStore {
       const { file, invalid } = await this.load();
       const copy: AgentSettingsFile = { ...structuredClone(file), enable_keep_tasks: enabled };
       if (enabled) delete copy.enable_keep_tasks;
-      this.cached = { file: copy, invalid };
+      noteWrite(file, copy); this.cached = { file: copy, invalid };
       this.persist.set(copy);
       return copy;
     });
@@ -126,7 +127,7 @@ export class AgentSettingsStore {
       const copy: AgentSettingsFile = { ...structuredClone(file), enable_coordination_tips: enabled };
       // On is the default: absent, like enable_wait.
       if (enabled) delete copy.enable_coordination_tips;
-      this.cached = { file: copy, invalid };
+      noteWrite(file, copy); this.cached = { file: copy, invalid };
       this.persist.set(copy);
       return copy;
     });
@@ -139,7 +140,7 @@ export class AgentSettingsStore {
       const { file, invalid } = await this.load();
       const copy: AgentSettingsFile = { ...structuredClone(file), enable_task_links: enabled };
       if (enabled) delete copy.enable_task_links;
-      this.cached = { file: copy, invalid };
+      noteWrite(file, copy); this.cached = { file: copy, invalid };
       this.persist.set(copy);
       return copy;
     });
@@ -152,7 +153,7 @@ export class AgentSettingsStore {
       const { file, invalid } = await this.load();
       const copy: AgentSettingsFile = { ...structuredClone(file), enable_task_movers: enabled };
       if (enabled) delete copy.enable_task_movers;
-      this.cached = { file: copy, invalid };
+      noteWrite(file, copy); this.cached = { file: copy, invalid };
       this.persist.set(copy);
       return copy;
     });
@@ -165,7 +166,7 @@ export class AgentSettingsStore {
       const { file, invalid } = await this.load();
       const copy: AgentSettingsFile = { ...structuredClone(file), enable_task_nudges: enabled };
       if (enabled) delete copy.enable_task_nudges;
-      this.cached = { file: copy, invalid };
+      noteWrite(file, copy); this.cached = { file: copy, invalid };
       this.persist.set(copy);
       return copy;
     });
@@ -178,7 +179,7 @@ export class AgentSettingsStore {
       const { file, invalid } = await this.load();
       const copy: AgentSettingsFile = { ...structuredClone(file), enable_landed_closes: enabled };
       if (enabled) delete copy.enable_landed_closes;
-      this.cached = { file: copy, invalid };
+      noteWrite(file, copy); this.cached = { file: copy, invalid };
       this.persist.set(copy);
       return copy;
     });
@@ -191,7 +192,7 @@ export class AgentSettingsStore {
       const { file, invalid } = await this.load();
       const copy: AgentSettingsFile = { ...structuredClone(file), enable_turn_dispositions: enabled };
       if (enabled) delete copy.enable_turn_dispositions;
-      this.cached = { file: copy, invalid };
+      noteWrite(file, copy); this.cached = { file: copy, invalid };
       this.persist.set(copy);
       return copy;
     });
@@ -204,7 +205,7 @@ export class AgentSettingsStore {
       const { file, invalid } = await this.load();
       const copy: AgentSettingsFile = { ...structuredClone(file), enable_parked_wakes: enabled };
       if (enabled) delete copy.enable_parked_wakes;
-      this.cached = { file: copy, invalid };
+      noteWrite(file, copy); this.cached = { file: copy, invalid };
       this.persist.set(copy);
       return copy;
     });
@@ -217,7 +218,7 @@ export class AgentSettingsStore {
       const { file, invalid } = await this.load();
       const copy: AgentSettingsFile = { ...structuredClone(file), enable_task_updates: enabled };
       if (enabled) delete copy.enable_task_updates;
-      this.cached = { file: copy, invalid };
+      noteWrite(file, copy); this.cached = { file: copy, invalid };
       this.persist.set(copy);
       return copy;
     });
@@ -233,7 +234,7 @@ export class AgentSettingsStore {
       const copy: AgentSettingsFile = { ...structuredClone(file) };
       const dry = change === null ? undefined : change.dry_run ?? copy.task_updates?.dry_run;
       if (dry === false) copy.task_updates = { dry_run: false }; else delete copy.task_updates;
-      this.cached = { file: copy, invalid };
+      noteWrite(file, copy); this.cached = { file: copy, invalid };
       this.persist.set(copy);
       return copy;
     });
@@ -249,7 +250,7 @@ export class AgentSettingsStore {
       const copy: AgentSettingsFile = { ...structuredClone(file) };
       const dry = change === null ? undefined : change.dry_run ?? copy.outdated_asks?.dry_run;
       if (dry === true) copy.outdated_asks = { dry_run: true }; else delete copy.outdated_asks;
-      this.cached = { file: copy, invalid };
+      noteWrite(file, copy); this.cached = { file: copy, invalid };
       this.persist.set(copy);
       return copy;
     });
@@ -265,7 +266,7 @@ export class AgentSettingsStore {
       const copy: AgentSettingsFile = { ...structuredClone(file) };
       const dry = change === null ? undefined : change.dry_run ?? copy.turn_dispositions?.dry_run;
       if (dry === false) copy.turn_dispositions = { dry_run: false }; else delete copy.turn_dispositions;
-      this.cached = { file: copy, invalid };
+      noteWrite(file, copy); this.cached = { file: copy, invalid };
       this.persist.set(copy);
       return copy;
     });
@@ -281,7 +282,7 @@ export class AgentSettingsStore {
       const copy: AgentSettingsFile = { ...structuredClone(file) };
       const merged = change === null ? undefined : mergeLandedSettings(copy.landed_closes, change);
       if (merged) copy.landed_closes = merged; else delete copy.landed_closes;
-      this.cached = { file: copy, invalid };
+      noteWrite(file, copy); this.cached = { file: copy, invalid };
       this.persist.set(copy);
       return copy;
     });
@@ -295,7 +296,7 @@ export class AgentSettingsStore {
       const { file, invalid } = await this.load();
       const copy: AgentSettingsFile = { ...structuredClone(file), enable_wait: enabled };
       if (enabled) delete copy.enable_wait;
-      this.cached = { file: copy, invalid };
+      noteWrite(file, copy); this.cached = { file: copy, invalid };
       this.persist.set(copy);
       return copy;
     });

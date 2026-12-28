@@ -8,7 +8,7 @@ export const PLAN_WHOLE_MAX = 1_500;
 /** At most this many changed values; the rest are counted. */
 export const PLAN_CHANGES_MAX = 40;
 /** A value longer than this (as JSON) is cut. */
-const VALUE_MAX = 300;
+export const VALUE_MAX = 300;
 /** Fields that name a row in a list, in the order a row is keyed by. */
 const ROW_KEYS = ["repo", "id", "key", "agentId", "workspaceId", "name", "version"] as const;
 

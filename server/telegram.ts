@@ -11,6 +11,7 @@ import { cacheAge } from "../shared/cache-age";
 import { botText, tokenText } from "./telegram-text";
 import { applyHtml, applyPlain, substitute, type Find } from "./telegram-html";
 import { englishText } from "../shared/i18n";
+import { noteWrite } from "./write-notes";
 
 /**
  * The Telegram channel (docs/channels.md#telegram): the bot token Follow-up keeps, pairing, and which messages count.
@@ -224,9 +225,9 @@ export class TelegramChannel {
   /** One settings change at a time: read, merge, write and keep, so two changes at once both land. */
   private changeSettings(change: (now: TelegramSettings) => TelegramSettings): Promise<void> {
     const run = this.settingsLock.then(async () => {
-      const next = change(await this.settings());
+      const was = await this.settings(), next = change(was);
       await writeFileAtomic(join(this.o.directory, SETTINGS_FILE), JSON.stringify({ version: 1, ...next }), { mkdir: true });
-      this.settingsKept = next;
+      this.settingsKept = next; noteWrite(was, next);
     });
     this.settingsLock = run.catch(() => undefined);
     return run;

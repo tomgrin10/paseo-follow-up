@@ -11,7 +11,7 @@ import { changedValues, type Changed } from "../shared/plan-change";
 import { fileDocId } from "../shared/compass";
 import { stateSchema } from "../shared/model";
 import { RPC_TOOLS } from "../server/agent-parity";
-import { ON_A_CARD } from "../server/card-acts";
+import { ON_A_CARD, type CardWorld } from "../server/card-acts";
 import { actionTools } from "../server/mcp.mjs";
 import { workspace } from "./fixtures";
 import { fakeServer, hangingHost, HUNG_TOOLS, type Registered } from "./support/hanging-host";
@@ -332,6 +332,10 @@ test("a change keeps every saved field it doesn't name, in every settings tool",
     try { list = await plan("set_agent_setting", { role, entry }); } catch (e) {
       seen.refused++; if (!/^Name the (provider|mode)/.test((e as Error).message) || entry?.provider && entry.mode !== undefined) odd.push(`${what}: refused with ${(e as Error).message}`); continue;
     }
+    // The Assistant's card says the same values.
+    const before = structuredClone(await handlers.get("follow.agent-settings")!.run({ catalog: true }, { paseo, parts: true } as never)), card = ON_A_CARD.set_agent_setting!.say({ change: { role, entry }, changes: list, before }, { role, entry }, {} as CardWorld);
+    const shown = typeof card === "string" ? [] : card.items.map(i => [i.key, i.exact]), dry = list.map(c => [`entry.${c.at.slice(role.length + 1)}`, JSON.stringify(c.after ?? null)]);
+    if (entry ? JSON.stringify(shown.sort()) !== JSON.stringify(dry.sort()) : !shown.length !== !dry.length) odd.push(`${what}: the card says ${JSON.stringify(shown)}, the dry run ${JSON.stringify(dry)}`);
     try { await set("set_agent_setting", { role, entry }); } catch (e) { odd.push(`${what}: the dry run was fine, and the save said ${(e as Error).message}`); continue; }
     seen.done++;
     const is = await now(), said = new Map(list.map(c => [c.at.slice(role.length + 1), c]));

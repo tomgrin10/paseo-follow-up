@@ -8,6 +8,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { ASSISTANT_KEY, stateSchema, workspaceSchema, type State, type Workspace } from "../shared/model";
 import { sameJson, deepFreeze, copyOnAccess, detach } from "./cow";
 import { retryBackoff, SURFACE_AFTER, type WriteHealth } from "./write-behind";
+import { noteWrite, unnotedWrites } from "./write-notes";
 export { sameJson, deepFreeze } from "./cow";
 
 /**
@@ -259,11 +260,12 @@ export class Store {
     const replied = lane === "developer" ? new Promise<T>(resolve => { early = resolve; }) : null;
     const next = this.tail.then(async () => {
       if (this.sealed) throw stopping();
-      const { value, next: draft, volatile } = await work(await this.load());
+      const current = await this.load(), { value, next: draft, volatile } = await work(current);
       const next = draft && this.own(draft);
       // Accepted before the worker stopped: it commits if it finished before the stop's deadline, and is dropped if
       // it finished after (its work awaited a daemon that answered late).
       if (this.sealed) throw stopping();
+      if (next) noteWrite(current, next);
       if (next && this.holds && !lane) {
         this.state = next;
         this.held = { volatile: (this.held?.volatile ?? true) && !!volatile };
@@ -291,7 +293,7 @@ export class Store {
   async batch<T>(work: () => Promise<T>): Promise<T> {
     this.holds++;
     // A tick a click or an agent starts (engine.nudge in a handler) is still a tick: its writes are held, not theirs.
-    try { return await writeLane.exit(work); }
+    try { return await writeLane.exit(() => unnotedWrites(work)); }
     finally { if (--this.holds === 0) await this.commitHeld(); }
   }
   /** Commits what a batch held, in the write queue (after every mutation the batch started). */

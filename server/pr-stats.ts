@@ -14,6 +14,7 @@ import { StatsSync } from "./pr-stats-sync";
 import { WriteBehind, type WriteHealth } from "./write-behind";
 import { cacheAge } from "../shared/cache-age";
 import { prUrl } from "../shared/forge";
+import { noteWrite } from "./write-notes";
 
 /**
  * PR statistics, the service (docs/pr-stats.md): `stats.json` (which repositories are on and how), the opt-in
@@ -92,9 +93,10 @@ export class PrStats {
   }
   private mutate(work: (s: StatsSettings) => void): Promise<StatsSettings> {
     const next = this.tail.then(async () => {
-      const draft = structuredClone(await this.settings());
+      const was = await this.settings(), draft = structuredClone(was);
       work(draft);
       const parsed = statsSettingsSchema.parse(draft);
+      noteWrite(was, parsed);
       this.cached = parsed; this.persist.set(parsed);
       return parsed;
     });

@@ -357,7 +357,7 @@ to `moveTo` or back to the rule; one the rule uses needs `moveTo`; the last one 
 on the rule) and `rule`. The older per-repository fields still work (`setting`, `mergeMethod`, `review`,
 `reviewComments`, `reviewFix` with `repo`; null is the rule's value): the repository moves to a workflow equal to its
 own with that change, an existing one or a new one named after the difference, and back to the rule when that equals
-the rule's. Setup's shipping step and the Needs-you "Let the agent merge" link use them. Without `repo`, `default`,
+the rule's. A `workflow` picked in the same call stays picked when those fields leave it as it is. Setup's shipping step and the Needs-you "Let the agent merge" link use them. Without `repo`, `default`,
 `reviewComments` and `reviewFix` edit the rule's workflow for other repositories.
 
 **Settings** (Settings → Pull requests → How they ship, `client/shipping.tsx`): the workflow for your own repositories

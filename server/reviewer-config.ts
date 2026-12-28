@@ -8,6 +8,7 @@ import { githubApi, type GithubApi } from "./github-api";
 import { LABELS_READ, MAX_REVIEWERS, cleanList, emptyReviewerConfig, repoKey, reviewerConfigSchema, setReviewerConfig, type ReviewerConfig, type ReviewerEntry } from "../shared/reviewers";
 import { repoOfKey } from "../shared/forge";
 import type { LastAsked } from "../shared/reviewer-preset";
+import { noteWrite } from "./write-notes";
 
 /**
  * The developer's reviewer lists, in their own small file next to state.json (`reviewers.json`). Mutations are
@@ -40,11 +41,12 @@ export class ReviewerConfigStore {
 
   mutate(work: (config: ReviewerConfig) => void): Promise<ReviewerConfig> {
     const next = this.tail.then(async () => {
-      const config = structuredClone(await this.read());
+      const was = await this.read(), config = structuredClone(was);
       work(config);
       for (const [key, list] of Object.entries(config.repos)) { const clean = cleanList(list); if (clean.length) config.repos[key] = clean; else delete config.repos[key]; }
       config.defaults = cleanList(config.defaults);
       const parsed = reviewerConfigSchema.parse(config);
+      noteWrite(was, parsed);
       this.cached = parsed; setReviewerConfig(parsed);
       this.persist.set(parsed);
       return parsed;
