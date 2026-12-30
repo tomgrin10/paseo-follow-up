@@ -8,6 +8,7 @@ import { FeatureSwitch, useFeature } from "./features";
 import { openFold } from "./fold";
 import { GithubSignIn } from "./github-signin";
 import { useText } from "./i18n";
+import { Halves } from "./settings-columns";
 import { Button, type Theme } from "./kit";
 import { EndpointRow, InputRows, InputsFoot, PlanRow, ReadTimeRow, SlackReadRows, WhenRows, briefChanged, briefSourcesKey, inputBad, listedInputs, slackInput, slackReadLine, useBriefSettings, useSourcesView } from "./morning-brief-settings";
 import { SendToPaseoRow } from "./send-to-paseo";
@@ -47,7 +48,7 @@ export function ConnectionsCategory({ theme, compact }: { theme: Theme; compact:
   // Asking for a source turns them on: it would be added and never read.
   const add = () => { if (!on) feature.set(true); setAdding(true); openFold(ANOTHER); };
   const first = !rows.length && !picked && !slack?.on;
-  return <>
+  return <Halves><>
     <SettingsSection title={tr("settings.connections.connected")} info={tr("settings.hints.connections")} theme={theme} compact={compact}>
       <RowsCard theme={theme} none={unread ? null : tr("settings.connections.none")}>
         <GithubSignIn {...look} place="connected">
@@ -78,6 +79,7 @@ export function ConnectionsCategory({ theme, compact }: { theme: Theme; compact:
         </OpenRow>
       </RowsCard>
     </SettingsSection>
+    </><>
     <SettingsSection title={tr("settings.connections.decides")} theme={theme} compact={compact}>
       <RowsCard theme={theme}>
         <FeatureSwitch id="compass" label={tr("settings.connections.rank")} look={{ ...look, lead: true }} />
@@ -96,5 +98,5 @@ export function ConnectionsCategory({ theme, compact }: { theme: Theme; compact:
     <SettingsSection title={tr("onboarding.worksWell.title")} theme={theme} compact={compact}>
       <RowsCard theme={theme}><SendToPaseoRow {...look} /><WorksWellRows {...look} /></RowsCard>
     </SettingsSection>
-  </>;
+  </></Halves>;
 }

@@ -318,7 +318,7 @@ test("one RPC and one agent action for every switch: Settings, the usage page an
   assert.match(agents, /write\(\{ id: "wait", on \}\)/);
   assert.match(agents, /write\(\{ id: "progress", on \}\)/);
   // Off is one row: Dispatch's other settings are neither drawn nor read.
-  assert.match(await src("client/new-settings.tsx"), /<FeatureSwitch id="dispatch" [^>]*\}\} \/><\/RowsCard>\s*\{on && <>/);
+  assert.match(await src("client/new-settings.tsx"), /<FeatureSwitch id="dispatch" [^>]*\}\} \/><\/RowsCard>\s*\{on && <Halves>/);
   // Sources off is one row: nothing about them is drawn or read under it.
   const connections = await src("client/connections.tsx");
   assert.match(connections, /<FeatureSwitch id="compass" [^>]*\/>\s*\{on && settings && <>/);

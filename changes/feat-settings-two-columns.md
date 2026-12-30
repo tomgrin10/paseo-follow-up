@@ -1,0 +1,1 @@
+- On a wide window, Settings uses the room: each page's groups stand in two columns, so most pages fit without scrolling.

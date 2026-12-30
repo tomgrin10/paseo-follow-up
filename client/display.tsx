@@ -22,6 +22,7 @@ import { NEW_NAME } from "../shared/new-name";
 import { useFeatureOn } from "./features";
 import { isLanguageChoice, languageOptions, languageRowShown, localesNow, SAME_AS_PASEO } from "../shared/i18n";
 import { useAppLocale, useText } from "./i18n";
+import { Halves } from "./settings-columns";
 import { recallLastKnown, registerLastKnown } from "./last-known";
 import { ACTIVE_LABEL, ACTIVE_WINDOWS, activeWindows, type ActiveWindow } from "../shared/home-arrange";
 import { type Display, subscribeDisplay, publishDisplay, type DisplayDoc, publishDisplayDoc, displayDoc, forgetDisplayDoc } from "./display-store";
@@ -99,6 +100,7 @@ export function DisplaySections({ theme, compact = false }: Pick<PluginSurfacePr
   const ages = ACTIVE_WINDOWS.map(w => ({ value: w, label: ACTIVE_LABEL[w] }));
   return <>
     {settings.saveError && <Text accessibilityRole="alert" style={{ color: theme.colors.statusDanger }}>{settings.saveError}</Text>}
+    <Halves><>
     <SettingsSection title={tr("settings.display.inTheSidebar")} info={!dispatchOn || values.enable_new_sidebar_row === false ? tr("app.sidebarRows.info") : `${tr("app.sidebarRows.info")} ${tr("app.sidebarRows.paseoNewRow", { dispatch: NEW_NAME })}`} theme={theme} compact={compact}>
       <SidebarSetup theme={theme} compact={compact} />
     </SettingsSection>
@@ -113,6 +115,7 @@ export function DisplaySections({ theme, compact = false }: Pick<PluginSurfacePr
         value={values.enable_chat_questions} disabled={settings.saving} onChange={enable_chat_questions => save({ enable_chat_questions })} />
       <AgentsPillSetup {...look} />
     </RowsCard></SettingsSection>
+    </><>
     <SettingsSection title={tr("settings.display.openingFromTheSidebarAndHome")} theme={theme} compact={compact}><RowsCard theme={theme}>
       <Lined {...look}><SettingsSelect label={tr("settings.display.openAWorkspaceOn")} hint={tr("settings.display.aWorkspaceInFollowUpSSidebar")}
         value={values.open_workspace_on ?? DEFAULT_OPEN_WORKSPACE_ON} options={[{ value: "view", label: tr("settings.display.itsOverview") }, { value: "chat", label: tr("settings.display.mainAgentSChat") }]}
@@ -141,6 +144,7 @@ export function DisplaySections({ theme, compact = false }: Pick<PluginSurfacePr
       <SwitchRow {...look} lead label={tr("settings.display.newWorkspaceViewBeta")} hint={tr("settings.display.everythingInTheWorkspaceAsAList")}
         value={values.enable_workspace_view_beta} disabled={settings.saving} onChange={enable_workspace_view_beta => save({ enable_workspace_view_beta })} />
     </RowsCard></SettingsSection>
+    </></Halves>
   </>;
 }
 

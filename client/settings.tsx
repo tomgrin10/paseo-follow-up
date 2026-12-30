@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { english, type Tr } from "../shared/i18n";
 import { useText } from "./i18n";
 import { useFeatureOn } from "./features";
@@ -43,31 +44,35 @@ import { SettingsSearch } from "./settings-search";
 import { SettingsHostBar } from "./settings-host";
 import { SettingsFrame } from "./settings-page";
 import { useSettingsPage } from "./settings-visit";
+import { Halves } from "./settings-columns";
 
 function PullRequestsCategory({ theme, compact, openConnections }: { theme: Theme; compact: boolean; openConnections: () => void }) {
   const tr = useText();
-  return <>
+  return <Halves><>
     <GithubSignInLink open={openConnections} theme={theme} compact={compact} />
     <SettingsSection title={tr("settings.prsPage.title")} theme={theme} compact={compact}><RowsCard theme={theme}>
       <PrsSettings theme={theme} compact={compact} />
       <IssueTriageSettings theme={theme} compact={compact} />
     </RowsCard></SettingsSection>
     <ShippingSettings theme={theme} compact={compact} />
+    </><>
     <SettingsSection title={tr("settings.reviewers.reviewerLists")} info={tr("settings.reviewers.whoAddReviewersAsksOnAPR")} theme={theme} compact={compact}><ReviewerSettings theme={theme} compact={compact} /></SettingsSection>
     <PrStatsSettings theme={theme} compact={compact} />
-  </>;
+  </></Halves>;
 }
 
 /**
  * General: updates, keys, and help. Setup is the first thing on the page while it isn't finished, and one of
  * Help's rows after that.
  */
-function GeneralCategory({ theme, compact, setup, openReport, hostLabel }: { theme: Theme; compact: boolean; setup?: { entry: SetupEntry; open: () => void }; openReport?: () => void; hostLabel?: string }) {
+function GeneralCategory({ theme, compact, hosts, setup, openReport, hostLabel }: { theme: Theme; compact: boolean; /** Every host with Follow-up, with two or more. */ hosts: ReactNode; setup?: { entry: SetupEntry; open: () => void }; openReport?: () => void; hostLabel?: string }) {
   const tr = useText(); const look = { theme, compact };
-  return <>
+  return <Halves><>
+    {hosts}
     {setup?.entry.resume && <SettingsSection title={tr("settings.general.setup")} theme={theme} compact={compact}><RowsCard theme={theme}><SetupRow {...look} setup={setup} /></RowsCard></SettingsSection>}
     <UpdatesSections theme={theme} compact={compact} hostLabel={hostLabel} />
     <LanguageAndKeys theme={theme} compact={compact} />
+    </>
     <SettingsSection title={tr("settings.general.help")} info={tr("settings.hints.undoLine")} theme={theme} compact={compact}><RowsCard theme={theme}>
       {setup && !setup.entry.resume && <SetupRow {...look} setup={setup} />}
       {openReport && <ReportRow {...look} openReport={openReport} />}
@@ -77,7 +82,7 @@ function GeneralCategory({ theme, compact, setup, openReport, hostLabel }: { the
       </SubRow>
       <ReportsRow {...look} />
     </RowsCard></SettingsSection>
-  </>;
+  </Halves>;
 }
 
 function SetupRow({ theme, compact, setup }: { theme: Theme; compact: boolean; setup: { entry: SetupEntry; open: () => void } }) {
@@ -182,22 +187,22 @@ export function FollowSettings({ theme, layout, host, openSetup, openReport, ope
   const onboarding = useOnboarding();
   const entry = setupEntry(onboarding.data);
   const setup = openSetup ? { entry, open: () => openSetup(entry.resume) } : undefined;
-  const content = category === "general" ? <GeneralCategory theme={theme} compact={compact} setup={setup} openReport={openReport} hostLabel={host ? host.label.trim() || host.id : undefined} />
+  // Agents' card header says its half already; that half, and General's and Connections' lines, are for the phone's list.
+  const line = category === "agents" ? summaries.follow : summaries[category];
+  const open = compact && list ? null : category;
+  // settings-name-their-host (invariant 453): with two hosts or more, General's hosts, and on every page what differs.
+  const hostBar = settingsCopy !== undefined ? <SettingsHostBar own={settingsCopy} host={host} category={open} theme={theme} compact={compact} /> : null;
+  const content = category === "general" ? <GeneralCategory theme={theme} compact={compact} setup={setup} openReport={openReport} hosts={hostBar} hostLabel={host ? host.label.trim() || host.id : undefined} />
     // Pull requests (the id is Reviewers' from before 2.9): the PR page, how PRs ship, reviewer lists and stats.
     : category === "reviewers" ? <PullRequestsCategory theme={theme} compact={compact} openConnections={() => pick("brief")} />
     : category === "agents" ? <AgentsCategory theme={theme} compact={compact} openUsage={openUsage} />
     : category === "brief" ? <ConnectionsCategory theme={theme} compact={compact} />
     : category === "new" ? <NewWorkCategory theme={theme} compact={compact} />
     : <DisplaySections theme={theme} compact={compact} />;
-  // Agents' card header says its half already; that half, and General's and Connections' lines, are for the phone's list.
-  const line = category === "agents" ? summaries.follow : summaries[category];
-  const open = compact && list ? null : category;
-  // settings-name-their-host (invariant 453): with two hosts or more, General's hosts, and on every page what differs.
-  const hostBar = settingsCopy !== undefined ? <SettingsHostBar own={settingsCopy} host={host} category={open} theme={theme} compact={compact} /> : null;
   return <SettingsSearch theme={theme} compact={compact} category={open} open={pick} fresh={fresh}
     frame={parts => <SettingsFrame {...parts} theme={theme} compact={compact} category={category} list={list} line={line && category !== "general" && category !== "brief" ? line : null} onPick={pick} />}>
     {compact && !list && <BackHeader title={categoryTitle(category)} onBack={toList} theme={theme} />}
-    {hostBar}
+    {open !== "general" && hostBar}
     {open ? content : <CategoryList summaries={summaries} theme={theme} onOpen={pick} />}
   </SettingsSearch>;
 }

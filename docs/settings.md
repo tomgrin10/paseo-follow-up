@@ -218,6 +218,8 @@
   `follow-up-settings` (`client/settings-screens.ts`), on every Paseo version. `client/settings.tsx` picks the page's
   content and `client/settings-page.tsx` draws the frame: a computer has search and the six pages on the left
   and the open one on the right; a phone has the list with search on top, then a page under a row back to the list.
+  - A window with room gets two columns (`client/settings-columns.tsx`): each page gives its groups in two `Halves`, 880
+    wide at most, side by side from 1240 of room, else one after the other in a 760 column. Search results keep one column.
   - Paseo's plugin page keeps one settings screen of ours, `projects`: a button that opens the page.
   - Every link into settings calls `openSettings(category)` (Home, the panel, the header, setup, the version mark,
     ⌘K), which remembers the category and opens the page on it (`param.page`); without a category it reopens the last

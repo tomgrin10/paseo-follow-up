@@ -22,6 +22,7 @@ import { FeatureSwitch, featuresKey, useFeature, useFeatures } from "./features"
 import { Field } from "./field";
 import { useRoutedRpc as useRpc } from "./fleet";
 import { useText } from "./i18n";
+import { Halves } from "./settings-columns";
 import { Button, Switch, errorText, text, type Theme } from "./kit";
 import { ClosedAsks } from "./closed-asks";
 import { useOnboarding } from "./onboarding-read";
@@ -46,10 +47,10 @@ type Look = { theme: Theme; compact: boolean };
  * exceptions (Follow every workspace) are one row that says how many differ and opens in place.
  */
 export function AgentsCategory({ theme, compact, openUsage }: Look & { openUsage?: () => void }) {
-  return <>
+  return <Halves>
     <DoesSection theme={theme} compact={compact} />
     <AgentSettings theme={theme} compact={compact} openUsage={openUsage} />
-  </>;
+  </Halves>;
 }
 
 function useFollowSettings() {
