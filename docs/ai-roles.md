@@ -580,6 +580,9 @@ it answers itself, bigger work goes to a new workspace.
   developer's workdays, 08:00–20:00 in their zone (the brief's clock: Settings → Connections's zone, else the device's, else the host's; the workdays
   are the zone's usual week), within the daily cap, while the governor allows background work. New notes and Ask items rank sooner, but never
   within an hour of the last ranking: they share the next one (invariant 1308.4, `changes-share-one-ranking`).
+- **Each ranking says what had changed** (invariant 1308.6, `a-ranking-says-what-changed`; `server/rank-changes.ts`).
+  `ranker.json` keeps, for the last 80 rankings, the names of the parts that changed since the one before ("asks", "agents",
+  "merged PRs") and the first 15 workspace ids in order. It decides nothing: it shows which rankings weren't needed.
 - **The plan is read once a day** (invariant 1308.3, `one-plan-read-at-a-time`). One read costs about 55,000 tokens, so
   two who need the same link share it, the background reads only when the ranking after it can still start (`PLAN_KEEPS`),
   and after a failed or empty read it waits four hours (`PLAN_AGAIN_MS`). A read and a ranking in one hour can pass its

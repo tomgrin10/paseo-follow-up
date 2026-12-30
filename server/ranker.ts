@@ -14,6 +14,7 @@ import {
   damped, emptyReasons, fillReasons, rankChatSince, RANK_READS, workspaceInputs, healthLine, inRankWindow, RANK_STRICT, REASON_SYSTEM, reasonInputs, reasonReplySchema, stableInputs, rankPrompt, rankReplySchema, RANK_SYSTEM, rankWorkstream, toPriorities,
   type NotStarted, type RankAsked, type RankEvent, type RankInputs, type RankIssue, type RankMessage, type RankPlanning, type RankReview, type RankSource, type SourceHealth,
 } from "../shared/ranker";
+import { newParts, RANKED_KEPT, RANKINGS_KEPT, rankSeen } from "./rank-changes";
 import type { Priority } from "../shared/priorities";
 import type { RankCompassNote } from "../shared/compass";
 import type { WorkstreamRow } from "../shared/overseer";
@@ -238,6 +239,10 @@ export const rankerStateSchema = z.object({
   planning: z.object({ url: z.string(), at: z.string(), value: z.object({ title: z.string().nullable(), url: z.string().nullable(), items: z.array(z.object({ level: z.string(), title: z.string(), keys: z.array(z.string()) })) }) }).nullable(),
   /** The last plan read that failed or came back empty: the background waits PLAN_AGAIN_MS before it reads that link again. */
   planTried: z.object({ url: z.string(), at: z.string(), why: z.string() }).nullable().default(null),
+  /** What the last ranking read, as short hashes a part (server/rank-changes.ts). */
+  seen: z.record(z.string(), z.array(z.string())).catch({}).default({}),
+  /** The last rankings: which parts had changed since the one before (names only), and the first workspaces in order (ids only). It decides nothing. */
+  rankings: z.array(z.object({ at: z.string(), trigger: z.string(), changed: z.array(z.string()), first: z.array(z.string()) })).catch([]).default([]),
   /** Changes marked (`markDue`) that no ranking has taken in yet. */
   due: z.number().int().nonnegative().catch(0).default(0),
   /**
@@ -247,7 +252,7 @@ export const rankerStateSchema = z.object({
   calendar: z.object({ day: z.string(), at: z.string(), events: z.array(z.object({ title: z.string(), start: z.string().nullable(), end: z.string().nullable().optional(), url: z.string().nullable(), guests: z.number().nullable().optional() })) }).nullable().default(null),
 });
 export type RankerState = z.infer<typeof rankerStateSchema>;
-const EMPTY: RankerState = { version: 1, lastHash: null, lastRunAt: null, lastModelAt: null, day: null, runsToday: 0, health: {}, notStarted: [], last: null, slackSince: null, errors: {}, planning: null, planTried: null, due: 0, prev: {}, model: null, calendar: null };
+const EMPTY: RankerState = { version: 1, lastHash: null, lastRunAt: null, lastModelAt: null, day: null, runsToday: 0, health: {}, notStarted: [], last: null, slackSince: null, errors: {}, planning: null, planTried: null, due: 0, prev: {}, model: null, calendar: null, seen: {}, rankings: [] };
 
 export type RankTrigger = "schedule" | "manual" | "overseer";
 export type RankResult = {
@@ -568,7 +573,11 @@ export class Ranker {
     // The ranker's own job: stored directly (set_priorities without the confirm step), replacing its last ranking.
     if (!dryRun && priorities.length) await this.d.priorities.write(priorities, true);
     const titled = this.titled(priorities, inputs);
-    await save({ lastHash: hash, lastModelAt: at, runsToday: runsToday + 1, notStarted, prev, model: { provider: role.provider, costUsd: cost }, last: last({ ok: true, top: titled[0]?.title ?? null, ...usage }) });
+    // What changed since the last ranking and what this one gave, so a week of them shows which rankings weren't needed.
+    const seen = rankSeen(inputs, JSON.stringify([role.provider, role.model, role.thinking, system]));
+    const first = [...priorities].sort((a, b) => b.score - a.score).slice(0, RANKED_KEPT).map(p => p.workspaceId);
+    const rankings = [...s.rankings, { at, trigger, changed: newParts(s.seen, seen), first }].slice(-RANKINGS_KEPT);
+    await save({ seen, rankings, lastHash: hash, lastModelAt: at, runsToday: runsToday + 1, notStarted, prev, model: { provider: role.provider, costUsd: cost }, last: last({ ok: true, top: titled[0]?.title ?? null, ...usage }) });
     return base({ ok: true, priorities: titled, notStarted, health, healthLine: healthLine(health), costUsd: cost, durationMs, dropped });
   }
 
