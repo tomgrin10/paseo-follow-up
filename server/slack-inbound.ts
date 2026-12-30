@@ -61,6 +61,8 @@ export type SlackInboundOptions = {
    * the clip runs past `transcribeMs` (the download stops; the clip has failed by then).
    */
   transcribe?: (clip: SlackClip, signal: AbortSignal) => Promise<VoiceResult>;
+  /** Somebody draws a card from the text: the Slack plugin is on (docs/channels.md#slack-text). Absent or false: the text is as it always was. */
+  card?: () => Promise<boolean>;
   /** How long one clip may take end to end before it fails and batching goes on (TRANSCRIBE_MAX_MS). */
   transcribeMs?: number;
   write?: (path: string, text: string) => Promise<void>;
@@ -75,7 +77,7 @@ export type SlackInboundOptions = {
 type Target = { kind: "assistant" };
 const ASSISTANT: Target = { kind: "assistant" };
 /** `app` and `dm`: the conversation it came from, so a batch never mixes two apps' messages. */
-type Item = { target: Target; key: string; ts: string; root: string; text: string; at: number; thread?: ThreadContext; kind?: "text" | "voice"; seconds?: number; transcribing?: SlackClip; app?: string | null; dm?: string; forwards?: Forward[]; undelivered?: string[]; /** Its images: still to fetch, then stored. */ fetching?: Picture[]; images?: LineImage[] };
+type Item = { target: Target; key: string; ts: string; root: string; text: string; at: number; thread?: ThreadContext; kind?: "text" | "voice"; seconds?: number; transcribing?: SlackClip; app?: string | null; dm?: string; forwards?: Forward[]; undelivered?: string[]; /** The message's address in Slack, when it is known. */ link?: string; /** Its text says where its words are. Kept, so every try says the same. */ card?: true; /** Its images: still to fetch, then stored. */ fetching?: Picture[]; images?: LineImage[] };
 /** A line to the developer that must not get lost: for this member, in this DM, on this app only. */
 type Note = { key: string; dm: string; root: string; text: string; member: string | null; app: string | null };
 type Batch = { key: string; target: Target; items: Item[] };
@@ -262,7 +264,8 @@ export class SlackInbound {
       if (missing) this.note(s, m.key, m.dm, root, missing);
       if (!text && !clip && !forwards.length && !pictures.length) { await this.save(); return { kind: "nothing" as const }; }
       const thread = this.replyTo(s, root, m.threadTs ? null : text || forwards[0]?.text || "");
-      const item = { ts: m.ts, root, at: m.at, target: ASSISTANT, thread, app: s.app ?? null, dm: m.dm };
+      const card = await this.o.card?.().catch(() => false) ?? false;
+      const item = { ts: m.ts, root, at: m.at, target: ASSISTANT, thread, app: s.app ?? null, dm: m.dm, ...(m.link ? { link: m.link } : {}), ...(card ? { card: true as const } : {}) };
       const extra = undelivered.length ? { undelivered } : {};
       const words = !!text || forwards.length > 0 || pictures.length > 0;
       if (words) for (const [i, p] of parts.entries()) s.items.push({ ...item, key: p.key, text: i ? "" : text, ...(p.forwards.length ? { forwards: p.forwards } : {}), ...(p.fetching ? { fetching: p.fetching } : {}), ...(i ? {} : extra) });
@@ -627,7 +630,7 @@ export class SlackInbound {
       const images = batch.items.flatMap(i => inOrder(i.images));
       if (!(await this.read()).delivered.includes(batch.key)) {
         try {
-          const done = await this.o.deliver(channelInput({ channel: "slack", name: "", items: batch.items.map(i => ({ kind: i.kind ?? "text", text: i.text, at: i.at, ...(i.seconds !== undefined ? { seconds: i.seconds } : {}), ...imageNames(i), ...(i.undelivered ? { undelivered: i.undelivered } : {}), ...(i.thread ? { thread: i.thread } : {}) })) }), batch.key, images.map(({ forward: _, ...ref }) => ref), Math.min(...batch.items.map(i => i.at)));
+          const done = await this.o.deliver(channelInput({ channel: "slack", name: "", items: batch.items.map(i => ({ kind: i.kind ?? "text", text: i.text, at: i.at, ...(i.seconds !== undefined ? { seconds: i.seconds } : {}), ...imageNames(i), ...(i.undelivered ? { undelivered: i.undelivered } : {}), ...(i.thread ? { thread: i.thread } : {}), ...(i.card ? { ts: i.ts, link: i.link ?? null } : {}) })) }), batch.key, images.map(({ forward: _, ...ref }) => ref), Math.min(...batch.items.map(i => i.at)));
           noImages = done?.noImages ?? null;
         } catch (error) {
           this.o.log?.(`slack: delivering a batch failed: ${String((error as Error)?.message ?? error)}`);

@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { Pr, Snapshot } from "../shared/model";
 import { cacheAge } from "../shared/cache-age";
 import type { PluginCallResult } from "./call-plugin";
+import { pluginOn } from "./plugin-list";
 import type { Observation } from "./github";
 
 /**
@@ -219,6 +220,5 @@ function pullOf(value: unknown): unknown {
 
 /** Whether paseo-forgejo is installed and on, from Paseo's plugin list rows; false when the list isn't known. */
 export function forgejoInstalled(rows: readonly { id: string; enabled?: boolean; status?: string }[] | null | undefined): boolean {
-  const row = rows?.find(r => r.id === FORGEJO_PLUGIN_ID);
-  return !!row && row.enabled !== false && (!row.status || ["running", "loaded", "ready"].includes(row.status));
+  return pluginOn(rows, FORGEJO_PLUGIN_ID);
 }

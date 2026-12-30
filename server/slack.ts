@@ -10,7 +10,7 @@ import { LineOwner, type Ownership } from "./line-owner";
 import type { PluginCallResult } from "./call-plugin/index";
 import { SLACK_PLUGIN, slackEditedSchema, slackFileSchema, slackPluginStatusSchema, slackSentSchema, type SlackDelivery, type SlackPluginStatus } from "../shared/slack-line";
 import { slackContent, type SlackContent } from "./slack-content";
-import { redactAll, SlackError, slackApi, worthRetry, SLACK_API, type SlackApi, type SlackAuth, type SlackHistoryMessage } from "./slack-api";
+import { redactAll, SlackError, addressOf, slackApi, slackHome, slackLink, worthRetry, SLACK_API, type SlackApi, type SlackAuth, type SlackHistoryMessage } from "./slack-api";
 import { UnreadableVoice } from "./slack-voice";
 import { collect, PictureRefused } from "./line-images";
 import { TRANSPORT_OFF, type SlackPaste, type SlackStatus } from "../shared/channel";
@@ -65,6 +65,8 @@ type Line = {
   version: 1;
   /** The workspace the bot token belongs to, and the bot user (its own messages are never the developer's). */
   team: { id: string; name: string } | null;
+  /** The workspace's address, for the links to its messages; null until Slack said it. */
+  home: string | null;
   bot: { userId: string; key: string } | null;
   /** The app id Slack's hello carried. */
   app: string | null;
@@ -77,10 +79,10 @@ type Line = {
   used: { hash: string; at: number } | null;
   dropped: { count: number; lastAt: number | null };
 };
-const EMPTY: Line = { version: 1, team: null, bot: null, app: null, user: null, name: null, code: null, used: null, dropped: { count: 0, lastAt: null } };
+const EMPTY: Line = { version: 1, team: null, home: null, bot: null, app: null, user: null, name: null, code: null, used: null, dropped: { count: 0, lastAt: null } };
 
 /** A DM from the developer, as the rest of Follow-up sees it. */
-export type SlackMessage = { channel: "slack"; key: string; dm: string; ts: string; threadTs: string | null; user: string; text: string; at: number; clip?: SlackClip | null } & Partial<Omit<SlackContent, "text">>;
+export type SlackMessage = { channel: "slack"; key: string; dm: string; ts: string; threadTs: string | null; user: string; text: string; at: number; clip?: SlackClip | null; /** Its address in Slack, when it is known. */ link?: string | null } & Partial<Omit<SlackContent, "text">>;
 /** A voice clip attached to the developer's DM: where Slack serves it (with the bot token) and its declared size. */
 export type SlackClip = { id: string; url: string; size: number; mimetype: string; /** Someone else recorded it: its words are theirs, a forwarded message's. */ theirs?: true };
 /**
@@ -108,6 +110,8 @@ export type SlackChannelOptions = {
   ownerDirectory?: string;
   /** Asks the Slack plugin. Used only once the app was moved to it, or a record says it had it. */
   call?: (rpc: string, input: unknown, timeoutMs: number) => Promise<PluginCallResult>;
+  /** The Slack plugin is on and draws a card, which needs the workspace's address. Absent or false: Slack isn't asked for it. */
+  card?: () => Promise<boolean>;
   /** Connected, with an owner record there: read back what came meanwhile. The first event waits until it returns. */
   onGap?: () => Promise<void>;
   /** Whether this worker holds the lock (left out: yes). What is read before that isn't kept: the previous worker may still save. */
@@ -197,7 +201,7 @@ export class SlackChannel {
     this.socket = new SlackSocket({
       token: () => this.token(), may: () => this.may(), journalFile: join(o.directory, JOURNAL_FILE), log: o.log, now: this.now, open: o.open,
       api: token => this.api(token), onEnvelope: envelope => this.handle(envelope), onHeld: () => this.putAside(),
-      onHello: (app, recorded) => { const said = this.hello(app); return recorded ? said.then(() => this.o.onGap?.()) : undefined; }, ...o.socket,
+      onHello: (app, recorded) => { const said = this.hello(app); void this.learnHome(); return recorded ? said.then(() => this.o.onGap?.()) : undefined; }, ...o.socket,
     });
   }
 
@@ -311,7 +315,7 @@ export class SlackChannel {
     }
     if (d.kind === "press") return { press: { channel: "slack", key: d.id, dm: d.dm, ts: d.ts, user, value: d.value } };
     const clip = d.clip?.sources[0] ? { id: d.clip.sources[0].at, url: d.clip.sources[0].at, size: d.clip.bytes, mimetype: d.clip.type, ...(d.clip.theirs ? { theirs: true as const } : {}) } : null;
-    return { message: { channel: "slack", key: `ts:${d.ts}`, dm: d.dm, ts: d.ts, threadTs: d.thread, user, text: d.text, at: Math.round(Number(d.ts) * 1000), forwards: d.forwards, undelivered: d.undelivered, cut: d.cut, pictures: d.pictures, clip } };
+    return { message: { channel: "slack", key: `ts:${d.ts}`, dm: d.dm, ts: d.ts, threadTs: d.thread, user, text: d.text, at: Math.round(Number(d.ts) * 1000), forwards: d.forwards, undelivered: d.undelivered, cut: d.cut, pictures: d.pictures, clip, link: slackLink(d.link) } };
   }
 
   /** The Web API as far as the Slack plugin does it: this line's messages, sent and rewritten there. */
@@ -595,7 +599,7 @@ export class SlackChannel {
     if (!same || l.bot?.key !== appKey(app)) await rm(join(this.o.directory, JOURNAL_FILE), { force: true });
     const member = user ?? (same ? l.user : null);
     const code = member ? null : this.newCode();
-    await this.save({ ...EMPTY, name: l.name, dropped: l.dropped, team: { id: auth.team_id, name: String(auth.team ?? "").slice(0, 80) || auth.team_id },
+    await this.save({ ...EMPTY, name: l.name, dropped: l.dropped, team: { id: auth.team_id, name: String(auth.team ?? "").slice(0, 80) || auth.team_id }, home: slackHome(auth.url) ?? (same ? l.home : null),
       bot: { userId: auth.user_id, key: appKey(app) }, app: appId, user: member, code: code?.kept ?? null });
     this.shown = code?.code ?? null;
     this.pasted = {}; this.botRefused = null; this.undelivered = null; this.answerBy = 0;
@@ -718,6 +722,16 @@ export class SlackChannel {
     await this.locked(async () => { const l = await this.read(); if (l.app !== app) await this.save({ ...l, app }); }).catch(() => undefined);
   }
 
+  /** A line from before the address was kept asks for it once, after connecting; nothing waits for it. Refused: the next connection asks again. */
+  private async learnHome(): Promise<void> {
+    try {
+      const since = this.disconnects, { home, team } = await this.read();
+      if (home || !team || !await this.o.card?.()) return;
+      const auth = await this.withApi(api => api.authTest()), said = slackHome(auth?.url);
+      if (said && auth?.team_id === team.id) await this.locked(async () => { const l = await this.read(); if (since === this.disconnects && l.team?.id === team.id && !l.home) await this.save({ ...l, home: said }); });
+    } catch { /* messages go without a link */ }
+  }
+
   /** A message from the DM's history, by the same rules as one that arrives. */
   readBack(m: SlackHistoryMessage, dm: string): Promise<void> {
     return this.read().then(l => this.handle({ type: "events_api", payload: { team_id: l.team?.id, event_id: `ts:${m.ts}`, event: { ...m, type: "message", channel: dm, channel_type: "im" } } }, true));
@@ -748,7 +762,8 @@ export class SlackChannel {
         if (said === "wrong") return this.drop();
       }
       if (edit || slackSenderIs(sender, line) !== "developer") return this.drop();
-      await this.o.onMessage?.({ channel: "slack", key: String(p.event_id ?? e.ts), dm: String(e.channel), ts: String(e.ts), threadTs: e.thread_ts ? String(e.thread_ts) : null,
+      const link = addressOf(l.home, String(e.channel), String(e.ts), e.thread_ts ? String(e.thread_ts) : null);
+      await this.o.onMessage?.({ channel: "slack", link, key: String(p.event_id ?? e.ts), dm: String(e.channel), ts: String(e.ts), threadTs: e.thread_ts ? String(e.thread_ts) : null,
         user: String(e.user), ...slackContent(e), at: Math.round(Number(e.ts) * 1000) || this.now(), clip: clipOf(e.files, String(e.user)) });
       return;
     }

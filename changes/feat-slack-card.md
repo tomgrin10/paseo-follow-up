@@ -1,0 +1,1 @@
+- What you write to the Assistant from Slack shows in its chat as a card, with your pictures, voice clips and forwarded messages, and a link that opens that very message in Slack. It needs the plugin Paseo for Slack.

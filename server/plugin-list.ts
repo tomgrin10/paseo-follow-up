@@ -8,6 +8,12 @@ export const PLUGIN_LIST_TTL_MS = 300_000;
 /** A row of Paseo's plugin list; each reader narrows it to the fields it reads. */
 export type DaemonPluginRow = { id: string; enabled?: boolean; status?: string; [key: string]: unknown };
 
+/** Whether a plugin is installed and on; false when the list isn't known. */
+export function pluginOn(rows: readonly { id: string; enabled?: boolean; status?: string }[] | null | undefined, id: string): boolean {
+  const row = rows?.find(r => r.id === id);
+  return !!row && row.enabled !== false && (!row.status || ["running", "loaded", "ready"].includes(row.status));
+}
+
 /**
  * The worker's one read of Paseo's plugin list (plugin.list), shared by every reader: the Progress owner check
  * (server/outside-runs), Send to Paseo's setup card, Follow-up's own install row. One cached read with a TTL, and

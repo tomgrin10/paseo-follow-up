@@ -141,7 +141,7 @@ import { AgentActions, AGENT_TOOLS, controlAndSend, type AgentActionDeps, type A
 import { SendToPaseoSetup, installSource, serverIdFrom, CACHE_MS as SEND_CACHE_MS } from "./server/send-to-paseo";
 import { WorksWell, CACHE_MS as WORKS_CACHE_MS } from "./server/works-well";
 import { ListedPlugin } from "./server/listed-plugin";
-import { PluginList, type DaemonPluginRow } from "./server/plugin-list";
+import { PluginList, pluginOn, type DaemonPluginRow } from "./server/plugin-list";
 import { Forgejo, forgejoInstalled, FORGEJO_DETAIL_RPC, FORGEJO_PLUGIN_ID, FORGEJO_TIMEOUT_MS } from "./server/forgejo";
 import type { PluginRow } from "./shared/send-to-paseo";
 import { PaseoGateway, paseoHome, clientEntry, daemonOptions, closeConnections, sessionGuardHolds, sessionGuardOwnsInterruption, compactionJustDelivered } from "./server/daemon";
@@ -2642,6 +2642,11 @@ export default function contribute(host: PluginServerContext) {
   // tokens are kept; its state lives in slack/ and only the line reads it.
   let slackKept: import("./server/slack").SlackChannel | null = null;
   let slackMade: Promise<import("./server/slack").SlackChannel> | null = null;
+  /** The Slack plugin draws a card in the Assistant's chat from the text. A message never waits long to know: then its text is as without it. */
+  const slackCard = async (): Promise<boolean> => {
+    let late: ReturnType<typeof setTimeout> | undefined;
+    try { return await Promise.race([pluginList.read().then(rows => pluginOn(rows, SLACK_PLUGIN)), new Promise<false>(resolve => { late = setTimeout(() => resolve(false), 1_000); })]); } catch { return false; } finally { clearTimeout(late); }
+  };
   const slackChannel = (): Promise<import("./server/slack").SlackChannel> => slackMade ??= import("./server/slack").then(({ SlackChannel, gitFirstName }) => slackKept = new SlackChannel({
     mine: () => lockHeld, directory: join(directory, "slack"), ownerDirectory: join(dirname(directory), "slack-line"), secretsDirectory: join(paseoHome, "secrets"), log: telegramLog,
     onMessage: async m => (await slackInbound()).message(m), onPress: async p => (await slackInbound()).press(p),
@@ -2650,6 +2655,7 @@ export default function contribute(host: PluginServerContext) {
     dm: async () => await slackInboundKept?.dm() ?? null, // a status read never builds the inbound part
     call: (method, input, timeoutMs) => callPlugin(SLACK_PLUGIN, method, input, { timeoutMs }),
     onGap: async () => (await slackHandover()).connected(),
+    card: slackCard,
   }));
   // Voice clips (docs/channels.md#slack-voice): ffmpeg for AAC, checked on first need and kept; a decoder pool of the line's own.
   let slackFfmpegMade: Promise<import("./server/slack-voice").Ffmpeg> | null = null;
@@ -2688,6 +2694,7 @@ export default function contribute(host: PluginServerContext) {
         return transcribeClip(line.download(clip, CLIP_MAX_BYTES, signal), { pool, engine: abortableEngine(voice.engineTranscriber(engineLink, "follow-up-slack", { signal }), signal), ffmpeg: await slackFfmpeg(), directory: join(directory, "slack") });
       },
       deliver: (text, key, images, at) => deliverLine({ kind: "assistant" }, text, key, images, at),
+      card: slackCard,
       decide: {
         press: async (dm, value) => slackDecisionsMade ? (await slackDecisions()).press(dm, value) : null,
         claims: async (dm, threadTs, text) => !!slackDecisionsMade && (await slackDecisions()).claims(dm, threadTs, text),

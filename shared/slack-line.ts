@@ -46,7 +46,7 @@ const sources = lazySchema(() => z.array(z.object({ at: z.string().max(4000), sm
 export const slackInRpc = defineRpc({
   name: "follow.slack-in",
   input: lazySchema(() => z.discriminatedUnion("kind", [
-    z.object({ ...common(), kind: z.literal("message"), thread: ts.nullable(), text: z.string(), late: z.literal(true).optional(), cut: z.number(), undelivered: z.array(z.string()),
+    z.object({ ...common(), kind: z.literal("message"), thread: ts.nullable(), text: z.string(), late: z.literal(true).optional(), link: z.string().nullable().optional(), cut: z.number(), undelivered: z.array(z.string()),
       forwards: z.array(z.object({ by: z.string().nullable(), where: z.string().nullable(), at: z.number().nullable(), text: z.string(), cut: z.number().optional() })),
       pictures: z.array(z.object({ name: z.string(), words: z.string(), bytes: z.number(), type: z.string(), sources, forward: z.number().int().optional() })),
       clip: z.object({ name: z.string(), bytes: z.number(), type: z.string(), sources, theirs: z.literal(true).optional() }).nullable() }),
