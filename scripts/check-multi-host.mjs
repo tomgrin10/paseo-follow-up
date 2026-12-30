@@ -440,7 +440,8 @@ try {
       await step("7d-settings-link-to-a", "Its link, if the hosts differ, opens Agents on host A", async () => followLink(hosts.a));
       // A link counts once: what was picked after it stays when Paseo's header switches the host (client/settings-visit.ts).
       await step("7e-switch-keeps-the-page", "From a link to Agents on host B: Display picked, then host A in Paseo's header, and a reload", async () => {
-        await goSettings(hosts.b.serverId, "agents");
+        // As the app's own links: each press has its number. An address without one opens its page on every load.
+        await page.goto(`${settingsUrl(hosts.b.serverId, "agents")}&param.n=${Date.now()}`); await closeSheets(); await settle(6000);
         await page.getByTestId("follow-up-settings-display").filter({ visible: true }).first().click(); await settle(1500);
         await page.getByTestId("plugin-host-filter-trigger").filter({ visible: true }).first().click({ timeout: 20_000 }); await settle(900);
         await page.getByText(LABEL.a, { exact: true }).filter({ visible: true }).last().click(); await settle(5000);

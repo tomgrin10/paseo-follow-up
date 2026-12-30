@@ -54,7 +54,8 @@ export function SettingsFrame({ theme, compact, category, list, line, onPick, se
 /** Follow-up's settings on Paseo's plugin page: the way to their own page. Version and updates beside it are Paseo's. */
 export function SettingsDoor({ theme, layout, open }: PluginSurfaceProps & { open: () => void }) {
   const tr = useText(); const look = { theme, compact: layout.compact };
-  return <RowsCard theme={theme}>
+  // Paseo puts its own "Details" right under a plugin's settings.
+  return <View style={{ paddingBottom: 20 }}><RowsCard theme={theme}>
     <Row {...look} wide title={tr("settings.navigation.ownPage")} controls={<Button {...look} kind="primary" title={tr("settings.navigation.open")} onPress={open} />} />
-  </RowsCard>;
+  </RowsCard></View>;
 }
