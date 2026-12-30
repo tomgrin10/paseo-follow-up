@@ -40,6 +40,7 @@ import { harness, spawnDaemon } from "./harness.mjs";
 import { harnessEnv, harnessConfig } from "./harness-env.mjs";
 import { PLUGIN_ID as NEW, LEGACY_PLUGIN_ID as OLD, DATA_DIR, LEGACY_DATA_DIR, ENV_PREFIX, LEGACY_ENV_PREFIX, HOOK_MARKER, LEGACY_HOOK_MARKER, invokeSelf } from "../shared/legacy.ts";
 import { launchPersistentContext } from "./harness-browser.mjs";
+import { settingsDoor } from "./settings-page.mjs";
 await harness();
 
 const exec = promisify(execFile);
@@ -221,14 +222,16 @@ async function shotPluginSettings(name, { id = NEW, variants = true } = {}) {
     await page.goto(`http://127.0.0.1:${port}/settings/hosts/${serverId}/plugins/${id}/projects`);
     await page.getByText("Back to plugins", { exact: true }).waitFor({ timeout: 60_000 });
     const title = (await page.getByText(/^(?:\S+ · )?Follow-up$/).first().textContent({ timeout: 30_000 }).catch(() => null))?.trim() ?? null;
-    // General is the screen's first category, open by default on desktop.
-    const line = (await page.getByText(/Follow-up's new plugin id/).first().textContent({ timeout: 30_000 }).catch(() => null))?.trim() ?? null;
+    // From 2.13 the plugin page holds a button to the settings page; the versions before it draw their settings here.
+    const moveLine = () => page.getByText(/Follow-up's new plugin id/).first();
+    if (await settingsDoor(page).or(moveLine()).first().waitFor({ timeout: 30_000 }).then(() => settingsDoor(page).isVisible(), () => false)) await settingsDoor(page).click();
+    // General is the first page, open by default on desktop.
+    const line = (await moveLine().textContent({ timeout: 30_000 }).catch(() => null))?.trim() ?? null;
     await page.mouse.move(0, 0); await page.waitForTimeout(800);
     await page.screenshot({ path: join(shots, `${name}.png`), fullPage: true });
     say(`screenshot ${join(shots, `${name}.png`)}: title ${JSON.stringify(title)}, line ${JSON.stringify(line)}, listed ${JSON.stringify(listed)}`);
     if (!variants) return { title, line, listed };
-    // The same line at phone width (the screen opens on its category list there) and in dark mode.
-    const moveLine = () => page.getByText(/Follow-up's new plugin id/).first();
+    // The same line at phone width (settings open on the list of pages there) and in dark mode.
     await page.setViewportSize({ width: 390, height: 844 }); await page.reload();
     // The phone opens on the category list; General's row is the first.
     const general = page.getByText("General", { exact: true }).filter({ visible: true });

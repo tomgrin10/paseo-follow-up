@@ -80,7 +80,7 @@ async function proxyShots({ shoot, call, cli, home }) {
   /** Settings as the person gets there, from Home: Paseo gives a settings page no browser, Home had one. */
   const settingsFromHome = async page => {
     await openHome(page); await visible(page.getByRole("button", { name: "Follow-up settings", exact: true })).click();
-    await visible(page.getByTestId("plugin-settings-tab-brief")).click(); await card(page).waitFor({ timeout: 60_000 });
+    await visible(page.getByTestId("follow-up-settings-brief")).click(); await card(page).waitFor({ timeout: 60_000 });
   };
   const box = async (page, name) => { const b = await card(page).boundingBox(); console.log(`BOX ${name} ${[b.x, b.y, b.width, b.height].map(Math.round).join(",")}`); };
   /** Something asked the way a real page does: no address, no key, no claude.ai line twice. */

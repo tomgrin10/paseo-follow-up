@@ -3,6 +3,7 @@ import * as fs from "node:fs/promises";
 import { join } from "node:path";
 import { openCatchUp } from "../ui-home.mjs";
 import { openHomeRow } from "../ui-home.mjs";
+import { settingsClip } from "../settings-page.mjs";
 
 /** The screenshot script's helpers and run state (scripts/screenshots.mjs `kit`), set before the scene runs. */
 let kit;
@@ -49,13 +50,9 @@ async function compassShots({ shoot, call, home, seeded }) {
         await head.waitFor();
         await head.evaluate(e => e.scrollIntoView({ block: "start" }));
         await drive?.(page);
-        // The settings tab strip is wider than the column, so opening a tab can leave the page scrolled sideways.
         await head.evaluate(e => { for (let n = e.parentElement; n; n = n.parentElement) n.scrollLeft = 0; });
         await page.waitForTimeout(300);
-        if (viewport.width < 768) return undefined;
-        const back = await page.getByText(/Back to plugins/).first().boundingBox().catch(() => null);
-        const x = back ? Math.max(0, Math.floor(back.x) - 32) : 400;
-        return { x, y: 0, width: viewport.width - x, height: viewport.height };
+        return settingsClip(page, viewport);
       });
     }
   };

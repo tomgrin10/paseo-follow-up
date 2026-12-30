@@ -1,6 +1,7 @@
 // --only compass-suggest: moved from scripts/screenshots.mjs (one file per scene, AGENTS.md "Screenshots and the gallery").
 import * as fs from "node:fs/promises";
 import { join } from "node:path";
+import { settingsClip } from "../settings-page.mjs";
 
 /** The screenshot script's helpers and run state (scripts/screenshots.mjs `kit`), set before the scene runs. */
 let kit;
@@ -87,9 +88,6 @@ async function compassSuggestShots({ shoot, call, home, seeded }) {
     const h = page.getByText("Read again while I work", { exact: true }).first();
     await h.waitFor({ timeout: 30_000 });
     await page.getByText("What decides your order", { exact: true }).first().evaluate(e => e.scrollIntoView({ block: "start" }));
-    if (phone) return undefined;
-    const back = await page.getByText(/Back to plugins/).first().boundingBox().catch(() => null);
-    const x = back ? Math.max(0, Math.floor(back.x) - 32) : 400;
-    return { x, y: 0, width: viewport.width - x, height: viewport.height };
+    return settingsClip(page, viewport);
   });
 }

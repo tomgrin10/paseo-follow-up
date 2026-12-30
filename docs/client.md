@@ -2,7 +2,7 @@
 
 `index.client.tsx` registers everything with Paseo's plugin client:
 
-- **Screens:** the Home screen (`OVERVIEW`) and the settings screen `projects` (plus legacy screen ids, among them
+- **Screens:** the Home screen (`OVERVIEW`) and the settings page (`follow-up-settings`, reached from Paseo's plugin page through its one settings screen `projects`; plus legacy screen ids, among them
   the retired larger view's `LARGE_SCREEN`, which now opens the workspace and its view tab).
 - **Workspace panels:** `PANEL` (`follow-up`, the right side panel) and `VIEW` (`follow-up-view`, the workspace view
   as a main-area tab). Both draw the workspace view (invariant 135).
@@ -194,7 +194,7 @@ still controls focus. `tests/move-testids.test.ts` pins the strings, every rende
 | `client/display.tsx`, `client/button-visibility.ts` | Settings → Display, and button visibility (unknown is not off). `button-visibility.test.mjs` covers the lifecycle. |
 | `client/display-settings.ts` | `useDisplaySettings`: Display for a page of its switches; a save Paseo refused is said in a toast. |
 | `client/display-store.ts` | The Display store: the host's Display values as this client last read them (`displayValues`, `subscribeDisplay`, `useCardsOn` and the other live reads) and the Display document's followers. `contributeDisplay` (`client/display.tsx`) feeds it; it imports no screen, so anything can read it (invariant 357). |
-| `client/settings.tsx`, `client/settings-shell.tsx`, `client/settings-screens.ts` | The settings screens (one per category on Paseo 0.16, one with Follow-up's own tabs on 0.15) and their collapsible sections. |
+| `client/settings.tsx`, `client/settings-page.tsx`, `client/settings-screens.ts`, `client/settings-visit.ts`, `client/settings-shell.tsx` | The settings page: its content per category, its frame (pages on the left; a phone's list) and the button on Paseo's plugin page, its screen and the links into it, which page is open, and the collapsible sections ([Navigation](settings.md#navigation)). |
 | `client/kept-device.ts` | The device settings document `follow-up-words` on Paseo's phone app: the words of a review nobody has yet (invariant 1465.7), through `client/kept.ts`, one save at a time |
 | `client/device-document.ts` | A settings document that stays on this device, where the phone app keeps things: how one is defined and read; used by `client/kept-device.ts`, `client/last-known-device.ts` and `client/view-store.ts`. What phones already hold is written out in `tests/device-documents.test.ts` |
 | `shared/page-storage.ts` | The page's own storage and the tab's, or null where there is none or the browser shuts it off |

@@ -77,6 +77,7 @@ import { harnessEnv, harnessConfig, daemonCrashes } from "./harness-env.mjs";
 import { freePort } from "./free-port.mjs";
 import { launchBrowser } from "./harness-browser.mjs";
 import { homeUrl } from "./ui-home.mjs";
+import { settingsBack, settingsPageUrl } from "./settings-page.mjs";
 import { fakeGithub } from "./fake-github.mjs";
 import { isNodesRead, isPageSearch, nodesReply, rememberSearch } from "./split-search-stub.mjs";
 import { REGISTRY_KEY, registryValue, pageOrigins, followUpHosts, titlesListed } from "./multi-host.mjs";
@@ -412,37 +413,51 @@ try {
   await page.goto(ORIGIN); await closeSheets(); await settle(8000);
   summary.registryAfterLoad = await page.evaluate(key => { try { return JSON.parse(localStorage.getItem(key) ?? "null")?.map(h => ({ serverId: h.serverId, label: h.label, connections: h.connections?.map(c => c.endpoint ?? c.type) })); } catch { return "unreadable"; } }, REGISTRY_KEY);
 
-  // 7. settings-name-their-host (invariant 453): which host a settings screen is for, and the way to the other's.
-  const settingsUrl = (serverId, screen = "projects") => `${ORIGIN}/settings/hosts/${serverId}/plugins/follow-up/${screen}`;
+  // 7. settings-name-their-host (invariant 453): Paseo's header names the host the settings page is for and switches it;
+  // General lists every host, and the other pages speak up only when the hosts aren't the same.
+  const settingsUrl = (serverId, category = "general") => settingsPageUrl(ORIGIN, serverId, category);
+  const settingsAt = async () => ({ onHost: Object.values(hosts).find(h => page.url().includes(h.serverId))?.name ?? null,
+    page: await page.locator('[data-testid^="follow-up-settings-"][aria-current="page"]').filter({ visible: true }).first().or(settingsBack(page)).first().getAttribute("aria-label", { timeout: 10_000 }).catch(() => null) });
   const hostBar = async () => {
     const bar = page.getByTestId("follow-up-settings-host").filter({ visible: true }).first(); // Paseo keeps the screen it left mounted, hidden
     const shown = await bar.isVisible().catch(() => false);
     return { hostBar: shown ? (await bar.innerText()).replace(/\s+/g, " ").trim() : null };
   };
-  const goSettings = async (serverId, screen) => { await page.goto(settingsUrl(serverId, screen)); await closeSheets(); await settle(6000); return { ...(await hostBar()), onHost: Object.values(hosts).find(h => page.url().includes(h.serverId))?.name ?? null }; };
+  const goSettings = async (serverId, screen) => { await page.goto(settingsUrl(serverId, screen)); await closeSheets(); await settle(6000); return { ...(await hostBar()), ...(await settingsAt()) }; };
   // Invariant 481: hosts that keep settings the same show one line and no link (only a host on an older Follow-up keeps
   // its link), so a missing link is the expected state there, recorded rather than failed.
   const followLink = async to => {
     const link = page.getByTestId(`follow-up-settings-host-${to.serverId}`).filter({ visible: true }).first();
     if (!(await link.isVisible().catch(() => false))) return { ...(await hostBar()), link: "none: settings are kept the same on every host (invariant 481)" };
     await link.click({ timeout: 10_000 }); await settle(5000);
-    return { ...(await hostBar()), onHost: Object.values(hosts).find(h => page.url().includes(h.serverId))?.name ?? null, screen: page.url().split("/").pop() };
+    return { ...(await hostBar()), ...(await settingsAt()) };
   };
   const settingsSteps = async () => {
     if (mode === "both") {
-      await step("7a-settings-host-a", "Follow-up settings (General) on host A: names host-a, links to host-b", async () => goSettings(hosts.a.serverId, "projects"));
+      await step("7a-settings-host-a", "Follow-up settings (General) on host A: names host-a, links to host-b", async () => goSettings(hosts.a.serverId, "general"));
       await step("7b-settings-link-to-b", "Its link opens host B's settings", async () => followLink(hosts.b));
-      await step("7c-settings-agents-host-b", "Agents tab on host B: names host-b, links to host-a", async () => goSettings(hosts.b.serverId, "agents"));
-      await step("7d-settings-link-to-a", "Its link opens host A's Agents tab", async () => followLink(hosts.a));
+      await step("7c-settings-agents-host-b", "Agents on host B, reached by a link to it", async () => goSettings(hosts.b.serverId, "agents"));
+      await step("7d-settings-link-to-a", "Its link, if the hosts differ, opens Agents on host A", async () => followLink(hosts.a));
+      // A link counts once: what was picked after it stays when Paseo's header switches the host (client/settings-visit.ts).
+      await step("7e-switch-keeps-the-page", "From a link to Agents on host B: Display picked, then host A in Paseo's header, and a reload", async () => {
+        await goSettings(hosts.b.serverId, "agents");
+        await page.getByTestId("follow-up-settings-display").filter({ visible: true }).first().click(); await settle(1500);
+        await page.getByTestId("plugin-host-filter-trigger").filter({ visible: true }).first().click({ timeout: 20_000 }); await settle(900);
+        await page.getByText(LABEL.a, { exact: true }).filter({ visible: true }).last().click(); await settle(5000);
+        const switched = await settingsAt(); await page.reload(); await settle(6000);
+        const reloaded = await settingsAt();
+        for (const at of [switched, reloaded]) if (at.page !== "Display" || at.onHost !== hosts.a.name) throw new Error(`the settings page moved: ${JSON.stringify({ switched, reloaded })}`);
+        return { ...reloaded, switched };
+      });
     } else {
       const fu = hosts[withFollowUp[0]];
-      await step("7a-settings-one-host", `Follow-up settings on host ${fu.name}, the only host with Follow-up: no host line`, async () => goSettings(fu.serverId, "projects"));
+      await step("7a-settings-one-host", `Follow-up settings on host ${fu.name}, the only host with Follow-up: no host line`, async () => goSettings(fu.serverId, "general"));
     }
     const fu = hosts[withFollowUp[0]];
     for (const [size, viewport] of [["phone", { width: 390, height: 844 }], ["1024", { width: 1024, height: 768 }], ["1440", { width: 1440, height: 1000 }], ["1920", { width: 1920, height: 1080 }], ["2560", { width: 2560, height: 1440 }]]) {
       for (const scheme of ["light", "dark"]) {
         await page.setViewportSize(viewport); await page.emulateMedia({ colorScheme: scheme });
-        await step(`7r-${size}-${scheme}`, `Settings on host ${fu.name} at ${size}, ${scheme}`, async () => goSettings(fu.serverId, "projects"));
+        await step(`7r-${size}-${scheme}`, `Settings on host ${fu.name} at ${size}, ${scheme}`, async () => goSettings(fu.serverId, "general"));
       }
     }
     await page.setViewportSize(VIEWPORT); await page.emulateMedia({ colorScheme: "light" });
@@ -483,7 +498,7 @@ try {
     .map(e => ({ inFollowUpView: !!e.closest('[data-testid="plugin-sidebar-view"]'), inPaseoTree: !!e.closest('[data-testid="sidebar-nav-scroll"]'),
       testIds: (() => { const ids = []; for (let n = e.parentElement; n && ids.length < 6; n = n.parentElement) { const id = n.getAttribute("data-testid"); if (id) ids.push(id); } return ids; })() })));
   const assistantSettings = async serverId => {
-    const r = await goSettings(serverId, "projects");
+    const r = await goSettings(serverId, "general");
     const line = await page.getByTestId("follow-up-settings-assistant").filter({ visible: true }).first().innerText({ timeout: 5000 }).catch(() => null);
     const notice = await page.getByTestId("follow-up-settings-assistant-notice").filter({ visible: true }).first().innerText({ timeout: 2000 }).catch(() => null);
     return { ...r, assistantLine: line, notice };
@@ -574,15 +589,15 @@ try {
   };
   const hostsCardSteps = async () => {
     await bDemo({ version: "2.8.0", installKind: "npm", mode: "notify", phase: { kind: "available", version: "2.8.1", publishedAt: null } });
-    await step("10a-card-ready", "Settings → General on host A: the Hosts card, host-b behind with Update", async () => { const r = await goSettings(hosts.a.serverId, "projects"); await settle(3000); return { ...r, ...(await hostsCard()) }; });
+    await step("10a-card-ready", "Settings → General on host A: the Hosts card, host-b behind with Update", async () => { const r = await goSettings(hosts.a.serverId, "general"); await settle(3000); return { ...r, ...(await hostsCard()) }; });
     for (const [size, viewport] of [["1440", { width: 1440, height: 1000 }], ["2560", { width: 2560, height: 1440 }], ["phone", { width: 390, height: 844 }]]) for (const scheme of ["light", "dark"]) {
       await page.setViewportSize(viewport); await page.emulateMedia({ colorScheme: scheme });
-      await step(`10r-${size}-${scheme}`, `The Hosts card at ${size}, ${scheme}`, async () => { await goSettings(hosts.a.serverId, "projects"); await settle(2000); return hostsCard(); });
+      await step(`10r-${size}-${scheme}`, `The Hosts card at ${size}, ${scheme}`, async () => { await goSettings(hosts.a.serverId, "general"); await settle(2000); return hostsCard(); });
       // The whole page with Updates' fold open, as tall as its scroller: which rows say they are every host's.
       if (scheme === "light" || size === "2560") continue;
       await page.emulateMedia({ colorScheme: "light" });
       await step(`10r-open-${size}`, `General with two hosts, Updates' fold open, at ${size}`, async () => {
-        await goSettings(hosts.a.serverId, "projects"); await settle(2000);
+        await goSettings(hosts.a.serverId, "general"); await settle(2000);
         const fold = page.getByRole("button", { name: / versions · / }).filter({ visible: true }).first();
         if (await fold.getAttribute("aria-expanded") !== "true") await fold.click();
         await page.mouse.move(2, 2); // its tooltip would cover the first row
@@ -593,11 +608,11 @@ try {
     }
     await page.setViewportSize(VIEWPORT); await page.emulateMedia({ colorScheme: "light" });
     await bDemo({ version: "2.8.0", installKind: "npm", mode: "notify", phase: { kind: "waiting", version: "2.8.1", busy: "2 agents are mid-turn", idleAt: null, capAt: "+86400000", capped: false } });
-    await step("10b-card-waiting", "Host B waits for its agents: Update now", async () => { await goSettings(hosts.b.serverId, "projects"); await settle(3000); return hostsCard(); });
+    await step("10b-card-waiting", "Host B waits for its agents: Update now", async () => { await goSettings(hosts.b.serverId, "general"); await settle(3000); return hostsCard(); });
     await step("10c-agent-view", "updates_status's hosts on host A (follow.updates)", async () => ({ hostsOnA: (await call(hosts.a, "follow.updates", {}).catch(e => ({ error: String(e.message) })))?.hosts ?? null }));
     await stopDaemon(hosts.b);
-    await step("10d-card-b-offline", "Host B stopped: its version when last seen", async () => { await goSettings(hosts.a.serverId, "projects"); await settle(4000); return hostsCard(); });
-    for (const scheme of ["light", "dark"]) { await page.emulateMedia({ colorScheme: scheme }); await step(`10r-offline-${scheme}`, `B offline, ${scheme}`, async () => { await goSettings(hosts.a.serverId, "projects"); await settle(2000); return hostsCard(); }); }
+    await step("10d-card-b-offline", "Host B stopped: its version when last seen", async () => { await goSettings(hosts.a.serverId, "general"); await settle(4000); return hostsCard(); });
+    for (const scheme of ["light", "dark"]) { await page.emulateMedia({ colorScheme: scheme }); await step(`10r-offline-${scheme}`, `B offline, ${scheme}`, async () => { await goSettings(hosts.a.serverId, "general"); await settle(2000); return hostsCard(); }); }
     await page.emulateMedia({ colorScheme: "light" });
   };
   // 15. a line is connected on the Assistant's host (invariant 478, docs/channels.md#two-hosts).
@@ -653,10 +668,16 @@ try {
   const reviewersOn = async () => Object.fromEntries(await Promise.all(Object.values(hosts).map(async h => [h.name, (await readJson(h, "reviewers.json"))?.defaults?.map(r => r.login) ?? null])));
   const sameSettingsSteps = async () => {
     const SIZES = [["1440", { width: 1440, height: 1000 }], ["2560", { width: 2560, height: 1440 }], ["phone", { width: 390, height: 844 }]];
-    await step("9a-meeting-settings", "Settings on host A: the hosts differ, so the one-time card asks which to keep", async () => { const r = await goSettings(hosts.a.serverId, "projects"); await settle(4000); return { ...r, ...(await meeting()), reviewers: await reviewersOn(), sync: await syncViews(), app: await appSync() }; });
+    await step("9a-meeting-settings", "Settings on host A: the hosts differ, so the one-time card asks which to keep", async () => { const r = await goSettings(hosts.a.serverId, "general"); await settle(4000); return { ...r, ...(await meeting()), reviewers: await reviewersOn(), sync: await syncViews(), app: await appSync() }; });
+    // Every page says it, not only General; once the hosts are the same, only General still lists them.
+    await step("9a2-meeting-other-pages", "Agents and Display on host A, straight from a link: the same card", async () => {
+      const got = {};
+      for (const id of ["agents", "display"]) { await goSettings(hosts.a.serverId, id); await settle(2000); got[id] = (await meeting()).meetingCard; if (!got[id]) throw new Error(`no card on ${id}`); }
+      return got;
+    });
     await step("9b-meeting-home", "Home on host A: the same card", async () => { await goHome(hosts.a.serverId); return meeting(); });
     await step("9c-meeting-details", "What differs: open by default for three or fewer", async () => {
-      await goSettings(hosts.a.serverId, "projects"); await settle(3000);
+      await goSettings(hosts.a.serverId, "general"); await settle(3000);
       // Three differences or fewer show open; a longer list opens on See what differs.
       const toggle = page.getByTestId("follow-up-settings-meeting-details").filter({ visible: true }).first();
       if (await toggle.isVisible().catch(() => false)) { await toggle.click({ timeout: 10_000 }); await settle(800); }
@@ -664,12 +685,12 @@ try {
     });
     for (const [size, viewport] of SIZES) for (const scheme of ["light", "dark"]) {
       await page.setViewportSize(viewport); await page.emulateMedia({ colorScheme: scheme });
-      await step(`9r-meeting-${size}-${scheme}`, `The card on Settings at ${size}, ${scheme}`, async () => { await goSettings(hosts.a.serverId, "projects"); return meeting(); });
+      await step(`9r-meeting-${size}-${scheme}`, `The card on Settings at ${size}, ${scheme}`, async () => { await goSettings(hosts.a.serverId, "general"); return meeting(); });
       await step(`9r-home-${size}-${scheme}`, `The card on Home at ${size}, ${scheme}`, async () => { await goHome(hosts.a.serverId); return meeting(); });
     }
     await page.setViewportSize(VIEWPORT); await page.emulateMedia({ colorScheme: "light" });
     await step("9d-use-host-b", "Use host-b's: both hosts take B's reviewers and the card leaves", async () => {
-      await goSettings(hosts.a.serverId, "projects"); await settle(3000);
+      await goSettings(hosts.a.serverId, "general"); await settle(3000);
       await page.getByTestId(`follow-up-settings-use-${hosts.b.serverId}`).filter({ visible: true }).first().click({ timeout: 10_000 });
       let reviewers = null;
       for (let i = 0; i < 20; i++) { await settle(1500); reviewers = await reviewersOn(); if (reviewers.a?.[0] === "bob" && reviewers.b?.[0] === "bob") break; }
@@ -677,7 +698,7 @@ try {
     });
     for (const [size, viewport] of SIZES) for (const scheme of ["light", "dark"]) {
       await page.setViewportSize(viewport); await page.emulateMedia({ colorScheme: scheme });
-      await step(`9r-same-${size}-${scheme}`, `Settings once both hosts match, at ${size}, ${scheme}`, async () => { const r = await goSettings(hosts.b.serverId, "projects"); return { ...r, ...(await sameLine()), ...(await meeting()) }; });
+      await step(`9r-same-${size}-${scheme}`, `Settings once both hosts match, at ${size}, ${scheme}`, async () => { const r = await goSettings(hosts.b.serverId, "general"); return { ...r, ...(await sameLine()), ...(await meeting()) }; });
     }
     await page.setViewportSize(VIEWPORT); await page.emulateMedia({ colorScheme: "light" });
   };

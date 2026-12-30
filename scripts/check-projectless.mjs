@@ -20,6 +20,7 @@ import { linkRuntimeDeps } from "./plugin-deps.mjs";
 import { assertNoRealNames } from "./real-names.mjs";
 import { launchBrowser } from "./harness-browser.mjs";
 import { openHome } from "./ui-home.mjs";
+import { settingsPageUrl } from "./settings-page.mjs";
 await harness();
 // The installed Paseo's own client, as the worker uses: an older one can't read a workspace without a project.
 const cliRoot = createRequire(await fs.realpath((await promisify(execFile)("which", ["paseo"])).stdout.trim()));
@@ -80,7 +81,7 @@ async function renders({ api, call, config, agentId }) {
       await goHome(page); await page.getByTestId("plugin-sidebar-view").first().getByText("Pricing questions").first().waitFor();
     });
     await shoot("settings-following-desktop-light", DESKTOP, "light", async page => {
-      await goHome(page); await page.goto(`${ORIGIN}/settings/hosts/${serverId}/plugins/follow-up/agents`);
+      await goHome(page); await page.goto(settingsPageUrl(ORIGIN, serverId, "agents"));
       await page.getByText("No project", { exact: true }).filter({ visible: true }).first().scrollIntoViewIfNeeded();
     });
   } finally { await fs.writeFile(join(out, "projectless.json"), JSON.stringify(shots, null, 2) + "\n"); }
