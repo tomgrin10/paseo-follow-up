@@ -245,6 +245,9 @@ and `noteCard` drive the chat's one-decision card, which is the question block (
 Send; invariant 206). `tests/scene-fixtures.test.ts` pins them to the app's own labels and fails a scene that drives a
 question by a selector the app no longer draws (2026-12-17: seven scenes had rotted that way). Its types are in `scripts/ui-question-card.d.mts`. `scripts/ui-turns.mjs` (`openTurnsFor`) opens a finished turn that Paseo 0.17+ folds behind its summary row ("Collapse turns"), pressing each summary once, before a scene shoots a card inside it.
 
+`scripts/settings-page.mjs` is the same for Follow-up's settings: `gotoSettingsPage` (the kit's `openSettingsAt`) opens the
+page on a category and waits until it stands there, and `settingsClip` crops to it, so Paseo's sidebar stays out.
+
 `scripts/seed-order.mjs` keeps the screenshot seed's clock moving forward (`seed-clock-only-moves-forward`): the seed
 creates its workspaces in `minute` order (`seedOrder`) and sets the daemon clock through `seedClock`, which never moves
 it back (a spec behind the clock is seeded at the clock as it stands, with a log line). The worker ages its caches on
