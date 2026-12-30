@@ -97,13 +97,12 @@ test("the bar draws on a settings screen with two hosts, and its link opens the 
   } finally { mine.remove(); other.remove(); native.refHost.set({ hosts: [], workspaces: [], titles: {} }); }
 });
 
-test("every settings layout draws the bar (Paseo's tabs, 0.15's tabs, the phone list)", () => {
+test("the settings page draws the bar on every page and on the phone's list", () => {
   const src = readFileSync(new URL("../client/settings.tsx", import.meta.url), "utf8");
   const body = src.slice(src.indexOf("export function FollowSettings"));
-  const returns = body.split(/\n  (?:if \([^)]*\) )?return /).slice(1);
-  assert.equal(returns.length, 3, "FollowSettings has three layouts");
-  for (const r of returns) assert.match(r.slice(0, 600), /\{hostBar/, "each layout draws hostBar above its content");
+  assert.equal(body.split(/\n  return </).length - 1, 1, "one layout");
+  assert.match(body, /\n    \{hostBar\}\n    \{open \? content/, "above the page or the list");
   const entry = readFileSync(new URL("../index.client.tsx", import.meta.url), "utf8");
-  assert.match(entry, /settingsCopy=\{settingsCopy\.key\}/, "the settings screen gets this copy's key");
+  assert.match(entry, /settingsCopy=\{settingsCopy\.key\}/, "the settings page gets this copy's key");
   assert.match(entry, /registerSettingsCopy\(/);
 });

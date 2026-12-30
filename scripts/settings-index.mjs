@@ -315,7 +315,6 @@ export function buildSettingsIndex(root = ROOT) {
     return [];
   };
 
-  let settingsFile = null;
   const entries = []; const unread = []; const seen = new Set(); const reached = new Set(); const placed = new Set();
   const where = (file, node) => `${relative(root, file.path)}:${file.sf.getLineAndCharacterOfPosition(node.getStart(file.sf)).line + 1}`;
   const add = entry => {
@@ -366,8 +365,6 @@ export function buildSettingsIndex(root = ROOT) {
     return els.length && els.every(e => tagName(e) === "SettingsSection") ? els[els.length - 1] : null;
   };
   const walk = (file, node, ctx, stack) => {
-    // FollowSettings' `only ? <under Paseo's tabs> : <0.15>`: the tabs' layout is the one indexed.
-    if (ts.isConditionalExpression(node) && file === settingsFile && strip(node.condition).getText(file.sf) === "only") { walk(file, node.whenTrue, ctx, stack); return; }
     const el = ts.isJsxElement(node) ? node.openingElement : ts.isJsxSelfClosingElement(node) ? node : null;
     if (!el) { ts.forEachChild(node, n => walk(file, n, ctx, stack)); return; }
     const tag = tagName(el);
@@ -455,7 +452,6 @@ export function buildSettingsIndex(root = ROOT) {
 
   // The roots: FollowSettings' `content`, one branch per category (`category === "x" ? <X/> : …`, the last one else).
   const settings = load(resolve(root, "client/settings.tsx"));
-  settingsFile = settings;
   const follow = settings.decls.get("FollowSettings");
   let content = null;
   const findContent = n => { if (ts.isVariableDeclaration(n) && n.name.getText() === "content") content = n.initializer; else ts.forEachChild(n, findContent); };
@@ -479,7 +475,6 @@ export function buildSettingsIndex(root = ROOT) {
   categories.push([rest[0], branch]);
   const rootEnv = envFor(settings, follow, null, null);
   for (const [category, node] of categories) {
-    // Under Paseo's tabs some branches pick between two layouts (`only ? … : …`): both are walked, entries dedupe.
     walk(settings, node, { category, section: null, folds: [], env: rootEnv }, new Set());
   }
   for (const t of TABLES) if (!reached.has(t.table)) throw new Error(`settings-index: ${t.drawnBy} no longer draws ${t.table}`);
@@ -488,7 +483,7 @@ export function buildSettingsIndex(root = ROOT) {
   entries.sort((a, b) => order.get(a.category) - order.get(b.category));
   const counts = new Map();
   for (const e of entries) {
-    const base = `${e.category}.${slug(e.section ?? "")}${e.section ? "." : ""}${slug(e.label)}`;
+    const base = `${e.category}.${slug(SECTION_ID[e.section] ?? e.section ?? "")}${e.section ? "." : ""}${slug(e.kind === "section" ? SECTION_ID[e.label] ?? e.label : e.label)}`;
     const n = (counts.get(base) ?? 0) + 1; counts.set(base, n);
     e.id = n > 1 ? `${base}-${n}` : base;
   }
@@ -498,6 +493,8 @@ export function buildSettingsIndex(root = ROOT) {
     unread, loose, categories: ids.map((id, i) => ({ id, title: titles[i] })),
   };
 }
+/** A heading that was renamed: links and agents know its settings by the first name. */
+const SECTION_ID = { "The page": "Pull requests" };
 const slug = s => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "");
 
 export function renderSettingsIndex({ entries, categories }) {

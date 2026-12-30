@@ -16,7 +16,8 @@ const OTHER_LABELS = SETTINGS_INDEX.flatMap(e => [e.label, ...(e.also ?? [])]);
  */
 export const ROOT_ID = "follow-up-settings-body";
 /** What a pick left for the category screen that shows it: that screen mounts after the switch and reveals it. */
-let pending: { entry: SettingEntry; at: number } | null = null;
+type Pending = { entry: SettingEntry; at: number; /** Picked with the keyboard, which goes on from the row. */ focus?: boolean };
+let pending: Pending | null = null;
 const PENDING_MS = 10_000;
 /** The pick waiting for `category`'s screen, if one is (and fresh). */
 export const pendingFor = (category: string | null) => pending && pending.entry.category === category && Date.now() - pending.at <= PENDING_MS ? pending : null;
@@ -34,13 +35,13 @@ export function openSettingAt(id: string, open: (category: SettingsCategory) => 
 }
 
 /** Open every fold the setting sits in (`unfold`: client/fold.tsx's openFold), remember it for its screen, and switch there. */
-export function pickSetting(entry: SettingEntry, open: (category: SettingsCategory) => void, unfold: (id: string) => void) {
+export function pickSetting(entry: SettingEntry, open: (category: SettingsCategory) => void, unfold: (id: string) => void, focus = false) {
   for (const fold of entry.folds) unfold(fold);
-  pending = { entry, at: Date.now() };
+  pending = { entry, at: Date.now(), focus };
   open(entry.category as SettingsCategory);
 }
 
-export type Node = { textContent: string | null; children: ArrayLike<Node>; parentElement: Node | null; closest?(s: string): Node | null; scrollIntoView?(o: object): void; animate?(k: object[], o: object): unknown; querySelectorAll?(s: string): ArrayLike<Node>; getBoundingClientRect?(): { top: number } };
+export type Node = { textContent: string | null; children: ArrayLike<Node>; parentElement: Node | null; closest?(s: string): Node | null; scrollIntoView?(o: object): void; focus?(o: object): void; animate?(k: object[], o: object): unknown; querySelectorAll?(s: string): ArrayLike<Node>; getBoundingClientRect?(): { top: number } };
 export type Doc = { querySelector(s: string): Node | null; querySelectorAll?(s: string): ArrayLike<Node>;
   addEventListener?(type: string, f: () => void, o?: object): void; removeEventListener?(type: string, f: () => void, o?: object): void };
 
@@ -144,6 +145,7 @@ export function revealPending(category: string | null, doc: Doc | undefined, col
   const attempt = () => {
     if (!isPending(p)) return;
     const shown = revealRow(p.entry, doc, colors, tries >= 40);
+    if (shown && p.focus) Array.from(shown.row.querySelectorAll?.('button,input,textarea,a[href],[tabindex="0"]') ?? [])[0]?.focus?.({ preventScroll: true });
     if (shown) { clearPending(p); release = holdReveal(shown.row, shown.root, doc); return; }
     if (++tries > 40) { clearPending(p); return; }
     timer = setTimeout(attempt, 100);

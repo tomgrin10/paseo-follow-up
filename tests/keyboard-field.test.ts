@@ -46,7 +46,7 @@ test("the-keyboard-never-covers-a-field: every screen, panel and settings screen
   // Every registered surface is one of those.
   for (const m of s.matchAll(/client\.(addScreen|addWorkspacePanel)\(\{[^}]*Component: (\w+)/g))
     assert.ok(["Settings", "Overview", "Panel", "ViewTab", "Large", "Prs", "AssistantPanel"].includes(m[2]), `${m[1]} registers ${m[2]}, which isn't in a KeyboardRoom`);
-  assert.match(await read("client/settings-screens.ts"), /createElement\(Screen/, "settings screens render the Settings surface");
+  assert.match(s, /\[OWN_SCREEN, \.\.\.LEGACY_SETTINGS_SCREENS\]\.map\(id => client\.addScreen\(\{[^}]*Component: Settings \}\)/, "the settings page is the Settings surface");
   // The docked pane is a room too: setup draws it in a sheet, outside any surface's room.
   assert.match(await read("client/docked-pane.tsx"), /<KeyboardRoom compact=\{compact\}/);
 });

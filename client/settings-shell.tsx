@@ -30,23 +30,6 @@ export function Disclosure({ id, title, summary, defaultOpen, theme, compact, ch
   </View>;
 }
 
-/** Desktop: one row of tabs under the host's own settings nav (a second rail would squeeze the cards). */
-export function CategoryTabs({ value, onChange, theme }: { value: SettingsCategory; onChange: (id: SettingsCategory) => void; theme: Theme }) {
-  const c = theme.colors;
-  return <View accessibilityRole="tablist" style={{ flexDirection: "row", gap: 4, borderBottomWidth: 1, borderBottomColor: c.border, backgroundColor: c.surface0 }}>
-    {SETTINGS_CATEGORIES.map(cat => {
-      const active = cat.id === value;
-      return <Pressable key={cat.id} accessibilityRole="tab" accessibilityState={{ selected: active }} aria-selected={active} onPress={() => onChange(cat.id)}
-        style={state => ({ flexDirection: "row", alignItems: "center", gap: 6, height: 36, paddingHorizontal: 10, marginBottom: -1, borderBottomWidth: 2,
-          borderBottomColor: active ? c.foreground : "transparent", borderTopLeftRadius: 6, borderTopRightRadius: 6,
-          backgroundColor: !active && (state as { hovered?: boolean }).hovered ? c.surface1 : "transparent" })}>
-        <Icon name={cat.icon} size={14} color={active ? c.foreground : c.foregroundMuted} />
-        <Text style={{ color: active ? c.foreground : c.foregroundMuted, fontSize: 13, lineHeight: 18, fontWeight: active ? "600" : "400" }}>{cat.title}</Text>
-      </Pressable>;
-    })}
-  </View>;
-}
-
 /** Phone: the category list. Each row's line comes from data already loaded, else a fixed description; it fetches nothing. */
 export function CategoryList({ onOpen, summaries, theme }: { onOpen: (id: SettingsCategory) => void; summaries: Partial<Record<SettingsCategory, string | null>>; theme: Theme }) {
   const c = theme.colors; const t = text(c, true);
