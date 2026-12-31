@@ -82,7 +82,7 @@ async function world(t: TestContext, o: { threads?: number; config?: ReturnType<
   const questions = async () => holderOf(await store.snapshot(), at)!.questions as Question[], open = async () => (await questions()).filter(isOpen);
   const card = async () => { const all = await open(); assert.equal(all.length, 1, `one card, not ${all.map(q => q.title).join(" / ")}`); return all[0]!; };
   const press = async (id: string, choice = "A", more?: string, images = 0) => {
-    const due = await store.mutateWorkspace(at, x => { developerAnswer(x, id, choice, more, "send", w.now, DEVELOPER, { ...(images ? { images } : {}), shown: { starts: startsOf(x.questions.find(q => q.id === id)!, choice), whole: true } }); if (images) x.questions.find(q => q.id === id)!.answer!.images = [{ id: "picture-1", mimeType: "image/png", bytes: 1, name: "a.png" }]; return actsOf(x.questions.find(q => q.id === id)!).some(a => a.state === "due"); });
+    const due = await store.mutateWorkspace(at, x => { developerAnswer(x, id, choice, more, "send", w.now, DEVELOPER, { ...(images ? { images: [{ id: "picture-1", mimeType: "image/png", bytes: 1, name: "a.png" }] } : {}), shown: { starts: startsOf(x.questions.find(q => q.id === id)!, choice), whole: true } }); return actsOf(x.questions.find(q => q.id === id)!).some(a => a.state === "due"); });
     if (due) { await runner.run(id); await runner.settle(); }
     await answers.answered(at);
   };
@@ -548,6 +548,30 @@ test("after a not now, a comment that was edited asks again, as a new one does",
   const c = f.w.threads.get("T1")!.comments[0]!; f.w.now += 5_000; c.edited = f.w.now; await f.observe();
   assert.equal(reviewAsks((await f.pull()).snapshot!), true, "it is the agent's again");
   assert.equal((await f.reply("T1", "That too.")).prepared, true, "so it may answer it");
+});
+
+test("after a Dismiss, a comment that was edited asks again at once, and Undo still brings the dismissed answer back whole", async t => {
+  const start = async () => {
+    const f = await world(t, { threads: 1 }); await f.reply("T1"); await f.end(); const q = await f.card();
+    await f.store.mutateWorkspace("workspace", x => { dismissQuestion(x, q.id, DEVELOPER, f.w.now); });
+    assert.match((await f.reply("T1", "Again.")).why!, /already said not now/, "nothing changed there yet");
+    f.w.now += 5_000; f.w.threads.get("T1")!.comments[0]!.edited = f.w.now;
+    assert.equal((await f.reply("T1", "That too.")).prepared, true); await f.end();
+    const next = await f.card(); assert.match(text(next), /That too\./); assert.doesNotMatch(text(next), /Renamed T1/);
+    return { f, q, next, undo: () => f.store.mutateWorkspace("workspace", x => { undoDismiss(x, q.id); }) };
+  };
+  const a = await start(); await a.undo();
+  assert.match(text((await a.f.open()).find(x => x.id === a.q.id)!), /Renamed T1\./);
+  await a.f.press(a.q.id); await a.f.press(a.next.id);
+  assert.deepEqual(a.f.w.sent, ["T1: Renamed T1."], "one answer in the thread, whichever cards are pressed");
+  const b = await start(); await b.undo(); await b.f.end();
+  assert.equal((await b.f.card()).id, b.next.id, "one card again: the newer answer stands"); await b.f.press(b.next.id);
+  assert.deepEqual(b.f.w.sent, ["T1: That too."]);
+  const c = await start(); c.f.w.now += UNDO_MS; await c.f.answers().pass();
+  assert.doesNotMatch(await c.f.file(), /Renamed T1/, "its minute is over"); assert.equal((await c.f.card()).id, c.next.id); await c.f.press(c.next.id);
+  assert.deepEqual(c.f.w.sent, ["T1: That too."]);
+  const d = await start(); await d.f.store.mutateWorkspace("workspace", x => { dismissQuestion(x, d.next.id, DEVELOPER, d.f.w.now); });
+  assert.match((await d.f.reply("T1", "Once more.")).why!, /already said not now/); await d.f.end(); assert.deepEqual(await d.f.open(), []);
 });
 
 test("an answer the agent changed between the press and its turn isn't sent, and the new one comes on a card", async t => {

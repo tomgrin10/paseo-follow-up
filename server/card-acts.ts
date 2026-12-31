@@ -58,6 +58,15 @@ export const sameStep = (a: Pick<FrozenAct, "items">, b: Pick<FrozenAct, "items"
   const of = (x: Pick<FrozenAct, "items">) => JSON.stringify(x.items.map(i => [i.key.toLowerCase(), i.name]).sort());
   return of(a) === of(b);
 };
+/**
+ * The newest thing the developer decided about a step, when that was a no: a card they answered so, or removed. A card
+ * that closed by itself (the pull request is over, another took its place) decided nothing.
+ */
+export function refusedLast(cards: readonly Question[]): Question | null {
+  const when = (q: Question) => q.answer ? Date.parse(q.answer.at) : isDismissed(q) ? Date.parse(q.closed!.at) : null;
+  const last = cards.filter(q => when(q) !== null).reduce<Question | null>((a, q) => a && when(a)! > when(q)! ? a : q, null);
+  return last && (!last.answer || (last.answer.choice !== "A" && !(last.answer.choice === "C" && last.options.some(o => o.always)))) ? last : null;
+}
 export const ONLY_THEIR_PRESS = (id: string) => `${id} is Follow-up's own card for a step on a pull request: only the developer's press counts on it, and it closes by itself when the pull request does. Leave it.`;
 /** Said when such a card is made: a second ask beside it would be two for one press. */
 export const CARD_IS_THE_ASK = "That card is the ask: don't ask for the press again, in needs_you or in the chat.";

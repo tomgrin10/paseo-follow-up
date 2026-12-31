@@ -14,6 +14,7 @@ import { ASSISTANT_KEY, blockedOnDeveloper, type Workspace } from "../shared/mod
 import { followUpObligations } from "../shared/follow-up";
 import { resolveTask } from "../shared/task-dup";
 import { clipText } from "../shared/clip-text";
+import type { ImageRef } from "../shared/images";
 import { linksFor, pointsAtLinks, pointsOutside } from "../shared/points-at";
 import { ASK_LINKS_MAX, askLinksFor, linksStillAsked, type AskLink } from "../shared/ask-links";
 import { checkedText } from "../shared/ask-text";
@@ -309,7 +310,7 @@ export function developerAnswer(w: Workspace, id: string, choice: string, words:
   /** What the surface showed of the picked option's starts: one that starts anything else now is refused (a-press-runs-its-plan). */
   shown?: Shown;
   /** Pictures sent with it: they add to the pick as a note does (a-press-runs-its-plan). */
-  images?: number } = {}): Question {
+  images?: readonly ImageRef[] } = {}): Question {
   const q = w.questions.find(q => q.id === id);
   if (!q) throw new Error(`No question ${id} in this workspace.`);
   if (isDismissed(q)) throw new Error(`${id} was dismissed, so nothing was sent.`);
@@ -338,10 +339,10 @@ export function developerAnswer(w: Workspace, id: string, choice: string, words:
   }
   choice = normalChoice(choice);
   if (!validChoice(q, choice, words)) throw new Error(choiceError(q, choice));
-  const bare = !words?.trim() && !opts.images;
+  const bare = !words?.trim() && !opts.images?.length;
   if (actor.kind === "developer" && action === "send") onlyWhatItShowed(q, choice, opts.shown, bare);
   // An agent answering for the developer (answer_question) is recorded as that agent, never as the developer.
-  q.answer = { choice, ...(words?.trim() ? { words: words.trim() } : {}), at, ...(actor.kind === "agent" ? { by: "agent" as const, agentId: actor.agentId, agentTitle: actor.title } : { by: "developer" as const }),
+  q.answer = { choice, ...(words?.trim() ? { words: words.trim() } : {}), ...(opts.images?.length ? { images: [...opts.images] } : {}), at, ...(actor.kind === "agent" ? { by: "agent" as const, agentId: actor.agentId, agentTitle: actor.title } : { by: "developer" as const }),
     delivery: { state: "sending", to: null, messageId: randomUUID(), at, reason: null } };
   // a-press-runs-its-plan: in the same write as the answer, so a press is never recorded without its start.
   // a-press-is-remembered: from here on, what is started on this answer is kept; one without it can't be remembered.

@@ -158,6 +158,25 @@ test("a read of a thread that ends after a write on it doesn't bring the older s
   assert.equal((await inbox.detail(KEY)).threads.find(x => x.id === "PRRT_one")!.resolved, true);
 });
 
+test("of two reads of a thread at once, the one that began first never replaces what the later one brought", async t => {
+  const dir = await tempDir(t, "pr-threads-"), calls: Call[] = [], d = deps({ dir, calls }), kept = d.repoApi.graphql, answer: ((resolved: boolean) => void)[] = [];
+  d.repoApi = checkedApi({ ...d.repoApi, graphql: async (...a: Parameters<typeof kept>) => {
+    if (!a[1].includes("nodes(ids:")) return kept(...a);
+    const resolved = await new Promise<boolean>(r => { answer.push(r); });
+    return { data: { repository: { pullRequest: { state: "OPEN" } }, nodes: [{ id: "PRRT_one", isResolved: resolved, viewerCanReply: true, viewerCanResolve: true, comments: { nodes: [] } }] } };
+  } } as typeof d.repoApi);
+  const inbox = trackPersistence(dir, new PrInbox(d)), now = async () => (await inbox.detail(KEY)).threads.find(x => x.id === "PRRT_one")!.resolved; await inbox.detail(KEY);
+  const two = async () => { answer.length = 0; const first = inbox.threadTails(KEY, ["PRRT_one"]); await until(() => answer.length === 1, "the first read is on its way"); const second = inbox.threadTails(KEY, ["PRRT_one"]); await until(() => answer.length === 2, "the second one too"); return [first, second] as const; };
+  const [first, second] = await two();
+  answer[1]!(false); await second; answer[0]!(true); await first;
+  assert.equal(await now(), false, "somebody reopened it, and the later read saw that");
+  await inbox.threadAct(KEY, "PRRT_one", "resolve", undefined, DEVELOPER);
+  assert.match(calls.at(-1)!.query, /resolveReviewThread/, "so GitHub is told");
+  const [third, fourth] = await two();
+  answer[0]!(true); await third; answer[1]!(false); await fourth;
+  assert.equal(await now(), false, "in their own order the later one counts too");
+});
+
 test("a-thread-write-names-a-thread-it-read: an agent's write is planned first and follows Review comments", async t => {
   const dir = await tempDir(t, "pr-threads-");
   const calls: Call[] = [];

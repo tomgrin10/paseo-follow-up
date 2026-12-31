@@ -6,6 +6,7 @@ import { existsSync, realpathSync } from "node:fs";
 import { readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { actsOf } from "../server/card-acts";
 import { CardActs } from "../server/card-runner";
 import { allowSaid, PrShellGuard, shellAct, ShellFacts, type FactDeps, type PrFact } from "../server/pr-shell-guard";
 import { SHELL_STEP, stepAct, StepGate, stepSaid, type StepArgs, type StepContext } from "../server/pr-steps-gate";
@@ -265,6 +266,18 @@ test("a card answered in the developer's own words: the other one says to read t
   assert.equal(await told(g, "Q3"), READ);
 });
 
+test("a picture without words is an answer of its own too: nothing says that its card came to nothing", async t => {
+  const READ = "The developer answered Q2 in their own words: read that first, and run your command again only if it says so.";
+  const picture = (f: Awaited<ReturnType<typeof world>>, id: string) => f.store.mutateWorkspace("workspace", x => { developerAnswer(x, id, "A", undefined, "send", clock, DEVELOPER, { images: [{ id: "picture-1", mimeType: "image/png", bytes: 1, name: "a.png" }] }); });
+  const f = await world(t);
+  await f.run(BOTH); await picture(f, "Q2"); await f.press("Q1");
+  assert.equal(await told(f, "Q1"), READ);
+  const g = await world(t);
+  await g.run(BOTH); await g.press("Q1"); await picture(g, "Q2");
+  const q = (await g.questions())[1]!;
+  assert.deepEqual([q.answer?.images?.length, q.together?.said], [1, undefined], "the agent gets the picture, not that the command can't run");
+});
+
 /** What tells the waiting agents, with a queue that takes a key once, and its clock. `start` is a worker that starts again. */
 function telling(f: Awaited<ReturnType<typeof world>>) {
   const sent: { key: string; agent: string; text: string }[] = [], taken = new Set<string>(), at = { now: clock }, logs: string[] = [];
@@ -413,6 +426,29 @@ test("the command runs again while a press fails for good: only that news stays"
   assert.ok((await told(f, "Q1"))!.endsWith(cant("Q1 came to nothing")));
   await tell.pass(GONE_MS); await tell.pass(GONE_MS);
   assert.equal(tell.sent.length, 0);
+});
+
+test("the command runs again while a press fails, and the developer refuses that card: it isn't offered once more, and Undo brings it back", async t => {
+  for (const how of ["removed", "not now"] as const) for (const breaks of [false, true]) {
+    const at = `${how}, ${breaks ? "broke off" : "failed"}`, f = await world(t), real = f.facts.number.bind(f.facts), command = breaks ? "gh pr ready 1 && gh pr comment 1 -b x" : TWO; let first = true;
+    const again = async () => { await f.run(command); await f.store.mutateWorkspace("workspace", w => { if (how === "removed") dismissQuestion(w, "Q3", DEVELOPER, clock + 1_000); else developerAnswer(w, "Q3", "B", undefined, "send", clock + 1_000); }); };
+    await f.run(command); await f.press("Q2");
+    if (breaks) f.w.during = async () => { f.w.during = null; await again(); throw new Error("The line dropped."); };
+    else f.facts.number = async (repo, n) => { const pr = await real(repo, n); if (!pr || !first) return pr; first = false; await again(); return { ...pr, open: false }; };
+    await f.press("Q1");
+    assert.deepEqual((await open(f)).map(q => q.title), [], at);
+    const said = (await told(f, "Q1"))!;
+    assert.ok(said.endsWith(cant("Q1 came to nothing")), at); assert.doesNotMatch(said, /new card/, at);
+    if (how === "removed") { await f.store.mutateWorkspace("workspace", w => { undoDismiss(w, "Q3"); }); assert.deepEqual((await open(f)).map(q => [q.id, q.title, actsOf(q).every(a => a.state === "held")]), [["Q3", breaks ? "Mark example/app#1 ready for review?" : "Close example/app#1?", true]], at); }
+  }
+});
+
+test("a card for the same step that was removed before the press says nothing about it: what fails is offered again", async t => {
+  const f = await world(t);
+  await f.run(TWO); await f.press("Q2"); fails(f, true);
+  await f.store.mutateWorkspace("workspace", w => { w.questions.push({ ...structuredClone(w.questions[0]!), id: "Q9" }); dismissQuestion(w, "Q9", DEVELOPER, clock - 1_000); });
+  await f.press("Q1");
+  assert.match((await told(f, "Q1"))!, /The developer has a new card about it, /);
 });
 
 test("a press that fails leaves another agent's card for the same step alone", async t => {

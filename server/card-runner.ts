@@ -3,7 +3,7 @@ import { clipText } from "../shared/clip-text";
 import { andList } from "../shared/dispatch";
 import { ASSISTANT_KEY, holderOf, type State, type Workspace } from "../shared/model";
 import { isOpen, closeAsk, nextQuestionId, QUESTION_ASK_TITLE_MAX, questionTitle, type Question } from "../shared/questions";
-import { actOption, actsOf, clash, isActing, isStepCard, ON_A_CARD, sameStep, OFF_CARD, shownBy, type ActItem, type CardAct, type CardTool, type CardWorld, type FrozenAct, type Said } from "./card-acts";
+import { actOption, actsOf, clash, isActing, isStepCard, ON_A_CARD, refusedLast, sameStep, OFF_CARD, shownBy, type ActItem, type CardAct, type CardTool, type CardWorld, type FrozenAct, type Said } from "./card-acts";
 
 import { withPlans, type FrozenPlan } from "./held-plans";
 import { askedAgain, commandLine, nothingCame } from "./step-cards-together";
@@ -206,10 +206,14 @@ export class CardActs {
     const made = await this.d.store.mutateWorkspace(this.at, w => {
       const q = w.questions.find(q => q.id === id);
       if (!q?.answer || !isActing(q)) return null;
-      const at = new Date(this.now()).toISOString(), lost = over.some(o => o.end.lost.length), next = again.length ? retryCard(w, q, over, again.flatMap(x => x.fresh ? [x.fresh] : []), again.every(x => x.fresh), lost, at, over.some(o => o.a.tool === "pr_step")) : null;
+      const at = new Date(this.now()).toISOString(), lost = over.some(o => o.end.lost.length), step = over.filter(o => o.a.tool === "pr_step");
+      const same = (x: Question) => actsOf(x).some(b => step.some(({ a, end }) => sameStep(a, b) || sameStep({ items: a.items.filter(i => !end.done.includes(i.key)) }, b)));
+      // Asked again while this ran, and the developer said no to that card or removed it: that is the newer decision, so it isn't offered once more. That card stays as it is, for Undo.
+      const no = !!step.length && !!refusedLast(w.questions.filter(x => x.id === q.id || (isStepCard(x) && same(x))));
+      const next = again.length && !no ? retryCard(w, q, over, again.flatMap(x => x.fresh ? [x.fresh] : []), again.every(x => x.fresh), lost, at, over.some(o => o.a.tool === "pr_step")) : null;
       // Asked again while this ran: that card knows nothing of this press, so it goes, and one card says all of it.
-      const step = over.filter(o => o.a.tool === "pr_step"), whole = over.every(o => o.end.done.length === o.a.items.length);
-      if (step.length) askedAgain(w, q, x => x.askedBy === q.askedBy && actsOf(x).some(b => step.some(({ a, end }) => sameStep(a, b) || sameStep({ items: a.items.filter(i => !end.done.includes(i.key)) }, b)) || (next ? actsOf(next) : []).some(a => sameStep(a, b))), { at, reason: `${next?.id ?? q.id} took its place.` });
+      const whole = over.every(o => o.end.done.length === o.a.items.length);
+      if (step.length) askedAgain(w, q, x => x.askedBy === q.askedBy && (same(x) || actsOf(x).some(b => (next ? actsOf(next) : []).some(a => sameStep(a, b)))), { at, reason: `${next?.id ?? q.id} took its place.` });
       if (next) w.questions.push(next);
       const fell = isStepCard(q) && !whole ? nothingCame(w, q, next) : null;
       const card = next ? ` The developer has a new card about it, ${next.id}.` : "";

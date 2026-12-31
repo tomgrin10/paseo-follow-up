@@ -1950,9 +1950,9 @@ export class PrInbox {
     this.tailReads.add(written);
     try { return await this.readTails(key, ids, written); } finally { this.tailReads.delete(written); }
   }
-  /** The reads of threads on their way, each with the threads a write went to meanwhile: what it says of those may be older. */
+  /** The reads of threads on their way, in the order they began, each with the threads a write or a later read went over meanwhile: what it says of those may be older. */
   private tailReads = new Set<Set<string>>();
-  private async readTails(key: string, ids: readonly string[], written: ReadonlySet<string>): Promise<Tails> {
+  private async readTails(key: string, ids: readonly string[], written: Set<string>): Promise<Tails> {
     const { repo, number } = parsePrKey(key)!;
     if (forgeOf(repo) !== "github") throw new Error("Follow-up can't answer review comments on GitLab.");
     const [owner, name] = repo.split("/"), threads: [string, ThreadTail][] = [];
@@ -1967,6 +1967,8 @@ export class PrInbox {
     }
     // What the kept read says of them follows, so a write after this one goes by the thread as it is now.
     const kept = this.details.get(key), fresh = new Map(threads);
+    // A read that began before this one and ends after it says nothing newer.
+    for (const before of this.tailReads) { if (before === written) break; for (const id of fresh.keys()) before.add(id); }
     if (kept) kept.value = { ...kept.value, threads: kept.value.threads.map(t => { const now = written.has(t.id) ? undefined : fresh.get(t.id); return now ? { ...t, resolved: now.resolved, canReply: now.canReply, canResolve: now.canResolve } : t; }) };
     return { open: open === true, threads: fresh };
   }

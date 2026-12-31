@@ -1,0 +1,3 @@
+- Known limits of the last beta, now fixed: some commands with a step on a pull request ran without a check, and a card could name another pull request than the one the command changes. Now it is checked, or the agent is asked for the number.
+- Refuse or remove a step's card while your press on the same step still runs, and it isn't offered again when that press fails. An answer with only a picture now counts as your own words, so the agent reads it first.
+- After you dismiss prepared answers, a comment that is edited can be answered again right away, and Undo still brings the dismissed answers back.

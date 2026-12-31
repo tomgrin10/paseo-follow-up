@@ -501,7 +501,7 @@ instructions say the same whatever the setting (invariant `answers-wait-on-one-c
   the answer is never sent again by itself. From two minutes after the press the agent may prepare another for that thread,
   and the thread, read then, says whether the first one went.
 - **Not now**, or Dismiss: the texts are deleted, and the thread isn't asked about again until somebody writes in it or edits
-  its newest comment. Dismiss keeps them for one minute, so Undo brings the card back whole; after that Undo says that they
+  its newest comment. Dismiss keeps them for one minute, so Undo brings the card back whole, also when the comment was edited meanwhile and a newer answer stands beside it; after that Undo says that they
   are gone. Words or a picture added to the press send nothing: the agent reads them and prepares its answers again.
 - **No repair, and not finished** (invariant `a-prepared-answer-is-no-repair`): a thread whose answer waits or was turned
   down is no repair for the agent until somebody writes in it (`held`, `shared/pr-ownership.ts`). The pull request still
@@ -530,6 +530,8 @@ step in it passes the same gate, with the same settings, words and cards.
   finds the repository and the pull request (its number, or the branch's; a branch of somebody's fork, `owner:branch`, is
   asked of GitHub), and asks `StepGate`. Several steps in one command: one that may not run stops the whole command, the
   answer names it, and nobody's word is used up. Every address of a `curl` command is checked, also behind `--next`.
+  A number that the command looks up belongs to the folder the lookup ran in: in any other folder the pull request can't be
+  told, and the agent is asked for the plain number.
 - **An answer on a review comment** goes out from the shell only where the developer picked that agents reply, on their own
   pull request. Any other is sent to `pr_reply` and `pr_resolve`, which send it on the developer's word or keep it for
   [the card](#answers-on-review-comments).

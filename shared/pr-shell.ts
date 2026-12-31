@@ -43,12 +43,14 @@ const MAX_TEXT = 70_000, MAX_RAW = 400_000, MAX_VALUE = 10_000, MAX_DEPTH = 4, M
 // Inside a word: a variable or a `$(...)` that is still to be filled in, a heredoc's text, "the pull request of the branch
 // here" (and when that was asked), the folder the command starts in, and the top of the repository here.
 const OPEN = "\u0001", CLOSE = "\u0002", DOC = "\u0003", SAME = "\u0004", START = "\u0005", WHEN = "\u0007";
+/** As SAME, in a text that another shell reads: it was asked before that shell began. */
+const ASKED = "\u000e";
 /** In a step's `dir`: the top of the repository of the folder before it, as a folder of its own. */
 export const TOP = "\u0006";
 /** Behind a word that is one variable without quotes: the shell makes several words of its value. */
 const SPLIT = "\u0008";
 /** The text can't hold our own marks. */
-const MARKS = /[\u0001-\u0008]/g;
+const MARKS = /[\u0001-\u0008\u000e]/g;
 const HOLE = /\u0001([^\u0002]*)\u0002/g;
 const unread = (w: string) => w.includes(OPEN);
 /** `$(gh pr view --json number -q .number)`: the number of the current branch's pull request, or of the one it names. In a repository that is named it is any number. */
@@ -280,7 +282,7 @@ function split(text: string, docs: string[], depth: number, lost: Lost): Item[] 
     if (c === "$" && text[i + 1] === "'") {
       const from = i + 2;
       for (i = from; i < n && text[i] !== "'";) i += text[i] === "\\" ? 2 : 1;
-      w = (w ?? "") + text.slice(from, i++).replace(/\\(x[\da-fA-F]{1,2}|u[\da-fA-F]{1,4}|U[\da-fA-F]{1,6}|[0-7]{1,3}|[\s\S])/g, (_, e: string) => e === "n" ? "\n" : e === "t" ? "\t" : /[\\'"?]/.test(e) ? e : /^(?:[xuU].|\d)/.test(e) ? letter(/^\d/.test(e) ? parseInt(e, 8) : parseInt(e.slice(1), 16)) : `\\${e}`); continue;
+      w = (w ?? "") + text.slice(from, i++).replace(/\\(x[\da-fA-F]{1,2}|u[\da-fA-F]{1,4}|U[\da-fA-F]{1,6}|[0-7]{1,3}|[\s\S])/g, (_, e: string) => e === "n" ? "\n" : e === "t" ? "\t" : /[\\'"?]/.test(e) ? e : /^(?:[xuU].|[0-7])/.test(e) ? letter(/^[0-7]/.test(e) ? parseInt(e, 8) : parseInt(e.slice(1), 16)) : `\\${e}`); continue;
     }
     if (c === "$" && text[i + 1] === '"') { i++; continue; }
     if (c === "$" || c === "`") { const f = fill(false); if (w === null && /^\u0001\w+\u0002$/.test(f)) bare = f; w = (w ?? "") + f; continue; }
@@ -804,6 +806,7 @@ class Place {
   /** `away`: on another computer, whose folders nobody here knows. */ constructor(readonly away = false) { this.dir = away ? "unknown" : null; }
   /** The branch a folder is on after what ran before, by folder; "": where the command starts. */ private moved = new Map<string, ShellPr>();
   /** Goes up with every change of a branch. */ moves = 0;
+  /** `now()` when the text that is being read was handed to its shell. */ handed: string | null = null;
   /** The current branch in a folder, as the text says it; "current": the one the folder is on now. */
   on(dir: string | null): ShellPr {
     const own = this.moved.get(same(dir));
@@ -925,6 +928,8 @@ function loopSets(items: readonly Item[], from: number): { names: Set<string>; m
  */
 function filledBefore(text: string, own: Iterable<string>): string {
   const names = new Set([...own, ...[...text.matchAll(/\b(?:(\w+)\+?=|for\s+(\w+))/g)].map(m => m[1] ?? m[2]!)]);
+  // What it looks up is looked up by the outer shell too.
+  text = text.replace(/\\[\s\S]|\$\(([^()]*)\)|`([^`]*)`/g, (all, a: string | undefined, b: string | undefined) => { const it = inPlace(a ?? b ?? ""); return it.startsWith(SAME) ? ASKED + it.slice(SAME.length) : all; });
   return names.size ? text.replace(/\\[\s\S]|\$(\{?)(\w+)/g, (all, brace: string | undefined, name: string) => name && names.has(name) ? `$${brace}__outer_${name}` : all) : text;
 }
 /** What a shell runs of its arguments: the text behind -c, or the heredoc it reads when it has no script. `filled`: the shell before it fills in this one's variables. */
@@ -977,8 +982,9 @@ function walk(text: string, scope: Scope, depth: number, lost: Lost): ShellStep[
   const whole = () => all ??= graphql([...items.filter(x => typeof x !== "string").flat(), ...docs, ...outside.flatMap(v => v ?? [])]);
   const go = (to: string | null) => { place.dir = place.away ? "unknown" : to; scope.set("PWD", [place.written()]); };
   /** What `$(gh pr view ...)` was asked for holds only while the folder and its branch are the same. */
-  const fresh = (w: string) => w.replace(/\u0004([^\u0007]*)(\u0007[^|]*\|\d+)/g, (_, arg: string, when: string) => when === place.now() ? SAME + arg : OPEN + CLOSE);
-  const keep = (v: string) => { const here = place.written(), at = v.replace(/(?<!\/)\u0006/g, here.endsWith(TOP) ? here : `${here}/${TOP}`); return at.startsWith(SAME) && !at.includes(WHEN) ? at + place.now() : at; };
+  const asked = (w: string) => w.replaceAll(ASKED, place.now() === place.handed ? SAME : OPEN + CLOSE);
+  const fresh = (w: string) => asked(w).replace(/\u0004([^\u0007]*)(\u0007[^|]*\|\d+)/g, (_, arg: string, when: string) => when === place.now() ? SAME + arg : OPEN + CLOSE);
+  const keep = (v: string) => { const here = place.written(), at = asked(v).replace(/(?<!\/)\u0006/g, here.endsWith(TOP) ? here : `${here}/${TOP}`); return at.startsWith(SAME) && !at.includes(WHEN) ? at + place.now() : at; };
   /** What comes next is a function's body. */ let body = false;
   for (const [at, item] of items.entries()) {
     if (out.length >= MAX_STEPS) { lost.why.add("count"); break; }
@@ -1002,7 +1008,7 @@ function walk(text: string, scope: Scope, depth: number, lost: Lost): ShellStep[
           scope.open("loop");
           if (lead === "while" || lead === "until") continue;
           const values = words[2] === "in" ? words.slice(3).flatMap(v => fillIn(v, vars)) : null;
-          scope.set(words[1] ?? "", !values || values.some(unread) ? null : values.flatMap(v => v.split(/\s+/).filter(Boolean)).slice(0, MAX_VALUES + 1));
+          scope.set(words[1] ?? "", !values || values.some(unread) ? null : values.flatMap(v => v.split(/\s+/).filter(Boolean)).slice(0, MAX_VALUES + 1).map(keep));
         }
         break;
       }
@@ -1032,14 +1038,19 @@ function walk(text: string, scope: Scope, depth: number, lost: Lost): ShellStep[
     if (!passes) for (const n of setsUnknown(call)) scope.set(n, null);
     if (call.program === "cd" || call.program === "pushd") { const to = call.args.find(a => a === "-" || !/^-/.test(a)) ?? (call.program === "cd" ? "~" : "-"); if (!passes) go(last ? "unknown" : into(place.dir, call.program === "pushd" && /^\+\d+$/.test(to) ? "-" : to)); continue; }
     if (call.program === "popd") { if (!passes) go("unknown"); continue; }
-    const stands = call.dir === undefined ? place.dir : into(place.dir, call.dir);
+    const stands = call.dir === undefined ? place.dir : into(place.dir, call.dir), cwd = call.program === "gt" ? flagsOf(call.args, GT_TAKES).all("--cwd").at(-1) : undefined, dir = cwd === undefined ? stands : into(stands, cwd);
+    // The shell looks a number up where it stands itself. A command that runs in another folder (`env -C`, `gt --cwd`) takes it to another repository, perhaps, so only a plain number is one there.
+    const away = (call.dir !== undefined || cwd !== undefined) && (dir === "unknown" || same(dir) !== same(place.dir)), there = (w: string) => away ? w.replace(/\u0004(?!#?\d+$)[\s\S]*/, OPEN + CLOSE) : w;
     if (SHELLS.has(call.program) || call.program === "eval") {
       // What stands in the words is filled in before the new shell reads them.
-      const texts = new Map(forms(call.args, vars).flatMap(args => shellTexts({ ...call!, args }, docs)).map(t => [t.text, t]));
-      for (const { text: t, filled } of texts.values()) {
+      const texts = new Map(forms(call.args, vars).flatMap(args => shellTexts({ ...call!, args: args.map(fresh) }, docs)).map(t => [t.text, t]));
+      const before = place.handed, now = place.now();
+      for (const { text, filled } of texts.values()) {
+        const t = text.replaceAll(SAME, ASKED);
         if (depth >= MAX_DEPTH) { if (SHELL_WORDS.test(t)) lost.why.add("depth"); continue; }
-        if (call.program === "eval") { out.push(...walk(t, scope, depth + 1, lost)); continue; }
         const own = call.program === "ssh" ? new Scope(new Map(filled ? vars : []), new Place(true)) : scope;
+        own.place.handed = now;
+        if (call.program === "eval") { out.push(...walk(t, scope, depth + 1, lost)); place.handed = before; continue; }
         if (own !== scope) { out.push(...walk(t, own, depth + 1, lost)); continue; }
         // A shell of its own keeps its folder and its variables to itself, and has only what it is given; a branch it changes stays changed.
         const exported = scope.exported;
@@ -1048,29 +1059,31 @@ function walk(text: string, scope: Scope, depth: number, lost: Lost): ShellStep[
         for (const [name, value] of call.env) { scope.set(name, unread(value) ? null : [value]); scope.exported.add(name); }
         if (call.dir !== undefined) go(stands);
         out.push(...walk(t, scope, depth + 1, lost));
-        scope.close("sub"); scope.exported = exported;
+        scope.close("sub"); scope.exported = exported; place.handed = before;
       }
       continue;
     }
     // A program in a variable that isn't known ("$GH pr merge 12") is gh when what follows is.
     const program = unread(call.program) && /^(?:pr|api)$/.test(call.args[0] ?? "") ? "gh" : call.program;
     if (PROGRAMS.has(program)) {
-      const cwd = program === "gt" ? flagsOf(call.args, GT_TAKES).all("--cwd").at(-1) : undefined, dir = cwd === undefined ? stands : into(stands, cwd), on = place.on(dir);
+      const on = place.on(dir);
       // Each value a loop or a variable gives is a command of its own.
       for (const given of forms(call.args, vars)) {
-        const args = given.flatMap(several).map(fresh), one: Call = { ...call, args };
+        const words = given.flatMap(several).map(fresh), args = words.map(there), one: Call = { ...call, args };
+        // gt takes no number, so one that is handed to it says that another pull request is meant than the one there.
+        const other = program === "gt" && words.some((w, i) => w !== args[i]);
         const found = program === "gh" ? gh(one, docs, whole) : program === "gt" ? gt(one) : program === "glab" ? glab(one, docs) : program === "hub" ? hub(one, docs, whole) : curl(args, docs);
         const told = (name: string) => call!.env.get(name) ?? (scope.exported.has(name) ? vars.get(name)?.length === 1 ? vars.get(name)![0]! : OPEN + CLOSE : undefined), host = program === "gh" ? told("GH_HOST") : undefined, repo = program === "gh" ? told("GH_REPO") : undefined;
         // What a function passes on is read where it is called.
         const steps = (found.includes(UNREAD) && args.some(a => a === `${OPEN}@${CLOSE}`) && [...scope.functions.values()].some(p => p.program === program) ? found.filter(s => s !== UNREAD) : found)
           .map(s => s.repo !== "folder" ? s : place.away && !repo ? { ...s, repo: "unknown" as const } : host && !GITHUB.test(host) ? { ...s, repo: "unknown" as const } : repo ? { ...s, repo: repoOf(repo) } : s);
         for (const s of steps) {
-          const step: ShellStep = { ...s, ...(s.pr === "current" ? { pr: on } : {}), by: program, dir }, key = JSON.stringify(step);
+          const step: ShellStep = { ...s, ...(s.pr === "current" ? { pr: other ? "unknown" as const : on } : {}), by: program, dir }, key = JSON.stringify(step);
           if (!seen.has(key)) { seen.add(key); out.push(step); }
         }
       }
     }
-    const to = moves({ ...call, program });
+    const to = moves({ ...call, args: call.args.map(there), program });
     if (to) place.move(to.dir === undefined ? stands : into(stands, to.dir), to.to);
   }
   return out;

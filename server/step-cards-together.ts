@@ -9,7 +9,7 @@ import { realTimers, type Timers } from "./delivery";
  * an agent never runs half of it because one card said "now". `Question.together` holds which cards those are.
  */
 type Cards = Pick<Workspace, "questions">;
-/** open: not decided yet. allowed: the agent may run it once. done: the press did it. words: the developer wrote an answer of their own. Else why it won't be, and since when for a card that Undo can still bring back. */
+/** open: not decided yet. allowed: the agent may run it once. done: the press did it. words: the developer answered in their own way, with words or a picture. Else why it won't be, and since when for a card that Undo can still bring back. */
 type Way = { id: string; is: "open" | "allowed" | "done" | "words" } | { id: string; is: "no"; why: string; since?: string; /** The developer themselves decided it. */ theirs?: true };
 
 /** The command's last stop: these cards are all it waits on now. `stuck`: another step in it has no card. */
@@ -23,7 +23,7 @@ function wayOf(w: Cards, id: string): Way {
   if (isOpen(q)) return { id, is: "open" };
   if (!q.answer) return { id, is: "no", ...(q.closed?.dismissed ? { why: `the developer dismissed ${id}`, theirs: true as const } : { why: `${id} is closed` }), ...(q.closed ? { since: q.closed.at } : {}) };
   const act = actsOf(q).find(a => a.letter === q.answer!.choice);
-  if (isOther(q.answer.choice) || (act && q.answer.words)) return { id, is: "words" };
+  if (isOther(q.answer.choice) || (act && (q.answer.words || q.answer.images?.length))) return { id, is: "words" };
   if (!act) return { id, is: "no", why: `the developer said no to ${id}`, theirs: true };
   if (act.state !== "spent") return { id, is: "open" };
   return act.went ? { id, is: act.args.tool === SHELL_STEP ? "allowed" : "done" } : { id, is: "no", why: nothing(id) };

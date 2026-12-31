@@ -220,7 +220,7 @@ test("the switch that allows replies is off again once another pull request is p
   const before = rpc.reply, sent: Record<string, unknown>[] = [], previewed: unknown[] = [], pr = (n: number) => `https://github.com/example/app/pull/${n}`;
   rpc.reply = (name: string, input?: unknown) => {
     if (name === "follow.dispatch-preview") { previewed.push((input as { source: unknown }).source); return { ...plan, mayReply: true }; }
-    if (name === "follow.dispatch") sent.push(input as Record<string, unknown>);
+    if (name === "follow.dispatch") { sent.push(input as Record<string, unknown>); /* Over at once, so nothing goes on asking after it. */ return { dispatchId: "d1", record: created(), plan }; }
     return before(name, input as never);
   };
   const { forgetKept } = await import("../client/kept");
@@ -238,7 +238,7 @@ test("the switch that allows replies is off again once another pull request is p
     await press(byLabel(r, "Create PR")[0]);
     await until(async () => { await settle(); return sent.length > 0; }, "the start");
     assert.deepEqual(sent.map(s => [s.source, s.reply]), [[pr(319), undefined]]);
-  } finally { rpc.reply = before; closeNew(); r?.unmount(); }
+  } finally { rpc.reply = before; closeNew(); r?.unmount(); clearToasts(); }
 });
 
 test("Dispatch's keys run this render's actions, never the ones from when it opened", async () => {

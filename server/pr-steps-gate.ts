@@ -6,11 +6,11 @@ import { parsePrKey, prKeyUrl } from "../shared/forge";
 import type { Pr, Workspace } from "../shared/model";
 import type { BatchKind } from "../shared/pr-inbox";
 import { alwaysStep, BATCH_STEP, stepAllowed, STEP_CAN as CAN, type PrStep, type SettableStep, type StepSettings } from "../shared/pr-steps";
-import { isDismissed, isOpen, nextQuestionId, QUESTION_ASK_TITLE_MAX, questionTitle, type Question, type QuestionMode } from "../shared/questions";
+import { isOpen, nextQuestionId, QUESTION_ASK_TITLE_MAX, questionTitle, type Question, type QuestionMode } from "../shared/questions";
 import { workflowById, workflowFor, type PrWorkflowConfig } from "../shared/workflows";
 import { repoKey } from "../shared/reviewers";
 import type { AgentTool } from "./agent-actions";
-import { actsOf, CARD_IS_THE_ASK, isStepCard, sameStep, SHELL_STEP, type FrozenAct, type Said } from "./card-acts";
+import { actsOf, CARD_IS_THE_ASK, isStepCard, refusedLast, sameStep, SHELL_STEP, type FrozenAct, type Said } from "./card-acts";
 import { markTogether } from "./step-cards-together";
 import { BATCH_VERB, HELD, type ActContext } from "./held-acts";
 import type { PrAnswers } from "./pr-answers";
@@ -333,11 +333,8 @@ export class StepGate {
     const made = await this.d.store.mutateWorkspace(holder.id, w => {
       const cards = w.questions.filter(q => isStepCard(q) && actsOf(q).some(a => sameStep(a, frozen))), open = cards.find(isOpen);
       if (open) return { id: open.id, open: true };
-      // The newest thing the developer decided. A card that closed by itself (the pull request is over, another took its place) decided nothing.
-      const when = (q: Question) => q.answer ? Date.parse(q.answer.at) : isDismissed(q) ? Date.parse(q.closed!.at) : null;
-      const last = cards.filter(q => when(q) !== null).reduce<Question | null>((a, q) => a && when(a)! > when(q)! ? a : q, null);
-      if (last && !last.answer) return { id: last.id, declined: "removed the card for this" };
-      if (last?.answer && last.answer.choice !== "A" && !(last.answer.choice === "C" && last.options.some(o => o.always))) return { id: last.id, declined: "already said not now to this" };
+      const no = refusedLast(cards);
+      if (no) return { id: no.id, declined: no.answer ? "already said not now to this" : "removed the card for this" };
       const q = stepCard(w, frozen, caller, mode, at, always);
       w.questions.push(q);
       return { id: q.id, q: structuredClone(q) };
