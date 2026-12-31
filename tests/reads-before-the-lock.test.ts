@@ -20,6 +20,7 @@ const safe = (why: string, files: string) => Object.fromEntries(files.split(" ")
 /** Inputs a schema can't spell out. */
 const INPUT: Record<string, unknown> = {
   "follow.answer-image": { id: "00000000-0000-4000-8000-000000000001", mimeType: "image/png" },
+  "follow.answer-spoken": { v: 1, receipt: "receipt-0000000001", ref: JSON.stringify(["question", FIXTURE.workspaceId, FIXTURE.questionId]), mark: "0".repeat(32), pick: "A", words: "Take the first one" },
   "follow.answer-still-needed": { workspaceId: FIXTURE.workspaceId, obligationId: FIXTURE.taskId, answer: "keep" },
   "follow.avatars": { keys: ["github.com/alice"] },
   "follow.browser-exchange": { clientId: "client-1", ready: true, repositories: [FIXTURE.repo] },
