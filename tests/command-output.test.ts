@@ -37,6 +37,19 @@ test("a sign-in anywhere in the tab: nothing is kept", () => {
   assert.equal(of([login, "See https://docs.example.com/deploys", P])!.text, "See https://docs.example.com/deploys");
 });
 
+test("a name alone in its row stays where showing it tells nothing new, and a passphrase alone stays hidden", () => {
+  const name = "add_parcel_labels_table", phrase = "correct-horse-battery-staple", token = `ghp_${"a1B2".repeat(9)}`;
+  assert.equal(withoutSecrets(`${name}\ndone`, `npm run migrate -- ${name}`), `${name}\ndone`, "the asked command names it");
+  assert.equal(withoutSecrets(`${name}\nRunning ${name}...`), `${name}\nRunning ${name}...`, "another row shows it");
+  assert.equal(withoutSecrets("parcel-labels.test.ts\ndocker-compose.yml"), "parcel-labels.test.ts\ndocker-compose.yml", "file names");
+  // Nothing vouches for these: any of them can be a passphrase.
+  for (const alone of [phrase, name, phrase.replaceAll("-", "."), "correct.horse.battery.lock"]) assert.equal(withoutSecrets(`${alone}\ndone`, "make secret"), "<secret>\ndone", alone);
+  // Part of a longer word vouches for nothing, and a known key stays hidden whoever names it.
+  assert.equal(withoutSecrets(`${phrase}\nsee x${phrase}x`), `<secret>\nsee x${phrase}x`);
+  assert.equal(withoutSecrets(`${token}\nUsing ${token}`, `curl -u ${token}`), "<secret>\nUsing <secret>");
+  assert.equal(withoutSecrets(`API_TOKEN=${phrase}`, `echo API_TOKEN=${phrase}`), "API_TOKEN=<secret>");
+});
+
 test("a command that isn't known as a sign-in and prints a secret: the secret is left out, the rest stays", () => {
   const key = `ghp_${"a1B2".repeat(9)}`, jwt = `eyJ${"hbGciOi1".repeat(2)}.eyJ${"zdWIiOi2".repeat(2)}.${"Qx7pLm2z".repeat(3)}`;
   assert.equal(withoutSecrets(`Using ${key}\nAPI_TOKEN=hunter2hunter2\nBearer ${jwt}\nError: no such table`), "Using <secret>\nAPI_TOKEN=<secret>\nBearer <secret>\nError: no such table");

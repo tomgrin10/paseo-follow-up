@@ -259,7 +259,8 @@ one-group filter, keyboard walk, Display's filters, search, phones), but its num
 - **The agent gets the output, a sign-in's never** (`the-agent-gets-the-output`, invariant 1553). The switch on the card
   goes with Run (`share`). At the end the worker reads the terminal once, keeps that command's lines
   (`shared/terminal-output.ts`) in a private file (`server/terminal-output.ts`) and names it to the agent; a failure's
-  message also carries the last 20 lines. Anything that reads as a key or token is left out (`withoutSecrets`).
+  message also carries the last 20 lines. Anything that reads as a key or token is left out (`withoutSecrets`);
+  a long name alone in its row stays when the command or another row shows it anyway, or when it is a source file's.
 - **A command that asks says so** (`a-command-that-asks-says-so`, invariant 1558). While a Run runs, `AskWatch`
   (`server/terminal-asks.ts`, Linux) looks once a second whether its program waits for the developer; the rule is
   `asksNow` (`shared/terminal-asks.ts`), and `SignInWait` there for a sign-in whose page is still to be opened. `running.asks` then says so on the card and the row. A command that doesn't end is

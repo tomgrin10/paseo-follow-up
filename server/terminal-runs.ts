@@ -181,7 +181,7 @@ export class TerminalRuns {
     if (!lines || last?.kind !== "end" || last.at !== end.endedAt) return null;
     const out = outputOf(lines, run.from, end.command);
     if (!out) { run.signIn = true; await this.save(id, run); return null; }
-    return out.text ? this.o.save(run, end, { ...out, text: withoutSecrets(out.text) }).catch(() => null) : null;
+    return out.text ? this.o.save(run, end, { ...out, text: withoutSecrets(out.text, run.command) }).catch(() => null) : null;
   }
   /** Its sign-in came back: it waits for nobody, also when the command prints nothing about it, unless it printed another one since. */
   async answered(terminal: string, printed: string): Promise<void> {
@@ -290,7 +290,7 @@ export class TerminalRuns {
     if (run.still || asks || isSignIn(run.command) || run.signIn || !(keepsRunning(run.command) ? watch.quiet && ms >= STARTED_MS || ms >= STARTED_AT_LATEST_MS : ms >= STILL_MS)) return;
     const lines = run.share && this.o.save ? await this.lines(run) : null, out = lines && outputOf(lines, run.from, run.command);
     if (lines && !out) { run.signIn = true; return this.save(id, run); }
-    if (await this.o.asked(run)) await this.o.still?.(run, start.at, out?.text ? await this.o.save!(run, { command: start.command, startedAt: start.at, endedAt: start.at, code: 0 }, { ...out, text: withoutSecrets(out.text) }).catch(() => null) : null);
+    if (await this.o.asked(run)) await this.o.still?.(run, start.at, out?.text ? await this.o.save!(run, { command: start.command, startedAt: start.at, endedAt: start.at, code: 0 }, { ...out, text: withoutSecrets(out.text, run.command) }).catch(() => null) : null);
     run.still = true; await this.save(id, run);
   }
   /** Whether the tab's shell is still there: that process, not another one with its number. Compared once a worker, since a number is only given again after it ended. */
