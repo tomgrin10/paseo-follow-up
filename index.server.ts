@@ -2356,6 +2356,18 @@ export default function contribute(host: PluginServerContext) {
     // Images go only with a send (Copy and Put in chat send nothing).
     return withImages(action === "send" || action === "resend" ? images : undefined, refs => engine.answer(workspaceId, questionId, choice, words, action, actorOf(context), refs, asked, askedText, { starts, whole }), true);
   });
+  // Deciding by voice (server/spoken-decisions.ts): the voice plugin reads the list and passes one answer on. An agent has its own tools for both.
+  let spokenKept: import("./server/spoken-decisions").SpokenDecisions | null = null;
+  const spokenDecisions = async (context: unknown) => {
+    if (actorOf(context).kind === "agent") throw new Error("Only the voice plugin asks this. Read Needs you with catch_up_deck, and answer with answer_question.");
+    await requireReady();
+    const { SpokenDecisions } = await import("./server/spoken-decisions");
+    return spokenKept ??= new SpokenDecisions({ home: homeAsItIs, brief: id => inbox.brief(id), titleOf: id => gateway.directory.cached(id)?.title?.trim() || null, call: (plugin, method, input) => callPlugin(plugin, method, input),
+      answer: (workspaceId, questionId, choice, words, actor, images, spoken) => engine.answer(workspaceId, questionId, choice, words, "send", actor, images, undefined, undefined, undefined, spoken),
+      reply: (agentId, input, actor, spoken) => inbox.briefAction(agentId, input, actor, spoken), later: () => gate("parked-wakes:later"), timeZone: () => deviceZone.value });
+  };
+  handle(rpc.spokenDecisionsRpc, async (_input, context) => ({ v: 1 as const, decisions: await (await spokenDecisions(context)).list() }));
+  handle(rpc.answerSpokenRpc, async (input, context) => (await spokenDecisions(context)).answer(input));
   // Open in terminal reports the end (invariant 1537): what the tab starts, and what its command's end does to the ask.
   const commandAsks = async ({ workspaceId, command }: { workspaceId: string; command: string }) => {
     const w = (await store.snapshot()).workspaces.find(w => w.id === workspaceId);
@@ -3678,6 +3690,11 @@ export default function contribute(host: PluginServerContext) {
     const needs = actorOf(context).kind === "agent" && file.message ? await homeNeedsNow() : 0;
     return { message: file.message && liveDay(file.message, needs), signal: signal && { ...signal, line: withNeeds(signal.line, needs) }, seenAt: file.seenAt, timeZone: clock.timeZone, running: !!dailyMessages?.isRunning(), lastRegenAt: file.lastRegenAt };
   });
+  /** Home without Display's filter, for an answer by voice: nothing that waits is left out unsaid. */
+  const homeAsItIs = async () => {
+    const [state, list, paseoList, priorities, settings, info] = await Promise.all([store.snapshot(), inbox.list(), paseoWorkspaces(), priorityStore.read(), inboxSettings(), overseer?.state().catch(() => null)]);
+    return { state, rows: list.rows, assistant: info?.agentId ?? null, model: buildHome({ rows: list.rows, tracked: state.workspaces.filter(w => w.enable_tracking), paseo: paseoList, now: Date.now(), sort: (settings as { home_sort?: SortMode }).home_sort, priorities }) };
+  };
   // The Needs-you number the pill shows (useHomeCounts: Display's arrangement, raised issues in Needs you), built when read.
   const homeNeedsNow = async (): Promise<number> => {
     const [state, list, paseoList, priorities, settings, context, queue] = await Promise.all([store.snapshot(), inbox.list(), paseoWorkspaces(), priorityStore.read(), inboxSettings(), contextRequests.list(), nobodyOnIt().catch(() => undefined)]);

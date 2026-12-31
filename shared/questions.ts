@@ -3,7 +3,7 @@ import { unnamedLinks, type Change } from "./change-refs";
 import { clipText } from "./clip-text";
 import { DEFAULT_SECRET_LIFETIME, SECRET_LIFETIMES } from "./secret-requests";
 import { DEFAULT_STILL_NEEDED, STILL_NEEDED_CHOICES } from "./still-needed-setting";
-import { agentActor, onBehalfLine } from "./actor";
+import { agentActor, BY_VOICE, onBehalfLine } from "./actor";
 import { REF_SOURCE } from "./forge";
 // Questions agents ask the developer. The question modes, their rules and the
 // "big question" test are adapted from Progress (@stevecastaneda/paseo-progress,
@@ -175,6 +175,8 @@ export const questionSchema = lazySchema(() => z.object({
   acts: z.array(z.unknown()).optional(),
   /** The cards one stopped command waits on, this one too, the worker's own (server/step-cards-together.ts). `stuck`: a step in it has no card. `waits`: its agent was told to wait for the others. `said`: what goes with a no. */
   together: z.object({ cards: z.array(z.string()), stuck: z.boolean().optional(), waits: z.boolean().optional(), said: z.string().optional() }).optional(),
+  /** Answered, or kept for later, by voice (server/spoken-decisions.ts): the voice plugin's number for it and what it held, so the same call again records nothing new. */
+  spoken: z.object({ receipt: z.string(), of: z.string() }).optional(),
   /** What the Assistant started on the developer's answer to it (a-press-is-remembered): the issue, or "" for work without one, and the start's id. `open`: that start can still fail, and the answer then counts again. */
   used: z.array(z.object({ key: z.string(), by: z.string(), open: z.literal(true).optional() })).optional(),
   /**
@@ -402,7 +404,7 @@ const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
  * only, built from the same strings answerMessage writes, so a line of the developer's own words that merely starts
  * like one ("Continue with the old parser") stays part of the answer.
  */
-const ANSWER_TRAILER = new RegExp(`^(?:The developer added: |${PRESS_LINE}|${[NOT_AN_OPTION, ...CONTINUE_LINES].map(escapeRe).join("|")}$|You were building .+\\. Undo the work built on it and (?:build .+|do what the developer described) first\\.$|Answered by .+ for the developer\\.$)`);
+const ANSWER_TRAILER = new RegExp(`^(?:The developer added: |${PRESS_LINE}|${[NOT_AN_OPTION, ...CONTINUE_LINES].map(escapeRe).join("|")}$|You were building .+\\. Undo the work built on it and (?:build .+|do what the developer described) first\\.$|Answered by .+ for the developer\\.$|${escapeRe(BY_VOICE)}$)`);
 /**
  * Words inside an answer (the developer's note or own answer, an option's label) are never Follow-up's own framing
  * (a-card-answer-is-the-developers): a line of theirs that reads like one of its lines (a part's `---`, an answer's
