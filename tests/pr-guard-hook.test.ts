@@ -103,6 +103,25 @@ test("once it is known to take a step, no answer stops it; before that, no answe
   assert.deepEqual(await ask(at, call("gh pr merge 1"), { firstMs: 60 }), { allow: true, unasked: "it didn't answer in time" });
 });
 
+test("a long command gets its answer", async t => {
+  const root = await tempDir(t, "guard-"), long = `gh pr merge 1 --body "${"a word ".repeat(1_000)}"`;
+  // `leaves`: the worker goes away while it still reads the command.
+  const answered = async (command: string, takes: boolean, leaves: boolean, check = async (): Promise<ShellAnswer> => ({ allow: false, reason: "Not now." })) => {
+    const socket = new PrGuardSocket(root, { takes: () => { if (leaves) void socket.stop(); return takes; }, check });
+    await socket.start(); t.after(() => socket.stop());
+    const answer = await ask(join(root, "pr-guard.sock"), { agent: "a", command, cwd: "/" }) as { allow: boolean; reason?: string };
+    await socket.stop();
+    return answer;
+  };
+  const lost = await answered(long, true, true);
+  assert.equal(lost.allow, false); assert.equal(lost.reason, "Follow-up stopped this command before it ran, so nothing in it ran: it is long, it may take a step on a pull request, and whether it may couldn't be checked in time. Put the long text in a file first, and run the gh, gt, glab or hub part by itself.");
+  assert.deepEqual(await answered(long, true, false), { allow: false, reason: "Not now." });
+  assert.deepEqual(await answered(long, false, false), { allow: true }, "one without a step runs");
+  assert.deepEqual(await answered("gh pr merge 1", true, false), { allow: false, reason: "Not now." });
+  assert.equal((await answered("gh pr merge 1", true, true)).allow, true, "a short one as before");
+  assert.match((await answered("gh pr merge 1", true, false, () => Promise.reject(new Error("x")))).reason!, /^Follow-up stopped this command before it ran: .* Try again in a minute\.$/);
+});
+
 test("the socket is this user's alone, and a restart takes it over", async t => {
   const f = await installed(t), path = join(f.root, "pr-guard.sock");
   assert.equal((await stat(path)).mode & 0o777, 0o600);

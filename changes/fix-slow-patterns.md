@@ -1,0 +1,1 @@
+- A very long run of digits or blank lines in a message no longer slows Follow-up down.

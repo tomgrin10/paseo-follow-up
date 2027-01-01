@@ -188,7 +188,7 @@ export function attachmentImagePath(src: string): string | null {
 const SVG_ELEMENTS = new Set(["svg", "g", "defs", "title", "desc", "symbol", "use", "lineargradient", "radialgradient", "stop", "clippath", "mask", "pattern", "marker",
   "rect", "circle", "ellipse", "line", "polyline", "polygon", "path", "text", "tspan", "textpath", "image", "style", "switch",
   "filter", "fegaussianblur", "feoffset", "femerge", "femergenode", "feflood", "fecomposite", "fecolormatrix", "feblend", "fedropshadow", "femorphology", "fecomponenttransfer", "fefunca", "fefuncr", "fefuncg", "fefuncb"]);
-const INNER_REF = /^\s*(?:#[\w.:-]*|data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/=\s]*)\s*$/i;
+const INNER_REF = /^\s*(?:#[\w.:-]*\s*|data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/=\s]*)$/i;
 const TAG = /<(\/?)([A-Za-z][\w:.-]*)((?:\s+[^\s=>/"']+(?:\s*=\s*(?:"[^"]*"|'[^']*'))?)*)\s*(\/?)>/y;
 const ATTR = /([^\s=>/"']+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'))?/g;
 // An XML character reference, `&#38;` or `&#x26;` (not a PR ref: shared/forge.ts reads those).
@@ -197,7 +197,19 @@ const decodeRefs = (v: string) => v.replace(/&#(x?)([0-9a-f]+);?/gi, (_m, hex: s
 function innerOnly(value: string): boolean {
   const v = decodeRefs(value).replace(/\\/g, "");
   if (/javascript:|vbscript:|@import|expression\s*\(|-moz-binding|behavior\s*:/i.test(v.replace(/\s+/g, ""))) return false;
-  for (const m of v.matchAll(/url\s*\(\s*(['"]?)([^'")]*)\1\s*\)/gi)) if (!INNER_REF.test(m[2]!)) return false;
+  // `url(a)`, `url("a")`, in one pass.
+  const open = /url\s*\(\s*/gi, stop = /['")]/g, shut = /\s*\)/y;
+  let at = -1;
+  const next = (from: number) => { if (at < from) { stop.lastIndex = from; at = stop.exec(v)?.index ?? Infinity; } return at; };
+  for (let m = open.exec(v); m; m = open.exec(v)) {
+    let from = open.lastIndex, end = next(from);
+    if (v[end] !== ")") {
+      if (end !== from) continue;
+      end = next(++from); shut.lastIndex = end + 1;
+      if (v[end] !== v[from - 1] || !shut.test(v)) continue;
+    }
+    if (!INNER_REF.test(v.slice(from, end))) return false;
+  }
   return true;
 }
 /** Whether an SVG document is safe to draw: see above. */
@@ -236,7 +248,7 @@ export function safeSvg(text: string): boolean {
 /** Whether bytes start like an SVG document (after a BOM, an XML declaration or comments). */
 export function looksLikeSvg(bytes: Uint8Array): boolean {
   const head = ascii(bytes.subarray(0, 1024)).replace(/^(?:\uFEFF|\xEF\xBB\xBF)/, "");
-  return /^\s*(?:<\?xml\b[^>]*\?>\s*)?(?:<!--[\s\S]*?-->\s*)*<svg\b/i.test(head);
+  return /^\s*(?:<\?xml\b[^>]*\?>\s*)?(?:<!--[\s\S]*?-->\s*)?<svg\b/i.test(head);
 }
 /** An SVG's drawn size from its root's width and height (px or plain numbers), else its viewBox. */
 export function svgSize(text: string): { width: number; height: number } | null {

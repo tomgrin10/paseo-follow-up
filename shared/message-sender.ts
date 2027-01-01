@@ -46,7 +46,7 @@ export const SESSION_NOTICES: readonly RegExp[] = [
   /Your previous turn was paused (?:because the provider's session usage limit was reached|at the usage limit, and this session has since moved)/,
   /You explicitly chose Resume now while Session Guard/, /Your last turn hit a transient API error\. Continue the unfinished task/,
   /Paseo restarted while background agents or jobs you started were still running/, /This session was moved to another account, which/,
-  /(?:A background job|\d+ background jobs) of yours ended without a result reaching you/,
+  /(?:A background job|(?<!\d)\d+ background jobs) of yours ended without a result reaching you/,
 ];
 
 /**
@@ -159,8 +159,10 @@ export function notificationText(body: string): string {
 export function markedMessages(text: string): { attrs: Map<string, string>; body: string }[] | null {
   const START = "\n\n<paseo-message ";
   const out: { attrs: Map<string, string>; body: string }[] = [];
-  let rest = text.replace(/\n+$/, "");
-  while (rest) {
+  for (let before = `${text}\n`;;) {
+    const rest = before.replace(/(?<!\n)\n+$/, "");
+    if (!rest) return out.length ? out : null;
+    if (rest === before) return null;
     const at = rest.lastIndexOf(START);
     if (at < 0) return null;
     const marker = /^<paseo-message((?:\s+[a-z-]+="[^"<>]*")+)\/>$/.exec(rest.slice(at + 2));
@@ -172,12 +174,8 @@ export function markedMessages(text: string): { attrs: Map<string, string>; body
     const start = at - Number(length);
     if (start < 0) return null;
     out.unshift({ attrs, body: rest.slice(start, at) });
-    rest = rest.slice(0, start);
-    const previous = rest.replace(/\n+$/, "");
-    if (previous === rest && rest) return null;
-    rest = previous;
+    before = rest.slice(0, start);
   }
-  return out.length ? out : null;
 }
 
 /**
