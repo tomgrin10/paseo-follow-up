@@ -1,0 +1,1 @@
+- When a command you ran for an agent prints a file's name, or a name the agent already knows, alone on a line, the agent now gets that name instead of `<secret>`.

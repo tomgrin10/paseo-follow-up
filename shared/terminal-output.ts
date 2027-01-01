@@ -33,11 +33,29 @@ export function outputOf(lines: readonly string[], from: RunFrom | undefined, co
   return { text, cut: !found && lines.length >= KEPT_LINES };
 }
 
-/** What a command printed, without anything that reads as a key, a token or a password. A value in no known shape stays. */
-export function withoutSecrets(text: string): string {
+/**
+ * What a command printed, without anything that reads as a key, a token or a password. A value in no known shape stays.
+ * A row that is one long word is hidden for being alone, since a passphrase looks like any other name. It stays only where
+ * showing it tells nothing new: the asked command names it, or another row shows it among words. A source file's name stays too.
+ */
+export function withoutSecrets(text: string, command = ""): string {
   const pem = text.replace(/-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----(?:[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|[\s\S]*$)/g, LEFT_OUT);
-  return pem.split("\n").map(line => { for (let n = 0, key; n < 20 && (key = keyIn(line)); n++) line = line.replaceAll(key, LEFT_OUT); return line; }).join("\n");
+  const shown = new Set(wordsOf(command)), alone: number[] = [], rows = pem.split("\n");
+  const out = rows.map((row, i) => {
+    let line = row;
+    for (let n = 0, key; n < 20 && (key = keyIn(line)); n++) line = line.replaceAll(key, LEFT_OUT);
+    const words = wordsOf(line);
+    if (words.length > 1) for (const w of words) shown.add(w);
+    // Hidden only because nothing else is in its row: among words the same text would stay.
+    if (line !== row && wordsOf(row).length === 1 && !keyIn(`- ${row}`)) alone.push(i);
+    return line;
+  });
+  for (const i of alone) { const word = wordsOf(rows[i]!)[0]!; if (shown.has(word) || SOURCE_FILE.test(word)) out[i] = rows[i]!; }
+  return out.join("\n");
 }
+const wordsOf = (line: string) => line.split(/[\s"'`()<>[\]{},;]+/).map(w => w.replace(/[.:!?]+$/, "")).filter(Boolean);
+/** Words and a file ending that is no word itself: a passphrase with dots can end in "lock" or "log", never in "json". */
+const SOURCE_FILE = /^[A-Za-z]+\d{0,3}(?:[-_.][A-Za-z]+\d{0,3})*\.(?:tsx?|jsx?|[cm]js|json|py|sql|ya?ml|toml|html|s?css|xml|csv)$/;
 const LEFT_OUT = "<secret>";
 
 export type SavedOutput = { path: string; text: string; cut: boolean };

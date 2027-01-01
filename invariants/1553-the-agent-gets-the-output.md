@@ -15,6 +15,9 @@
      of key or token, a private key, a value given to a secret's name, a random-looking run (`withoutSecrets`, the shapes
      of `shared/secret-shape.ts`). A password in plain words, or a short code
      nobody recognises, stays; the card says so under the switch, on or off, before Run.
+   - **A long word alone in its row** is left out too, since a passphrase looks like any other name. It stays only where
+     showing it tells nothing new: the asked command names it, or another row shows it among words. A source file's name
+     stays as well. A name nothing else vouches for is still left out, also when it is only a table or a branch.
    - **It doesn't stay:** the file goes 24 hours after the command ended, and at once when its workspace is archived.
    Paseo keeps the newest 10,000 lines of a terminal, so a longer output has lost its start and the agent is told so. This
    keeps what the agent is given clean; it can't hide a terminal, since Paseo lets agents read any open one.
