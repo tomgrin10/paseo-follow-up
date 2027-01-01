@@ -822,12 +822,12 @@ function inQuestion(text: string): number {
   for (const head of [askedFor, upToNew]) for (const s of asked.length ? asked : all) for (const c of clausesOf(s.replace(/[.?!]+$/, ""))) { const h = head(c); if (h) return amount(c, h); }
   return 0;
 }
-/** A yes with nothing else in it, or with words for all of it; the number it gives. */
-const WHOLE_YES = /* @__PURE__ */ (() => new RegExp(String.raw`^(?:(?:yes|yeah|yep|yup|ya|y|sure|ok(?:ay)?|k|go(?: ahead| for it)?|do (?:it|them|so)|please(?: do)?|start(?: (?:it|them))?|sounds good|lgtm|ship it|go on|proceed|approved?|confirmed?|great|perfect|cool|thanks|thank you|of course|absolutely|definitely|now|today|recommended|(?:(?:do|start) )?(?:(?:all|each|every one)(?: of (?:them|these|those|it))?|(?:all |the |all the |all of the |these |those |them )?(two|${NUMBERS.join("|")})(?: of (?:them|these|those))?|(?:do |start )?(?:them|these|those) all|one each|one for each))(?:[\s,.!()\u2013\u2014-]+|$))+$`))();
-/** Of the `total` a question offers, what the words behind a yes take: with any others, one. */
+/** A yes with nothing else in it, or with words for all of it, or a number. */
+const WHOLE_YES = /* @__PURE__ */ (() => new RegExp(String.raw`^(?:(?:yes|yeah|yep|yup|ya|y|sure|ok(?:ay)?|k|go(?: ahead| for it)?|do (?:it|them|so)|please(?: do)?|start(?: (?:it|them))?|sounds good|lgtm|ship it|go on|proceed|approved?|confirmed?|great|perfect|cool|thanks|thank you|of course|absolutely|definitely|now|today|recommended|(?:(?:do|start) )?(?:(?:all|each|every one)(?: of (?:them|these|those|it))?|(?:all |the |all the |all of the |these |those |them )?(?:two|${NUMBERS.join("|")})(?: of (?:them|these|those))?|(?:do |start )?(?:them|these|those) all|one each|one for each))(?:[\s,.!()\u2013\u2014-]+|$))+$`))();
+/** Of the `total` a question offers, what the words behind a yes take: the lowest number in them, and with any other words one. */
 function taken(words: string, total: number, question: string): number {
-  const w = words.toLowerCase().trim(), n = WHOLE_YES.exec(w)?.[1];
-  return !WHOLE_YES.test(w) ? 1 + more(w.replace(/^(?:(?:yes|yeah|yep|yup|sure|ok(?:ay)?|go ahead|please)\b[\s,.!]*)+/, ""), question.toLowerCase()) : n ? Math.min(numberOf(n), total) : total;
+  const w = words.toLowerCase().trim();
+  return WHOLE_YES.test(w) ? Math.min(total, ...w.split(/\W+/).map(numberOf).filter(Boolean)) : 1 + more(w.replace(/^(?:(?:yes|yeah|yep|yup|sure|ok(?:ay)?|go ahead|please)\b[\s,.!]*)+/, ""), question.toLowerCase());
 }
 /** How many workspaces the developer's message asks for, when it asks for one (startAsk): what they wrote, else what the question they said yes to offers. Several without a number are as many as the issues named. */
 export function startsAsked(turn: AskTurn, teams?: Teams): number {

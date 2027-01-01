@@ -406,6 +406,23 @@ test("how many workspaces a message asks for", () => {
   assert.equal(two("Start a new workspace for the export?", "Start the refunds column after all?"), 1, "that one is no workspace");
 });
 
+test("the number said in a yes holds wherever it stands, and of two the lowest", () => {
+  const NINE = "Should I start new workspaces for these nine?", THREE = "Should I start new workspaces for these three?";
+  const asks = (message: string, proposal: string) => { const t = { message, proposal }; assert.ok(startAsk([t]), message); return startsAsked(t); };
+  const both = (m: string, q: string, n: number) => { assert.equal(asks(m, q), n, m); assert.equal(asks(`Follow-up answer Q3 (${q}): ${m}`, ""), n, `typed: ${m}`); };
+  // A digit may be an issue's, so it counts as one, as it did.
+  const SAID: [string, number][] = [["one", 1], ["two", 2], ["both", 2], ["three", 3], ["four", 4], ["five", 5], ["six", 6], ["seven", 7], ["eight", 8], ["nine", 9], ["the two", 2], ["two of them", 2], ["all three", 3], ["2", 1], ["3", 1]];
+  const COURTESY = ["please", "thanks", "thank you", "now", "today", "go ahead", "sounds good", "great", "please, thanks"];
+  for (const [said, n] of SAID) {
+    both(`yes, ${said}`, NINE, n);
+    for (const c of COURTESY) for (const m of [`yes, ${said} ${c}`, `yes, ${said}, ${c}`, `yes ${said} ${c}.`, `yes, ${c}, ${said}`, `yes ${c} ${said}`, `yes, ${c}, ${said}, ${c}!`]) both(m, NINE, n);
+  }
+  for (const [m, n] of [["yes, one, two", 1], ["yes, two, one", 1], ["yes, two, three", 2], ["yes, three, two", 2], ["yes, two, three please", 2], ["yes, all of them, two", 2]] as const) both(m, NINE, n);
+  for (const m of ["yes, start two now", "sure, two of them please", "yes, two - go", "yes two, yes", "all two please", "both please", "yes, all of them, two now"]) both(m, THREE, 2);
+  // Never more than were offered, and words for all of it are no number.
+  for (const m of ["yes", "yes please", "yes, all three", "all of them, thanks", "yes, nine please", "yes, all of them, thanks", "yes, one each, please", "yes, one for each, thanks", "yes, every one of them now"]) both(m, THREE, 3);
+});
+
 test("a card answered with no start takes back what it asks about, and nothing else", () => {
   const ABOUT = (key: string) => `Start a new workspace for ${key}?`, card = (question: string, answer: string) => ({ message: briefAnswer("D1", question, "A", answer), proposal: "" });
   const yes = (proposal: string) => ({ message: "yes", proposal }), EXPORT = yes("Should I start a new workspace for the export?"), NO = ["No", "Yes, once the checks pass", "Do it here"];
