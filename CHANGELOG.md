@@ -44,7 +44,7 @@ Follow-up has a new review page: every pull request that waits for you, one afte
 
 ### Needs you and Settings, tidied up
 
-- Rows in Needs you stay short until you open them. Asks that were settled elsewhere close by themselves, and ones nobody answered for two weeks move to Still needed?.
+- Rows in Needs you stay short until you open them. Asks that were settled elsewhere close by themselves, and ones nobody answered for two weeks move to the Still needed? row.
 - Settings has six shorter pages. GitHub, Slack, Telegram and your sources are in one list, Connections.
 - Drag your Dispatch actions into the order you want, and use Send as is to give an agent only your own words.
 
