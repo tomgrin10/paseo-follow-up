@@ -33,3 +33,21 @@ export class TurnsSeen {
     return s;
   }
 }
+
+/**
+ * The Assistant, and the turn it is in, for the messages it still owes (server/line-owed.ts). A turn from before this worker
+ * started is known only from Paseo's list, without when it began. Right after a start that list isn't read yet, and "not
+ * listed" would read as "in no turn": the message it works on would be said to wait, and one due again sent into that turn.
+ */
+export const assistantTurn = (o: {
+  id: () => Promise<string | null>; seen: () => TurnsSeen; startedAt: (agent: string) => number | undefined;
+  list: () => { cached(id: string): { status: string } | undefined; recent(): Promise<unknown> };
+}) => ({
+  agent: async (): Promise<string | null> => {
+    const id = await o.id();
+    if (id && !o.seen().known(id) && !o.list().cached(id)) await o.list().recent();
+    return id;
+  },
+  turn: (id: string): { at: number | null } | null =>
+    o.seen().open(id) ? { at: o.startedAt(id) ?? null } : !o.seen().known(id) && o.list().cached(id)?.status === "running" ? { at: null } : null,
+});
