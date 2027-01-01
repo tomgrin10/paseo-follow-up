@@ -97,7 +97,7 @@ Answer a question right from its row, with a few seconds to Undo. When an agent 
 it into its row or its card in the agent's chat: it's saved to a file on the agent's machine, and the agent only gets
 the path. A command an agent asks you to run has **Run**: it runs on the card, in a terminal you can type in, and the
 agent hears how it ended. It also gets what the command printed, unless you switch that off on the card or it was a
-sign-in. Run needs zsh, or bash 4.4 or newer, and a workspace on the computer Paseo is connected to. Everywhere else
+sign-in. Run needs Paseo 0.21 or newer, zsh or bash 4.4 or newer, and a workspace on the computer Paseo is connected to. Everywhere else
 the card has Copy and Open in terminal, which types the command into a terminal tab for you to check and run. A text you need to send yourself sits whole on the item, with Copy text. Every item takes a reply,
 in words or just an image. Images need an agent whose provider takes them; the field tells you before you send. When an
 agent's conversation is full, Compact and continue makes room and sends again what it couldn't read. Images in those

@@ -16,9 +16,9 @@ its Assistant what needs you, or look at one list. Answer right there, and your 
 - **Reviews without leaving.** Press Review and go through every GitHub pull request that waits for you. Comment on a
   line, suggest a change, approve, and the next one opens. Merge, add reviewers and rerun checks on the same page.
 - **Problems go back to the right agent.** Failed checks, merge conflicts and review comments go to the agent that
-  opened the pull request. What is left after the merge comes back to it when it's time.
+  opened the pull request. Tasks it noted for after the merge come back to it when it's time.
 - **Commands on the card.** When an agent needs you to run something, press Run. It runs right there, and the agent sees
-  how it ended.
+  how it ended. On Paseo before 0.21 you copy the command.
 - **New work** starts from a Linear issue, a link or a sentence, with an agent of its own.
 - **Your setup:** agents on Claude Code, Codex, OpenCode, Pi, Copilot, Cursor and more, GitHub and GitLab, one computer or
   several.

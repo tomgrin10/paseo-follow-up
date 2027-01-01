@@ -513,8 +513,8 @@ PLAYWRIGHT_CORE=<playwright-core dir> CHROMIUM=<chromium binary> ~/paseo-harness
   window) becomes the wide one. `--wide-themes both` adds the other theme (`-light`, `-dark` suffixes) for an audit. A wide copy's
   log lines start `[shots w2000]`. Check sideways scroll with `scrollsSideways(page)`, which reads the window the page is
   drawn in; a size constant (`TAB.width`) flags every wide copy.
-- **README images and plugin media.** `npm run shots:readme` (`scripts/readme-shots.sh`) re-renders every README image,
-  the plugin page's `media` slides and the [guide](guide.md)'s phone and sidebar shots, into `docs/screenshots/`:
+- **README images and plugin media.** `npm run shots:readme` (`scripts/readme-shots.sh`) re-renders the main cover,
+  slides 2 to 7, the Home, Assistant and Catch up pictures of [features.md](features.md), and the [guide](guide.md)'s phone and sidebar shots, into `docs/screenshots/`:
   `home` and `phone` on Paseo 0.15, `sidebar` on the pinned newest Paseo CLI (`HARNESS_PASEO=newest`: agent-pins.json's `newestPaseo`), then the
   `frames` and `assistant-frame` sets on the same CLI. `assistant-frame` shoots the Assistant's chat beside Today. `frames` shoots 1600×900 light/dark pairs of the real app in context
   (`follow-up-frame-<name>-{light,dark}.png`, the README's `<picture>` pairs), Catch up on a phone
@@ -526,7 +526,7 @@ PLAYWRIGHT_CORE=<playwright-core dir> CHROMIUM=<chromium binary> ~/paseo-harness
   slide's bottom), to read on Paseo's 288×180 tiles. Every slide is dark: its screen in Follow-up's dark theme on a
   violet-black ground with a faint grid. `paseo-plugin.json`
   `media` lists the cover, then the five page pictures below; no video until the new film is there. Its files ship in the npm package. Nothing at runtime reads `docs/screenshots/`, and the README, the guide and the release notes load their images from GitHub, so `package.json` `files` ships the page's pictures and nothing else from that folder. Slides 2 to 7 stay in the repository, because READMEs of older versions on npm load them from `main`. Everything goes through `harness-slot` and is
-  shown as the latest stable tag. Re-run it whenever Home's rows, the panel's copy or the fixture change, then read
+  shown as the latest stable tag. It doesn't make the five feature pictures below. Re-run it whenever Home's rows, the panel's copy or the fixture change, then read
   every image, and each slide at 288×180, before committing.
 - **The five feature pictures**, all 16:9, come in two sets: `follow-up-readme-{assistant,needs-you,review,repairs,run}.png`
   without words, because the README's headings say it, and `follow-up-page-*.png` with the logo and one short line, for

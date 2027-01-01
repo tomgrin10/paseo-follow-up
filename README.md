@@ -39,8 +39,10 @@ a workspace with an agent of its own, and tells you when that is done.
 
 When it needs your decision, it puts a card in front of you, and one press does what the card says. Each workday it
 writes you a short message: what changed since yesterday and what to do first. Connect
-[Slack or Telegram](docs/features.md#an-assistant-that-knows-all-of-it) and you can do all this from your phone. Telegram
-keeps those chats on its servers.
+[Slack or Telegram](docs/features.md#an-assistant-that-knows-all-of-it) and you can do all this from your phone.
+
+Telegram bot chats are not end-to-end encrypted, and Telegram keeps them on its servers. What an agent writes goes there
+as written, even a secret, unless you set a rule that rewrites it.
 
 ## See everything that needs you in one list
 
@@ -68,8 +70,8 @@ checks there, one at a time or many at once.
 <img alt="Pull request #188 with one failed check. Follow-up sends the agent a message: Fix required checks on example/app#188: test. Then #188 again, with a green check" src="https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/main/docs/screenshots/follow-up-readme-repairs.png">
 
 When a check fails, a merge conflict comes up or a reviewer comments, the agent that opened the pull request gets it and
-fixes it. You don't copy anything. After the merge, Follow-up keeps what is still open, like checking it in production
-or answering the person who asked, and brings it back to the agent when it's time.
+fixes it. You don't copy anything. Agents can also note tasks for after the merge, like checking it in
+production or answering the person who asked. Follow-up brings each one back to its agent when it's time.
 
 ## Run a command right on the card
 
@@ -77,6 +79,9 @@ or answering the person who asked, and brings it back to the agent when it's tim
 
 Some commands only you can run. When an agent asks you for one, press **Run** on its card. It runs right there, you can
 type in it, and the agent sees how it ended.
+
+Run needs Paseo 0.21 or later, zsh or bash 4.4 or later, and a workspace on the computer you're connected to. Everywhere
+else the card has the command to copy.
 
 ## What stays yours
 
