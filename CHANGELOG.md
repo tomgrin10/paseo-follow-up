@@ -20,6 +20,8 @@ Follow-up has a new review page: every pull request that waits for you, one afte
 - The agent hears how it ended and reads the output, so you don't paste errors back. Keys and tokens it recognizes are hidden first, a sign-in is never shared, and a switch on the card turns sharing off.
 - The card tells you when the command asks you something, and a dev server just keeps running.
 
+![A command an agent asked for, run on its card: Run is pressed, the terminal asks a question, "yes" is typed, and the card closes as Done while the agent hears that it worked.](https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/c77c7b8b81efefc1d93fbc9b3f75de9fcd71dcc6/docs/screenshots/follow-up-notes-2120-run.gif#900x750)
+
 ### The Assistant: one press, and it's done
 
 - One press on its card does what the card says: start the work, message an agent, ask reviewers or change a setting. You can take a start back for an hour.
