@@ -68,7 +68,7 @@ Follow-up has a new review page: every pull request that waits for you, one afte
 - On several computers? Update every one: an older Follow-up can still take another's place in the app.
 - On 2.8.1 or older? Open Settings → Plugins in Paseo and press Update at Follow-up, once. After that, new versions come by themselves if its updates are set to install automatically.
 
-<details><summary>All 216 changes since 2.11.2</summary>
+<details><summary>All 223 changes since 2.11.2</summary>
 
 ### Home and Needs you
 
@@ -139,6 +139,7 @@ Follow-up has a new review page: every pull request that waits for you, one afte
 - A question with a link to a pull request is read as a question.
 - What you type on a question without options now counts as your own words, like Something else.
 - What you type on a question without options can start a workspace too.
+- An answer to an agent that puts the start off, such as "yes, on Monday", shows a card first.
 
 ### Repairs and PRs
 
@@ -266,6 +267,9 @@ Follow-up has a new review page: every pull request that waits for you, one afte
 - Pull requests: what every pull request of a stack shares is in the stack's name, the issue key first ("ACME-120: Orchard map").
 - When an agent explains a command it asks you to run, the explanation stands above the command, and links in it work. A text you are asked to send or paste keeps its Copy button.
 - A workspace with many pictures in its cards opens faster: it reads only the pictures near the screen, a few at a time and at the size they're shown. The full picture is read when you open it.
+- A command's output is checked for secrets across wrapped lines too.
+- In a pull request's new or deleted files, the green or red behind the lines now runs to the edge, like in the files around them.
+- One yes to an agent starts as many workspaces as it asks for.
 
 ### Fixes
 
@@ -321,6 +325,9 @@ Follow-up has a new review page: every pull request that waits for you, one afte
 - A reply that was slow to send no longer stays in its box when you open the PR again.
 - Fixed: an agent that took a wrongly added stack or pull request out of its workspace could stop Follow-up until Paseo was restarted.
 - An answer to an agent like "Yes, once the checks pass" no longer counts as your yes to start a workspace.
+- A card in the chat no longer stays at "Sending…" after your answer arrived.
+- A very long run of digits or blank lines in a message no longer slows Follow-up down.
+- After a restart, Follow-up no longer says on Slack or Telegram that the Assistant hasn't started on your message while it is working on it, and no longer sends it the message again in the middle of that work.
 
 </details>
 
