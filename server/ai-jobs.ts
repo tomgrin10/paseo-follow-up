@@ -209,11 +209,12 @@ export class AiJobs {
   }
 }
 
-const FENCED = /^```(?:json)?\s*([\s\S]*?)\s*```$/;
+/** What one fence around the whole text holds. */
+const fenced = (text: string) => /^```[\s\S]*```$/.test(text) ? text.slice(3, -3).replace(/^json/, "").trim() : undefined;
 /** A reply that is JSON and nothing else (JobSpec `strict`), bare or in one fence; undefined otherwise. */
 export function parseStrictReply(text: string): unknown {
   const trimmed = text.trim();
-  try { return JSON.parse(FENCED.exec(trimmed)?.[1] ?? trimmed); } catch { return undefined; }
+  try { return JSON.parse(fenced(trimmed) ?? trimmed); } catch { return undefined; }
 }
 const PROVIDER_NAME: Record<string, string> = { claude: "Claude", codex: "Codex", pi: "Pi" };
 const providerName = (provider: string) => PROVIDER_NAME[provider] ?? provider;
@@ -221,8 +222,7 @@ const providerName = (provider: string) => PROVIDER_NAME[provider] ?? provider;
 /** The JSON object in a reply: bare, fenced, or the outermost {…} in surrounding prose. Undefined when there is none. */
 export function parseJsonReply(text: string): unknown {
   const trimmed = text.trim();
-  const fenced = FENCED.exec(trimmed);
-  const candidates = [fenced ? fenced[1] : trimmed];
+  const candidates = [fenced(trimmed) ?? trimmed];
   const start = trimmed.indexOf("{"), end = trimmed.lastIndexOf("}");
   if (start >= 0 && end > start) candidates.push(trimmed.slice(start, end + 1));
   for (const c of candidates) { try { return JSON.parse(c); } catch { /* next */ } }

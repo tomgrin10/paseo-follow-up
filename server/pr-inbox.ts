@@ -12,7 +12,7 @@ import { z } from "zod";
 import { cacheAge } from "../shared/cache-age";
 import { isGithubOff } from "../shared/github-setup";
 import { MAX_IMAGE_BYTES } from "../shared/images";
-import { GITHUB_IMAGE_HOSTS, PrImages, SIGNED_FRESH_MS, SIGNED_HOSTS, IMAGE_LIMIT_MS, fetchPublicImage, imageDataUrl, pairImages } from "./pr-images";
+import { GITHUB_IMAGE_HOSTS, PrImages, SIGNED_FRESH_MS, SIGNED_HOSTS, IMAGE_LIMIT_MS, fetchPublicImage, imageDataUrl, pairImages, writtenImages } from "./pr-images";
 import { linkbacksOf, prTextLinks } from "./pr-text-links";
 import { UnsettledError } from "./github-api";
 import type { Tails, ThreadTail } from "./pr-answers";
@@ -2171,8 +2171,8 @@ export function asPr(key: string, parent: string | null): Pr {
 /** A merge request's description images that are its project's uploads, by source as written → their GitLab link (invariant 411). */
 export function gitlabImages(repo: string, body: string): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const m of body.matchAll(/!\[[^\]]*\]\(\s*<?([^)\s>]+)>?[^)]*\)|<img\b[^>]*\bsrc=["']([^"']+)["']/gi)) {
-    const src = m[1] ?? m[2]!; const up = gitlabUpload(repo, src);
+  for (const { src } of writtenImages(body)) {
+    const up = gitlabUpload(repo, src);
     if (up && !(src in out)) out[src] = up.url;
   }
   return out;

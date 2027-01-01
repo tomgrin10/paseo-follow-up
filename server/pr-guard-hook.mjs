@@ -10,9 +10,10 @@ import { fileURLToPath } from "node:url";
  * Holds no rule of its own. Nobody there, or no first answer in 3 s: the command runs, and one line in pr-guard.log says
  * so. Once the worker said that the command takes a step, it waits for the answer, and without one the command stops.
  */
-const FIRST_MS = 3_000, ANSWER_MS = 25_000, LOG_MAX = 200_000;
+const FIRST_MS = 3_000, ANSWER_MS = 25_000, LOG_MAX = 200_000, LONG = 4_000;
 const directory = dirname(fileURLToPath(import.meta.url));
 const TRY_AGAIN = "Follow-up stopped this command before it ran: it takes a step on a pull request, and whether it may couldn't be checked just now. Try again in a minute.";
+const SHORTER = "Follow-up stopped this command before it ran, so nothing in it ran: it is long, it may take a step on a pull request, and whether it may couldn't be checked in time. Put the long text in a file first, and run the gh, gt, glab or hub part by itself.";
 
 /** One word of a command as a shell would need it written. */
 const quoted = word => /^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`;
@@ -32,7 +33,7 @@ export function ask(socketPath, call, { firstMs = FIRST_MS, answerMs = ANSWER_MS
     let text = "", steps = false, timer;
     const socket = connect(socketPath);
     const end = answer => { clearTimeout(timer); socket.destroy(); done(answer); };
-    const lost = why => end(steps ? { allow: false, reason: TRY_AGAIN } : { allow: true, unasked: why });
+    const lost = why => end(steps ? { allow: false, reason: call.command.length > LONG ? SHORTER : TRY_AGAIN } : { allow: true, unasked: why });
     timer = setTimeout(() => lost("it didn't answer in time"), firstMs);
     socket.setEncoding("utf8");
     socket.on("connect", () => socket.write(JSON.stringify(call) + "\n"));
