@@ -1,1 +1,0 @@
-- A later no also ends an Allow once that wasn't used yet.
