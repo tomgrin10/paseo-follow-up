@@ -1,0 +1,1 @@
+- A command's output is checked for secrets across wrapped lines too.

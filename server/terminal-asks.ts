@@ -39,6 +39,13 @@ async function looks(p: Proc): Promise<{ sign: string; printed: string; reads: b
 const socket = async (p: Proc): Promise<boolean> => (await Promise.all((await readdir(`/proc/${p.pid}/fd`).catch(() => [])).slice(0, 256).map(f => readlink(`/proc/${p.pid}/fd/${f}`).catch(() => "")))).some(l => l.startsWith("socket:"));
 const settings = (tty: string): Promise<string> => new Promise((done, no) => { execFile("stty", ["-a", "-F", tty], { timeout: 2_000, env: { ...process.env, LC_ALL: "C" } }, (e, out) => e ? no(e) : done(out)); });
 
+/** A terminal's width now, from the shell in it; undefined where the system doesn't tell. */
+export async function widthOf(shell: number, platform: string = process.platform): Promise<number | undefined> {
+  const run = (command: string, args: string[]) => new Promise<string>(done => { execFile(command, args, { timeout: 2_000, env: { ...process.env, LC_ALL: "C" } }, (e, out) => done(e ? "" : out.trim())); });
+  const linux = platform === "linux", tty = linux ? await readlink(`/proc/${shell}/fd/0`).catch(() => "") : `/dev/${await run("ps", ["-o", "tty=", "-p", String(shell)])}`;
+  return /^\/dev\/(?:pts\/|tty)\w+$/.test(tty) ? Number((await run("stty", [linux ? "-F" : "-f", tty, "size"])).split(" ")[1]) || undefined : undefined;
+}
+
 /** One command's looks. `lines`: the end of its terminal. */
 export class AskWatch {
   private sign = ""; private printed = ""; private judged = false; private past = 0; private asks = false;
