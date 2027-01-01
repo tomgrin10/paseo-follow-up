@@ -1,1 +1,0 @@
-- After a restart, Follow-up no longer says on Slack or Telegram that the Assistant hasn't started on your message while it is working on it, and no longer sends it the message again in the middle of that work.

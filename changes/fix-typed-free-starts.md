@@ -1,1 +1,0 @@
-- What you type on a question without options can start a workspace too.

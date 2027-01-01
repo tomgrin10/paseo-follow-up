@@ -1,1 +1,0 @@
-- An answer to an agent like "Yes, once the checks pass" no longer counts as your yes to start a workspace.

@@ -73,8 +73,8 @@ test("changelog: the shipped CHANGELOG.md shows only curated stable sections in 
   assert.ok(blocks.at(-2)!.kind === "rule" && /Progress.*Better Paseo/.test(blocks.at(-1)!.text), "credits last, as the quiet footnote");
 });
 
-/** The PNG's own width and height (IHDR). */
-const pngSize = (b: Buffer) => [b.readUInt32BE(16), b.readUInt32BE(20)] as const;
+/** A PNG's (IHDR) or a GIF's own width and height. */
+const imageSize = (b: Buffer) => b.toString("latin1", 0, 4) === "GIF8" ? [b.readUInt16LE(6), b.readUInt16LE(8)] as const : [b.readUInt32BE(16), b.readUInt32BE(20)] as const;
 const git = (args: string[], encoding: BufferEncoding | "buffer" = "utf8") => exec("git", args, { encoding: encoding as "utf8", maxBuffer: 1 << 26 });
 
 test("changelog: a screenshot is never drawn larger than its CSS size: the sheet caps it at the URL's width", async () => {
@@ -96,7 +96,7 @@ test("changelog: every image in the notes loads from a commit on this branch tha
     const [, url, sha, path, w, h] = m;
     await git(["merge-base", "--is-ancestor", sha!, "HEAD"]).catch(() => assert.fail(`${sha} isn't in this branch's history (rebased or squashed?): re-pin ${path}`));
     const png = (await exec("git", ["show", `${sha}:${path}`], { encoding: "buffer", maxBuffer: 1 << 26 })).stdout as Buffer;
-    const [pw, ph] = pngSize(png);
+    const [pw, ph] = imageSize(png);
     assert.ok(w && h, `${url}: a #WxH shape`);
     assert.ok(Math.abs(pw / ph - +w! / +h!) < 0.01, `${path}: the URL's ${w}x${h} matches the PNG's ${pw}x${ph}`);
     // #WxH is the CSS size: the PNG is a 2x or 3x shot of it, so the sheet (which never draws wider than W) and the

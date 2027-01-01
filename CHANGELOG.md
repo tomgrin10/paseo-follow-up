@@ -2,22 +2,75 @@
 
 What changed in each version of Follow-up, newest first. Follow-up shows "What's new" after an update that brings new release notes: the curated part of each stable release since you last looked (betas install quietly; Settings → General can turn it off), and every version's notes from Home's version line.
 
-## 2.12.0 (2027-01-01)
+## 2.12.0 (2027-01-02)
 
-You can now review your pull requests without leaving Follow-up.
+Follow-up has a new review page: every pull request that waits for you, one after another, with the code right there. Commands that agents ask you to run now run on their own card, and the Assistant needs one press instead of a message.
 
-- **Reviews:** press **Review** to go through everything that waits for you. Comment on a line of code, suggest a change or approve, and the next one opens. Undo works for 8 seconds.
-- **Assistant:** one press on its card does what the card says. On Slack and Telegram, each decision is one short message with its own buttons.
-- **Commands:** when an agent asks you to run something, press **Run**. It runs right on the card, and the agent sees how it ended.
-- **What agents may do:** they ask before they merge, comment or add reviewers, unless you allow it in Settings → Pull requests.
-- **Settings:** six shorter pages. GitHub, Slack, Telegram and your sources are together in Connections.
-- **Paseo 0.23:** summaries, link titles and the archive review can read closed chats again.
+### A page just for reviewing
 
-On several computers? Update every one: an older Follow-up can still take another's place in the app.
+- Press **Review** on the Pull requests page, or R. Approve, ask for changes, comment or skip, and the next pull request opens right away.
+- Read all files in one scroll, side by side, with the file tree next to them. Open the unchanged lines in between, and tick Viewed to fold a file.
+- Press the plus beside a line to comment on it, or suggest a change that the author applies with one press. Comments go out with your review, or at once with Send now.
+- Undo takes a review back for 8 seconds, also after the next one opened.
+- When someone pushes while you read, one button shows you just the new commits.
 
-On 2.8.1 or older? Open Settings → Plugins in Paseo and press Update at Follow-up, once. After that, new versions come by themselves if its updates are set to install automatically.
+![The review page: the pull requests waiting for you on the left, the open one with its files and diff, a comment on a line of code, and Comment, Request changes and Approve at the top.](https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/a1b0dbbd8321f3ba989bb86f5b47811016eabfa3/docs/screenshots/follow-up-notes-2120-review.png#900x538)
 
-<details><summary>All 208 changes since 2.11.2</summary>
+### Run a command right on its card
+
+- When an agent asks you to run something, press **Run**. The terminal opens on the card: you can type in it, open sign-in links and stop it.
+- The agent hears how it ended and reads the output, so you don't paste errors back. Keys and tokens it recognizes are hidden first, a sign-in is never shared, and a switch on the card turns sharing off.
+- The card tells you when the command asks you something, and a dev server just keeps running.
+
+![A command an agent asked for, run on its card: Run is pressed, the terminal asks a question, "yes" is typed, and the card closes as Done while the agent hears that it worked.](https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/c77c7b8b81efefc1d93fbc9b3f75de9fcd71dcc6/docs/screenshots/follow-up-notes-2120-run.gif#900x750)
+
+### The Assistant: one press, and it's done
+
+- One press on its card does what the card says: start the work, message an agent, ask reviewers or change a setting. You can take a start back for an hour.
+- Ask it to start something in your own words and it does, also several Linear issues in one workspace.
+- It knows which of its questions are still open, so it doesn't ask you the same thing twice.
+- On Slack and Telegram, each decision is one short message with its own buttons, easy to read on a phone.
+
+### You decide what agents do on pull requests
+
+- Agents ask you first before they mark a pull request ready, comment, add reviewers or labels, merge or close it, also from a shell. A step inside a script isn't seen.
+- In Settings → Pull requests you choose what they may do without asking. A card can also answer "Always in this repository".
+- Their answers to review comments wait for you on one card per pull request, and one press sends them.
+- Failed checks, conflicts and review comments go to the agent that opened the pull request, and wait while it works.
+
+### Pull requests are easier to read
+
+- Descriptions and comments have clearer text and sections, and a large monitor is used better.
+- The plus beside Reviewers, Labels and Assignees adds them right there, with Undo.
+- Each one says how many approvals it still needs and from whom, how long it has waited for you, and how many comments are resolved.
+- Hover a link to another pull request to preview it.
+- Several GitHub accounts? Each repository keeps the right one, and you can add one in Settings → Connections.
+
+### Needs you and Settings, tidied up
+
+- Rows in Needs you stay short until you open them. Asks that were settled elsewhere close by themselves, and ones nobody answered for two weeks move to the Still needed? row.
+- Settings has six shorter pages. GitHub, Slack, Telegram and your sources are in one list, Connections.
+- Drag your Dispatch actions into the order you want, and use Send as is to give an agent only your own words.
+
+### Faster, and ready for Paseo 0.23
+
+- Paseo opens much sooner after a restart, because Follow-up now comes ready built.
+- It asks Paseo for far fewer lists, does less while nothing happens, and hours of reviewing no longer use up your GitHub limit.
+- On Paseo 0.23, summaries, link titles and the archive review work again.
+
+### Fixes you may notice
+
+- Answers, questions and settings saved just as Follow-up restarts are no longer lost.
+- Merging and asking for a review keep working with the newest GitHub CLI.
+- Hebrew and Arabic mixed with English read in the right order.
+- Pictures in agents' messages show again.
+
+### When you update
+
+- On several computers? Update every one: an older Follow-up can still take another's place in the app.
+- On 2.8.1 or older? Open Settings → Plugins in Paseo and press Update at Follow-up, once. After that, new versions come by themselves if its updates are set to install automatically.
+
+<details><summary>All 223 changes since 2.11.2</summary>
 
 ### Home and Needs you
 
@@ -47,6 +100,8 @@ On 2.8.1 or older? Open Settings → Plugins in Paseo and press Update at Follow
 - Hide Needs your review on the Pull requests page and its number leaves the sidebar too. Show it again and the number is back.
 - Undo right after Send, while Paseo is away, cancels the start. Before, it could say "It's already starting" although nothing was starting.
 - If an earlier update may have switched off Sources, Needs you says so once, with a button to turn it on.
+- A later no also ends an Allow once that wasn't used yet.
+- With several computers, a press reaches the computer it belongs to, also while that one answers slowly. When Read or Later can't be done, the item comes back and Follow-up says so. Update Follow-up on every computer.
 
 ### Questions and answers
 
@@ -81,6 +136,12 @@ On 2.8.1 or older? Open Settings → Plugins in Paseo and press Update at Follow
 - A question to an agent that is archived or deleted closes at once. The Assistant says when an agent it asked was stopped.
 - When an agent asks a question again with newer facts, the card shows the new options and background instead of the old ones.
 - A GitLab error on the Pull requests page goes away as soon as GitLab answers again, also while GitHub waits for its limit to reset.
+- The card for a big change to the PR workflow always says when it changes other settings too, such as the merge queue.
+- Pressing Send them in the same moment as the agent sends that answer itself now also resolves the thread, and no card says the answer wasn't sent when it was.
+- A question with a link to a pull request is read as a question.
+- What you type on a question without options now counts as your own words, like Something else.
+- What you type on a question without options can start a workspace too.
+- An answer to an agent that puts the start off, such as "yes, on Monday", shows a card first.
 
 ### Repairs and PRs
 
@@ -208,6 +269,9 @@ On 2.8.1 or older? Open Settings → Plugins in Paseo and press Update at Follow
 - Pull requests: what every pull request of a stack shares is in the stack's name, the issue key first ("ACME-120: Orchard map").
 - When an agent explains a command it asks you to run, the explanation stands above the command, and links in it work. A text you are asked to send or paste keeps its Copy button.
 - A workspace with many pictures in its cards opens faster: it reads only the pictures near the screen, a few at a time and at the size they're shown. The full picture is read when you open it.
+- A command's output is checked for secrets across wrapped lines too.
+- In a pull request's new or deleted files, the green or red behind the lines now runs to the edge, like in the files around them.
+- One yes to an agent starts as many workspaces as it asks for.
 
 ### Fixes
 
@@ -262,6 +326,10 @@ On 2.8.1 or older? Open Settings → Plugins in Paseo and press Update at Follow
 - Two tasks or two questions with nothing but emoji in them are no longer taken for the same one.
 - A reply that was slow to send no longer stays in its box when you open the PR again.
 - Fixed: an agent that took a wrongly added stack or pull request out of its workspace could stop Follow-up until Paseo was restarted.
+- An answer to an agent like "Yes, once the checks pass" no longer counts as your yes to start a workspace.
+- A card in the chat no longer stays at "Sending…" after your answer arrived.
+- A very long run of digits or blank lines in a message no longer slows Follow-up down.
+- After a restart, Follow-up no longer says on Slack or Telegram that the Assistant hasn't started on your message while it is working on it, and no longer sends it the message again in the middle of that work.
 
 </details>
 

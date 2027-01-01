@@ -1,2 +1,0 @@
-- One yes to an agent starts as many workspaces as it asks for.
-- An answer to an agent that puts the start off, such as "yes, on Monday", shows a card first.
