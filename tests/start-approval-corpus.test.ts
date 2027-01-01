@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { workAsked, approvalCovers, startApproval as approvalOf, startAsk as askOf, startsAsked as numberOf } from "../shared/overseer";
+import { workAsked, approvalCovers, startApproval as approvalOf, startAsk as askOf, startsAsked as numberOf, WHOLE_YES } from "../shared/overseer";
 import { plainApostrophes } from "../shared/apostrophes";
 import { briefAnswer, briefAnswers } from "../shared/brief";
 import { ENVELOPE_SEPARATOR } from "../shared/queue";
@@ -421,6 +421,18 @@ test("the number said in a yes holds wherever it stands, and of two the lowest",
   for (const m of ["yes, start two now", "sure, two of them please", "yes, two - go", "yes two, yes", "all two please", "both please", "yes, all of them, two now"]) both(m, THREE, 2);
   // Never more than were offered, and words for all of it are no number.
   for (const m of ["yes", "yes please", "yes, all three", "all of them, thanks", "yes, nine please", "yes, all of them, thanks", "yes, one each, please", "yes, one for each, thanks", "yes, every one of them now"]) both(m, THREE, 3);
+});
+
+test("a whole yes has one reading, at any length", () => {
+  const proposal = "Should I start new workspaces for these nine?", PARTS = ["yes", "please", "please do", "start", "start them", "do it", "do them", "go ahead", "all", "each", "one each", "two", "all two", "all the two", "all three", "start all", "do all two", "do them all", "start these all", "please do all", "two of them", "all of them two"];
+  const took = (text: string) => { const at = performance.now(); assert.equal(WHOLE_YES.test(text), !text.endsWith("x"), text.slice(0, 40)); return performance.now() - at; };
+  for (const length of [170, 50_000]) for (const part of PARTS) for (const gap of [" ", ", ", "! ", "\n"]) {
+    const many = `yes ${(part + gap).repeat(Math.ceil(length / (part + gap).length))}`;
+    for (const text of [many, `${many}x`]) { const ms = Math.min(...[1, 2, 3].map(() => took(text))); assert.ok(ms < 90, `${JSON.stringify(part + gap)} for ${length} characters: ${Math.round(ms)} ms`); }
+    if (length > 170) continue;
+    assert.equal(numberOf({ message: many, proposal }), /two/.test(part) ? 2 : /three/.test(part) ? 3 : 9, part + gap);
+    assert.equal(numberOf({ message: `${many}x`, proposal }), 1, `${part + gap}x`);
+  }
 });
 
 test("a card answered with no start takes back what it asks about, and nothing else", () => {
