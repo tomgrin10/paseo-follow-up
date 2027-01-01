@@ -2,7 +2,7 @@
 
 What changed in each version of Follow-up, newest first. Follow-up shows "What's new" after an update that brings new release notes: the curated part of each stable release since you last looked (betas install quietly; Settings → General can turn it off), and every version's notes from Home's version line.
 
-## 2.12.0 (2027-01-01)
+## 2.12.0 (2027-01-02)
 
 Follow-up has a new review page: every pull request that waits for you, one after another, with the code right there. Commands that agents ask you to run now run on their own card, and the Assistant needs one press instead of a message.
 
