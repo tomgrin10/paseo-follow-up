@@ -15,8 +15,7 @@ right there, and your agents go on.
 
 <img alt="Follow-up: Every agent, one inbox. Home lists every workspace by what it needs from you, with an agent's question and its lettered options open beside the list" src="https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/main/docs/screenshots/follow-up-slide-1-cover.png">
 
-<!-- film: the new poster and link replace the next line -->
-[![Follow-up in 36 seconds: Home, Catch up, automatic follow-ups, the Assistant](https://cdn.jsdelivr.net/gh/tomgrin10/paseo-follow-up@1bb255922d5fe15ba5090b2aed42dace8597b455/docs/screenshots/follow-up-demo-v2-poster.png)](https://cdn.jsdelivr.net/gh/tomgrin10/paseo-follow-up@1bb255922d5fe15ba5090b2aed42dace8597b455/docs/screenshots/follow-up-demo-v2.mp4)
+<!-- film: the new poster and its link go here -->
 
 ## Install
 
@@ -32,7 +31,7 @@ requests, sign in to the GitHub CLI (`gh`) there, or to the [GitLab CLI](docs/gi
 
 ## Ask the Assistant
 
-<img alt="The Assistant's chat. Asked What needs me?, it says 3 things need you. Billing retries: which failed charges should retry? Webhook signing: #270 is approved and every check passed. Merge it? SSO login: nobody reviews #195 yet. Ask Dana? The answer, Only network failures, merge #270, and yes, ask Dana, goes to the right agents, and the merge needs one more yes on its card" src="https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/main/docs/screenshots/follow-up-slide-assistant.png">
+<img alt="The Assistant's chat. Asked What needs me?, it says 3 things need you. Billing retries: which failed charges should retry? Webhook signing: #270 is approved and every check passed. Merge it? SSO login: nobody reviews #195 yet. Ask Dana? The answer, Only network failures, merge #270, and yes, ask Dana, goes to the right agents, and the merge needs one more yes on its card" src="https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/main/docs/screenshots/follow-up-readme-assistant.png">
 
 The Assistant is one agent that knows what all your other agents are doing. Ask it "What needs me?" or "Is the export
 done?" and it tells you. Tell it what you decided and it passes your words to the right agent. For bigger work it opens
@@ -45,7 +44,7 @@ keeps those chats on its servers.
 
 ## See everything that needs you in one list
 
-<img alt="Five agents, each at another moment: Audit log export is working. Billing retries asks which failed charges should retry, with two answers to press. Search filters is working on 1 repair. Webhook signing is ready to merge. Dark mode tokens is finished" src="https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/main/docs/screenshots/follow-up-slide-needs-you.png">
+<img alt="Five agents, each at another moment: Audit log export is working. Billing retries asks which failed charges should retry, with two answers to press. Search filters is working on 1 repair. Webhook signing is ready to merge. Dark mode tokens is finished" src="https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/main/docs/screenshots/follow-up-readme-needs-you.png">
 
 Home shows all your workspaces, sorted by what they need: an answer, a review, a merge, or nothing for now. Agents ask
 with a few answers to pick from and say which one they recommend, so you can often decide without opening the chat. Paseo on
@@ -55,7 +54,7 @@ Back from a meeting? **Catch up** shows you one card after another until nothing
 
 ## Review without leaving
 
-<img alt="A review in Follow-up: the pull request Retry failed webhook deliveries with backoff, its changed code with a comment on one line, Approve above it, and the other pull requests that wait for a review beside it" src="https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/main/docs/screenshots/follow-up-slide-review.png">
+<img alt="A review in Follow-up: the pull request Retry failed webhook deliveries with backoff, its changed code with a comment on one line, Approve above it, and the other pull requests that wait for a review beside it" src="https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/main/docs/screenshots/follow-up-readme-review.png">
 
 Press **Review** on the Pull requests page to go through everything on GitHub that waits for your review. Read the code, comment on a
 line or suggest a change, then approve or ask for changes, and the next one opens. Undo takes a review back for 8
@@ -66,7 +65,7 @@ checks there, one at a time or many at once.
 
 ## Problems go back to the right agent
 
-<img alt="An agent's chat: Follow-up sent a message, Fix required checks on example/app#188: test, and the agent is running the tests" src="https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/main/docs/screenshots/follow-up-slide-repairs.png">
+<img alt="Pull request #188 with one failed check. Follow-up sends the agent a message: Fix required checks on example/app#188: test. Then #188 again, with a green check" src="https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/main/docs/screenshots/follow-up-readme-repairs.png">
 
 When a check fails, a merge conflict comes up or a reviewer comments, the agent that opened the pull request gets it and
 fixes it. You don't copy anything. After the merge, Follow-up keeps what is still open, like checking it in production
@@ -74,7 +73,7 @@ or answering the person who asked, and brings it back to the agent when it's tim
 
 ## Run a command right on the card
 
-<img alt="A card in an agent's chat: Add the index to the live database. The command ran in a terminal on the card: it asked whether to go on, got a y, and says the index is live" src="https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/main/docs/screenshots/follow-up-slide-run.png">
+<img alt="A card in an agent's chat: Add the index to the live database. The command ran in a terminal on the card: it asked whether to go on, got a y, and says the index is live" src="https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/main/docs/screenshots/follow-up-readme-run.png">
 
 Some commands only you can run. When an agent asks you for one, press **Run** on its card. It runs right there, you can
 type in it, and the agent sees how it ended.

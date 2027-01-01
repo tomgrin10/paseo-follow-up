@@ -2,15 +2,14 @@
   "id": "follow-up",
   "name": "Follow-up",
   "icon": "assets/icon.png",
-  "description": "Every agent, one inbox. An Assistant that knows what all your agents are doing, one list of what needs you, reviews without leaving, and failed checks sent back to the right agent.",
+  "description": "Every agent, one inbox. An Assistant that knows what all your agents are doing, one list of what needs you, pull request reviews without leaving, and failed checks sent back to the right agent.",
   "media": [
     "docs/screenshots/follow-up-slide-1-cover.png",
-    "https://cdn.jsdelivr.net/gh/tomgrin10/paseo-follow-up@1bb255922d5fe15ba5090b2aed42dace8597b455/docs/screenshots/follow-up-demo-v2.mp4",
-    "docs/screenshots/follow-up-slide-assistant.png",
-    "docs/screenshots/follow-up-slide-needs-you.png",
-    "docs/screenshots/follow-up-slide-review.png",
-    "docs/screenshots/follow-up-slide-repairs.png",
-    "docs/screenshots/follow-up-slide-run.png"
+    "docs/screenshots/follow-up-page-assistant.png",
+    "docs/screenshots/follow-up-page-needs-you.png",
+    "docs/screenshots/follow-up-page-review.png",
+    "docs/screenshots/follow-up-page-repairs.png",
+    "docs/screenshots/follow-up-page-run.png"
   ],
   "requirements": {
     "paseo": ">=0.15.0"
