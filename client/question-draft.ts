@@ -1,3 +1,4 @@
+import { loadImages, setImages } from "./reply-draft";
 import { useCallback, useSyncExternalStore } from "react";
 import { MEMORY_DRAFT, replyDraftMax } from "../shared/item-reply";
 import { DRAFTS_KEPT, draftExpired, emptyDraft, patchDraft, readDraft, type QuestionDraft } from "../shared/question-draft";
@@ -89,7 +90,7 @@ export function getDraft(key: string): QuestionDraft | undefined { return load(k
 export function setDraft(key: string, patch: Partial<Omit<QuestionDraft, "at">>, at = Date.now()): void {
   const prev = load(key);
   const next = patchDraft(prev, patch, at, replyDraftMax(key));
-  if (prev && prev.choice === next.choice && prev.words === next.words && prev.noteOpen === next.noteOpen && prev.on === next.on) return;
+  if (prev && prev.choice === next.choice && prev.words === next.words && prev.noteOpen === next.noteOpen && prev.on === next.on && prev.passed === next.passed) return;
   save(key, emptyDraft(next) ? undefined : next);
   emit();
 }
@@ -106,6 +107,24 @@ export function clearDraft(key: string, { before, words, upTo }: { before?: numb
   if (!d || before !== undefined && d.at > before || words !== undefined && d.words !== words || upTo !== undefined && d.on !== undefined && d.on > upTo) return;
   save(key, undefined);
   emit();
+}
+
+/**
+ * An item has a new name: its draft goes along with its images. Not while the new name's field is open, and once that one
+ * holds words or images of its own the old draft stays under its old name for good, so sending those never brings it back.
+ * `sure`: whether the draft, last changed at `at`, is known to be this item's and not answered since.
+ */
+export async function moveDraft(from: string, to: string, sure: (at: number) => boolean = () => true): Promise<void> {
+  const waits = () => { const d = load(from); return !!d && !d.passed && sure(d.at); };
+  if (!waits()) return;
+  const [images, there] = await Promise.all([loadImages(from), loadImages(to)]); // the rows can change meanwhile
+  if (!waits()) return;
+  const now = load(to);
+  if (now?.words.trim() || there.length) setDraft(from, { passed: true }, load(from)!.at);
+  if (now || there.length) return;
+  const { at, ...draft } = load(from)!;
+  if (images.length) { setImages(to, images); setImages(from, []); }
+  setDraft(to, draft, at); clearDraft(from);
 }
 
 /** Tests: forget the memory copy (as a reload does), and with `device` the device's copy too. */
