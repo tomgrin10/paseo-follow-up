@@ -82,6 +82,9 @@ link: its Graphite page where the repository ships through Graphite, with Copy G
   <img alt="The Pull requests page: PRs in sections by what each needs from you, Approve and Merge on the rows, and one PR's description open beside the list" src="screenshots/follow-up-prs-light.png">
 </picture>
 
+PR statistics show who opens, merges and reviews pull requests, and how long reviews take. They are off until you turn
+them on for a repository, in Settings → Pull requests.
+
 ## One list of what needs you
 
 Questions, failed checks, reviews and merges from every workspace, in one list. Turn on AI priority in
