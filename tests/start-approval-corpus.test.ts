@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { workAsked, approvalCovers, startApproval as approvalOf, startAsk as askOf } from "../shared/overseer";
+import { workAsked, approvalCovers, startApproval as approvalOf, startAsk as askOf, startsAsked as numberOf } from "../shared/overseer";
 import { plainApostrophes } from "../shared/apostrophes";
 import { briefAnswer, briefAnswers } from "../shared/brief";
 import { ENVELOPE_SEPARATOR } from "../shared/queue";
@@ -16,6 +16,11 @@ const startApproval: typeof approvalOf = (message, ...rest) => {
 const startAsk: typeof askOf = (turns, ...rest) => {
   const found = askOf(turns, ...rest);
   for (const i of SIGNS.keys()) if (turns.some(t => others(t.message).length)) assert.deepEqual(askOf(turns.map(t => ({ ...t, message: others(t.message)[i] ?? t.message })), ...rest), found, turns[0]!.message);
+  return found;
+};
+const startsAsked: typeof numberOf = (turn, ...rest) => {
+  const found = numberOf(turn, ...rest);
+  for (const message of others(turn.message)) assert.equal(numberOf({ ...turn, message }, ...rest), found, message);
   return found;
 };
 
@@ -352,4 +357,46 @@ test("a card answer starts a workspace only through the decision that is about o
   assert.equal(asks(tests), false);
   assert.equal(asks(skip, tests), false, "the workspace was skipped; the yes is about the tests");
   assert.equal(asks(tests, "The export agent says: the workspace list is slow"), false, "a report after the answer");
+});
+
+test("how many workspaces a message asks for", () => {
+  const asks = (message: string, proposal = "") => { const t = { message, proposal }; assert.ok(startAsk([t]), message); return startsAsked(t); };
+  for (const m of ["Start a new workspace for the export", "Spin up a separate workspace to compare three parsers", "Start a new workspace for this: fix both exports, and one test for each", "Create a new workspace for these", "Open a new workspace for the old workspaces list",
+    "Move these into a separate workspace", "Start a new workspace for the export, and a test for the docs", "Start a new workspace for the export. The other one for the docs can wait"]) assert.equal(asks(m), 1, m);
+  for (const m of ["Start two new workspaces for the exports", "Start a new workspace for the export, and one for the docs", "Start a new workspace for the export and a second one for the docs", "Create workspaces for both", "Start a new workspace for the export and start a separate workspace for the docs", "Start new workspaces for ACME-12 and ACME-13"]) assert.equal(asks(m), 2, m);
+  for (const m of ["Start new workspaces for these", "Start a new workspace for each of these", "Do each in a separate workspace"]) assert.equal(asks(m), Infinity, m);
+  assert.equal(asks("Start a new workspace for each of these three"), 3);
+  const ONE = "Should I start a new workspace for the export?";
+  for (const m of ["yes", "yes, and keep both fixtures", "ok go ahead"]) assert.equal(asks(m, ONE), 1, m);
+  assert.equal(asks("yes", "There are three slow exports. Should I start a new workspace for the first?"), 1);
+  assert.equal(asks("yes, and one for the docs", ONE), 2);
+  assert.equal(asks("yes", "Should I start a new workspace for the export, and one for the docs?"), 2);
+  // A yes takes the question's number whole, or for words that say so; with any other words it is one.
+  const TWO = "Shall I start two new workspaces, one for the export and one for the docs?", typed = (m: string) => asks(`Follow-up answer Q3 (${TWO}): ${m}`);
+  for (const m of ["yes", "Yes, go ahead.", "yes please", "ok, do it, thanks", "yes, both", "yes, all of them", "both of them please", "yes, the two", "yes, one for each", "sure, start them"]) { assert.equal(asks(m, TWO), 2, m); assert.equal(typed(m), 2, `typed: ${m}`); }
+  for (const m of ["yes, but only the first", "yes to the first", "yes, one", "yes, just one of them", "yes for the export", "yes, all but the docs", "yes, and keep the small fixture"]) { assert.equal(asks(m, TWO), 1, m); assert.equal(typed(m), 1, `typed: ${m}`); }
+  // Without options a word that refuses something is a card (decisionStart); in the chat and under Something else it is one.
+  assert.deepEqual([asks("yes, but not both", TWO), typed('Something else \u2014 "yes, but not both"')], [1, 1]);
+  assert.equal(asks("yes, two", "Should I start new workspaces for these three?"), 2);
+  assert.equal(asks("yes to the first", "Should I start new workspaces for ACME-12 and ACME-13?"), 1);
+  assert.equal(asks("yes", "Should I start new workspaces for ACME-12 and ACME-13?"), 2);
+  // The "one" of the yes itself, and another workspace the words only name, are no second one.
+  for (const m of ["yes, start one for the export", "yes, one for the export", "ok, create one for that", "yes, a new one for the export", "go ahead, start a new one for it", "yes, and a separate one for the export please"]) assert.equal(asks(m, ONE), 1, m);
+  for (const m of ["Start a new workspace, one for the export", "Look into the workspaces page in a separate workspace", "Do the workspaces cleanup in its own workspace", "Handle the three stuck workspaces in a separate workspace", "Compare the two worktrees in a separate workspace", "Start a new workspace, each step needs its own commit",
+    "Start a new workspace for ACME-12. ACME-13 depends on it.", "Start one new workspace for ACME-12 and ACME-13 together"]) assert.equal(asks(m), 1, m);
+  for (const q of ["Three workspaces are stuck, should I start a new workspace for that?", "Both workspaces use the old fixture: should I start a new workspace for the fix?", "ACME-12, ACME-13 and ACME-14 are open. Should I start a new workspace for ACME-12?", "Should I start a new workspace for ACME-12 and ACME-13?"]) assert.equal(asks("yes", q), 1, q);
+  assert.equal(asks("yes", "ACME-12 and ACME-14 have no workspace yet. Should I start a new workspace for each?"), 2);
+  // Digits that name something are no number.
+  for (const [m, n] of [["Start workspaces for 42", 1], ["Start new workspaces for issue 42", 1], ["Start new workspaces for issues 42 and 43", 2], ["Start workspaces for 41, 42 and 43", 3], ["Start workspaces for 3 bugs", 3], ["Start workspaces for these 3", 3], ["Start workspaces for 42 bugs", 1], ["Start 3 new workspaces", 3]] as const) assert.equal(asks(m), n, m);
+  const card = (question: string, answer: string) => asks(`Follow-up answer Q3 (${question}): ${answer}`);
+  assert.equal(card("How should I do these three?", "B \u2014 New workspace"), 1);
+  assert.equal(card("How should I do these three?", "B \u2014 A new workspace for each"), Infinity);
+  for (const pick of ["Yes", "Yes, both", "New workspaces"]) assert.equal(card("Start new workspaces for these two?", `A \u2014 ${pick}`), 2, pick);
+  assert.equal(card("Start new workspaces for these two?", "A \u2014 Yes, only the first"), 1);
+  assert.equal(card("Fix the workspaces list in a new workspace?", "A \u2014 Yes"), 1);
+  assert.equal(card("Start new workspaces for these two?", "Start a new workspace for the first"), 1);
+  const q = (id: string, title: string) => answerMessage({ id, title, options: [{ letter: "A", label: "Yes" }] } as never, "A");
+  const two = (a: string, b: string) => asks([q("Q1", a), q("Q2", b)].join(ENVELOPE_SEPARATOR));
+  assert.equal(two("Start a new workspace for the export?", "Start a new workspace for the docs?"), 2);
+  assert.equal(two("Start a new workspace for the export?", "Start the refunds column after all?"), 1, "that one is no workspace");
 });

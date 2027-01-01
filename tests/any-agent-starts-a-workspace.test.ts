@@ -76,6 +76,7 @@ test("developerTurns: only what the developer wrote, newest first, past a long t
   const turns = await developerTurns(read(items), "a1", sources, NOW);
   assert.deepEqual(turns.map(t => t.message), ["the small one", ASK], "the other agent's message is not the developer's");
   assert.match(turns[0]!.proposal, /Which fixture/);
+  assert.ok(turns.every(t => typeof t.at === "number" && t.at <= NOW) && turns[0]!.at! >= turns[1]!.at!, "each with when it was sent");
   assert.deepEqual(limits, [40, 400], "one longer read, only because the first didn't settle it");
   const answer = (messageId: string) => [{ type: "user_message", text: "Follow-up answer Q3 (Start a new workspace?): A - New workspace", messageId }];
   assert.equal((await developerTurns(read(answer("m-click")), "a1", sources, NOW)).length, 1, "their click");
@@ -151,10 +152,70 @@ test("the same start twice is one workspace, at once or later; one old message s
   const [a, b] = await Promise.all([f.call({ task: ASK }), f.call({ task: ASK })]);
   assert.equal(a.workspaceId, b.workspaceId); assert.match(b.note, /nothing new/);
   assert.equal(f.creates.length, 1);
-  // The same message may name two jobs, so another part of it still starts.
-  assert.equal((await f.call({ task: "tell me which one doesn't choke on quotes" })).started, true);
+  // It asks for one workspace, so another part of it starts no second one.
+  const second = await f.call({ task: "tell me which one doesn't choke on quotes" });
+  assert.equal(second.dryRun, true); assert.match(second.next, /already started/); assert.equal(f.creates.length, 1);
   f.says(turn("thanks, how long will it take?"), turn(ASK));
   assert.equal((await f.call({ task: "Use the 40 MB fixture" })).dryRun, true, "that message was already served");
+});
+
+test("one yes starts what the question asked for, once", async t => {
+  const OFFER = "Should I start a new workspace for the export?", typed = (words: string) => `Follow-up answer Q3 (Start a new workspace for the export?): ${words}`;
+  for (const [name, said] of [["in the chat", turn("yes", OFFER)], ["typed on a question", turn(typed("yes"))], ["picked", turn(typed("A \u2014 Yes"))]] as const) {
+    const f = await fixture(t);
+    f.says(said);
+    assert.equal((await f.call({ task: "Fix the slow export" })).started, true, name);
+    const plan = await f.call({ task: "Tidy the billing docs" });
+    assert.equal(plan.dryRun, true, name); assert.match(plan.next, /already started/, name); assert.equal(f.creates.length, 1, name);
+    assert.equal((await f.call({ confirm: true, planId: plan.planId })).started, true, `${name}: a confirm still can`);
+  }
+});
+
+test("a request for several starts that many", async t => {
+  const count = async (said: AskTurn) => {
+    const f = await fixture(t); f.says(said);
+    for (const task of ["Fix the slow export", "Tidy the billing docs", "Compare two parsers", "Sort the fixtures"]) await f.call({ task, title: task });
+    return f.creates.length;
+  };
+  assert.equal(await count(turn("Start workspaces for these three")), 3);
+  assert.equal(await count(turn("yes", "Shall I start new workspaces for these three?")), 3);
+  assert.equal(await count(turn("Follow-up answer Q3 (Shall I start new workspaces for these three?): yes")), 3);
+  assert.equal(await count(turn("Start a new workspace for the export and another one for the docs")), 2);
+  assert.equal(await count(turn("Start a new workspace for the export. Open a separate workspace for the docs.")), 2);
+  assert.equal(await count(turn("Start new workspaces for these")), 4, "how many wasn't said");
+  const f = await fixture(t), several = turn("Start new workspaces for these");
+  f.says(several); await f.call({ task: "Fix the slow export", title: "Export" });
+  f.says(turn("Thanks!"), several);
+  assert.equal((await f.call({ task: "Tidy the billing docs", title: "Docs" })).dryRun, true, "a newer message came");
+});
+
+test("the same yes to a later offer is a new one; without its time it isn't", async t => {
+  const yes = (proposal: string, at: number | null): AskTurn => ({ message: "yes", proposal, at });
+  const f = await fixture(t);
+  f.says(yes("Should I start a new workspace for the export?", NOW - 7_000));
+  assert.equal((await f.call({ task: "Fix the slow export" })).started, true);
+  f.clock.now = NOW + 60_000;
+  f.says(yes("Should I start a new workspace for the docs?", null));
+  assert.equal((await f.call({ task: "Tidy the billing docs" })).dryRun, true);
+  f.says(yes("Should I start a new workspace for the docs?", NOW + 50_000), yes("Should I start a new workspace for the export?", NOW - 7_000));
+  assert.equal((await f.call({ task: "Tidy the billing docs" })).started, true);
+  f.says(turn("Thanks!"), yes("Should I start a new workspace for the docs?", NOW + 50_000));
+  assert.equal((await f.call({ task: "Sort the fixtures" })).dryRun, true);
+});
+
+test("a start that failed gives the yes back; one waiting for another host uses it", async t => {
+  const f = await fixture(t);
+  f.says(turn("yes", "Should I start a new workspace for the export?"));
+  f.fail(new Error("disk full"));
+  await assert.rejects(f.call({ task: "Fix the slow export" }), /disk full/);
+  f.fail(null);
+  assert.equal((await f.call({ task: "Look into the slow export" })).started, true);
+  let queued = 0;
+  const two = await fixture(t, { start: { fleet: { record: () => ({ here: "h1", hosts: [{ id: "h1", label: "desk" }, { id: "h2", label: "laptop" }] }) as never, queueDispatch: async () => ({ id: `o${++queued}` }) } } });
+  two.says(turn("yes", "Should I start a new workspace for the export?"));
+  assert.equal((await two.call({ task: "Fix the slow export", host: "laptop" })).queued, true);
+  assert.equal((await two.call({ task: "Tidy the billing docs", host: "laptop" })).dryRun, true);
+  assert.equal((await two.call({ task: "Tidy the billing docs" })).dryRun, true); assert.equal(queued, 1);
 });
 
 test("projects: by name, a folder that isn't a repository, no project at all, and one that isn't there", async t => {

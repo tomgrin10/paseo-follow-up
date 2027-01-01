@@ -561,7 +561,7 @@ function requests(clause: string): boolean {
 }
 
 /** One of the developer's messages, newest first, and what the agent said between it and the one before. */
-export type AskTurn = { message: string; proposal: string };
+export type AskTurn = { message: string; proposal: string; /** When they sent it; null or left out: unknown. */ at?: number | null };
 const SAYS_WORKSPACE = /\bworkspaces?\b/;
 /** The agent's own offer to start one, as the last thing it asked: "Should I start a new workspace for this?" */
 const OFFER = /^(?:.*[,:]\s+)?(?:(?:should|shall|can|may) i|(?:do you )?want me to|would you like me to|ok(?:ay)? (?:to|if i))\s+(.+)$/;
@@ -688,10 +688,11 @@ export function decisionStart(d: AnsweredDecision, teams?: Teams): string[] | nu
  * Whether a decision answered with a start is about a workspace: never another decision in the message, or a report after
  * it. Typed on a question without options it has to ask plainly, or answer one that asks for the start, like in the chat.
  */
-const cardStartsWorkspace = (text: string, teams?: Teams) => !!answeredDecisions(text)?.some(d => {
+const workspaceStart = (d: AnsweredDecision, teams?: Teams): string[] | null => {
   const free = freeWords(d) && typedWords(d);
-  return decisionStart(d, teams) && SAYS_WORKSPACE.test([d.question, free ?? d.label, d.words].join(" ").toLowerCase()) && (!free || plainlyAsks(free) || INTO_NEW.test(free) || startsWork("yes", d.question, teams));
-});
+  return SAYS_WORKSPACE.test([d.question, free ?? d.label, d.words].join(" ").toLowerCase()) && (!free || plainlyAsks(free) || INTO_NEW.test(free) || startsWork("yes", d.question, teams)) ? decisionStart(d, teams) : null;
+};
+const cardStartsWorkspace = (text: string, teams?: Teams) => !!answeredDecisions(text)?.some(d => workspaceStart(d, teams));
 
 /** A Follow-up answer from the Overseer's own card: exactly the decisions answered with a start pick. */
 function cardApproval(text: string, teams?: Teams): StartApproval | null | undefined {
@@ -734,6 +735,79 @@ export function startApproval(message: string | null | undefined, proposal?: str
     return { keys: named.length ? named : proposed.length ? proposed : null, declined, via: "yes" };
   }
   return null;
+}
+
+// ---------- how many workspaces one ask is for (any-agent-starts-a-workspace) ----------
+//
+// Read from the workspace that is asked for, never from another one the words name ("look into the workspaces page in a
+// separate workspace" is one). Counted low when the words leave it open: a start too few costs the agent one call, one
+// too many costs a workspace.
+
+const NUMBERS = ["both", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
+const NUMBER = /* @__PURE__ */ (() => `(two|${NUMBERS.join("|")}|\\d+)`)();
+const numberOf = (w: string) => NUMBERS.includes(w) ? NUMBERS.indexOf(w) + 2 : w === "two" ? 2 : Number(w);
+/** The number in front of it: "three new workspaces". */
+const OWN_NUMBER = /* @__PURE__ */ (() => new RegExp(String.raw`\b${NUMBER} (?:${NEW_WORD},? )*(?:workspace|worktree)s$`))();
+const FOR_NUMBER = /* @__PURE__ */ (() => new RegExp(String.raw`^,? for (?:each of |all |these |those |the )*${NUMBER}\b`))();
+/** "for 42", "for issues 42 and 43": digits that name what it is for. "For 3 bugs" counts. */
+const FOR_NAMES = /^,? for (?:the )?(?:(?!(?:these|those|all|each|the)\b)[a-z]+ )?(\d+(?:(?:,? and|,| &) \d+)*)(?! (?!(?:and|or|to|in|on|with|please|now|today|first|then|too)\b)[a-z])(?!\d)/;
+const THESE_NUMBER = /* @__PURE__ */ (() => new RegExp(String.raw`\b(?:these|those|all|the) ${NUMBER}\b`))();
+/** A label or a question without a verb: "New workspace", "In two new workspaces", "Workspaces for these?". */
+const NEW_ONE = /* @__PURE__ */ (() => new RegExp(String.raw`\b${NEW_WORD},? (?:workspace|worktree)s?\b|^workspaces(?= for\b)`))();
+const upToNew = (c: string) => { const m = NEW_ONE.exec(c); return m ? c.slice(0, m.index + m[0].length) : null; };
+/** The clause up to the workspace it asks for, or null. */
+const askedFor = (c: string) => [STARTS_WORKSPACE, WORK_IN_PLACE, WORK_TO_PLACE].map(r => r.exec(c)?.[0]).find(Boolean) ?? null;
+/** "... and another one for the docs", "and start a separate workspace for the docs". A "for loop" is none. */
+const ONE_MORE = /* @__PURE__ */ (() => new RegExp(String.raw`(?:\b(?:and|plus|also) (?:(?:also|then|please) )*(?:(?:start|open|create|make|(?:spin|set) up) )?(?:(?:another|one)(?: more)?(?: one)?(?= for\b)|an? (?:${NEW_WORD} )+one(?= for\b)|(?:another|an?|one) (?:${NEW_WORD} )*workspace${PLACE_AFTER})|\banother(?: one)?(?= for\b))(?: for (?:the |an? |my |our )?([\w-]+))?`, "g"))();
+/** Those for something `named` doesn't say yet: "yes, and one for the export" to a question about the export is no second one. */
+const more = (c: string, named: string) => [...c.matchAll(ONE_MORE)].filter(m => !m[1] || !/^(?:it|this|that|these|those|them|loops?)$/.test(m[1]) && !named.includes(m[1])).length;
+/** The workspaces asked for in `c`, whose first part `head` ends at the one that is meant. Infinity: several, without a number. */
+function amount(c: string, head: string): number {
+  const after = c.slice(head.length), several = head.endsWith("s");
+  if (!several && !/^ for (?:each|every)\b|^ per\b/.test(after) && !/^[a-z]+(?: into| on| up)? each(?: of (?:these|those|them|the)\b.*)? (?:in|to|into) /.test(head)) return 1 + more(after, head);
+  const own = OWN_NUMBER.exec(head)?.[1], names = !own && FOR_NAMES.exec(after)?.[1];
+  if (own) return numberOf(own);
+  if (names) return names.match(/\d+/g)!.length;
+  const n = FOR_NUMBER.exec(after)?.[1] ?? THESE_NUMBER.exec(head)?.[1];
+  return !n ? Infinity : numberOf(n) <= 10 ? numberOf(n) : 1;
+}
+/** In a message that asks itself: every clause that does. */
+function inRequest(text: string): number {
+  let n = 0, before = "";
+  for (const part of text.toLowerCase().replace(/^\s*(?:\d+[.)]|[-*\u2022])\s.*$/gm, "").split(PLAIN_CLAUSE)) {
+    const c = part.trim().replace(OPENER, "").trim(), head = asksForNewWorkspace(c) ? askedFor(c) : null;
+    n += head ? amount(c, head) : n ? more(c, before) : 0; before += ` ${c}`;
+  }
+  return n;
+}
+/** In a question, or the label of a pick: the one clause that asks. 0: none does. */
+function inQuestion(text: string): number {
+  const all = text.toLowerCase().split(/(?<=[.?!])\s+|\n+/).map(s => s.trim()).filter(Boolean), asked = all.filter(s => s.endsWith("?"));
+  const clausesOf = (s: string) => [s, s.slice(Math.max(s.lastIndexOf(": "), s.lastIndexOf(", ")) + 1).trim()].map(c => OFFER.exec(c)?.[1] ?? c);
+  for (const head of [askedFor, upToNew]) for (const s of asked.length ? asked : all) for (const c of clausesOf(s.replace(/[.?!]+$/, ""))) { const h = head(c); if (h) return amount(c, h); }
+  return 0;
+}
+/** A yes with nothing else in it, or with words for all of it; the number it gives. */
+const WHOLE_YES = /* @__PURE__ */ (() => new RegExp(String.raw`^(?:(?:yes|yeah|yep|yup|ya|y|sure|ok(?:ay)?|k|go(?: ahead| for it)?|do (?:it|them|so)|please(?: do)?|start(?: (?:it|them))?|sounds good|lgtm|ship it|go on|proceed|approved?|confirmed?|great|perfect|cool|thanks|thank you|of course|absolutely|definitely|now|today|recommended|(?:(?:do|start) )?(?:(?:all|each|every one)(?: of (?:them|these|those|it))?|(?:all |the |all the |all of the |these |those |them )?${NUMBER}(?: of (?:them|these|those))?|(?:do |start )?(?:them|these|those) all|one each|one for each))(?:[\s,.!()\u2013\u2014-]+|$))+$`))();
+/** Of the `total` a question offers, what the words behind a yes take: with any others, one. */
+function taken(words: string, total: number, question: string): number {
+  const w = words.toLowerCase().trim(), n = WHOLE_YES.exec(w)?.[1];
+  return !WHOLE_YES.test(w) ? 1 + more(w, question.toLowerCase()) : n ? Math.min(numberOf(n), total) : total;
+}
+/** How many workspaces the developer's message asks for, when it asks for one (startAsk): what they wrote, else what the question they said yes to offers. Several without a number are as many as the issues named. */
+export function startsAsked(turn: AskTurn, teams?: Teams): number {
+  const message = plainApostrophes(ownWords(turn.message.trim())), approval = startApproval(message, turn.proposal, teams);
+  const counted = (n: number, keys: readonly string[] | null | undefined) => n === Infinity && keys?.length ? keys.length : Math.max(1, n);
+  if (approval?.via === "card") return Math.max(1, (answeredDecisions(message) ?? []).reduce((n, d) => {
+    const keys = workspaceStart(d, teams);
+    if (!keys) return n;
+    const typed = typedWords(d), words = typed ?? d.label ?? "", total = counted(inQuestion(d.question), keys), own = typed ? inRequest(typed) : inQuestion(words);
+    // A pick that names the workspaces says how many; "New workspaces" leaves the number to the question.
+    return n + (!own ? taken(words, total, d.question) : own === Infinity && total > 1 ? total : counted(own, keys));
+  }, 0));
+  if (plainlyAsks(message)) return counted(inRequest(message), approval?.keys);
+  const question = turn.proposal.match(/[^.?!\n]+\?/g)?.at(-1) ?? "";
+  return taken(message, counted(inQuestion(question), approval?.keys), question);
 }
 
 /** One of the Assistant's cards as the worker's record has it, for reading the developer's answers in the chat. */
