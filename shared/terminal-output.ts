@@ -92,11 +92,17 @@ function goesOn(row: string, next: string, cols: number): boolean {
 }
 /** Every place of the values in a piece of text, and whether it may hold more of them than are looked for. */
 function valuesIn(part: string): { found: Range[]; more: boolean } {
-  const found: Range[] = []; let key: string | null = null;
+  const found: Range[] = []; let key: string | null = null, places: number[] | null = null;
   for (let n = 0; n < 20 && (key = keyIn(part)); n++) {
-    for (let p = part.indexOf(key); p >= 0; p = part.indexOf(key, p + key.length)) found.push({ from: p, to: p + key.length });
-    // Looked at: words that are no value stand there for the next look, as long as it was.
-    const done = "$".padEnd(key.length, "x"); part = part.replaceAll(key, () => done);
+    // The next look reads the text as it will be said, so each of its characters keeps its place in the piece.
+    const was: number[] = places ?? Array.from({ length: part.length + 1 }, (_, i) => i), now: number[] = []; let said = "", at = 0;
+    for (let p = part.indexOf(key); p >= 0; p = part.indexOf(key, at)) {
+      found.push({ from: was[p]!, to: was[p + key.length]! });
+      said += part.slice(at, p) + LEFT_OUT; for (let i = at; i < p; i++) now.push(was[i]!); for (let i = 0; i < LEFT_OUT.length; i++) now.push(was[p]!);
+      at = p + key.length;
+    }
+    for (let i = at; i <= part.length; i++) now.push(was[i]!);
+    part = said + part.slice(at); places = now;
   }
   return { found, more: !!key };
 }

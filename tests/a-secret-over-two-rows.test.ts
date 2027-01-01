@@ -59,6 +59,19 @@ test("what a row shows by itself is left out at any width, also under a full row
   }
 });
 
+test("values that touch in one word are all left out, in one row and over two", () => {
+  const first = [() => `ghp_${made(36)}`, () => `xoxb-${made(36)}`, () => `AKIA${made(16, "ABCDEFGHIJKLMNOPQRSTUVWXYZ")}`, () => made(36)], seen = (out: string, value: string) => { for (let i = 0; i + 6 <= value.length; i++) if (out.includes(value.slice(i, i + 6))) return true; return false; };
+  let hid = 0;
+  for (const name of ["", "x ", "API_TOKEN=", 'API_TOKEN="', "TOKEN: ", "Bearer "]) for (const by of ["_", ".", "=", "/", "&", "+", ":", "|", "-", ","]) for (const one of first) for (const two of ["", ...first.map(f => by + f())]) {
+    const rest = made(24), line = `${name}${one()}${by}${rest}${two}${name.endsWith('"') ? '"' : ""} done`;
+    for (const cols of [line.length, line.length + 20, 40 + Math.floor(next() * 50)]) {
+      const rows = drawn(line, cols); if (seen(shown(rows).join(""), rest)) continue;
+      hid++; const out = shown(rows, cols); assert.ok(!seen(out.join(""), rest), `${cols} wide:\n${rows.join("\n")}\n${out.join("\n")}`);
+    }
+  }
+  assert.ok(hid > 1_500, `${hid} compared`);
+});
+
 test("rows that only happen to fill the width lose nothing", () => {
   const same = (rows: string[], cols: number, why: string) => assert.deepEqual(shown(rows, cols), rows, why);
   const prose = "The deploy to staging took 12 minutes and 7 seconds, and version 2.4.1 of the kiln service answers on port 8080 again. ".repeat(6);
