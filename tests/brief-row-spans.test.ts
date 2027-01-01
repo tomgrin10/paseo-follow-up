@@ -6,7 +6,7 @@ import { testStore, rm, fileTempDir } from "./support/store-temp-dir";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { quiesce } from "./support/queue";
+import { quiesce, testQueue } from "./support/queue";
 import { briefStep, sealedStep, briefSchema, type Brief, type NeedsYouCall, type NeedsYouRecord } from "../shared/brief";
 import { Inbox, type AgentInfo, type Directory } from "../server/inbox";
 import { BriefTimeline } from "../server/brief-timeline";
@@ -45,7 +45,7 @@ class Timeline {
 const agent = (patch: Partial<AgentInfo> & { id: string }): AgentInfo => ({ workspaceId: "w1", parentAgentId: null, title: "Main", status: "idle", archivedAt: null, updatedAt: T0, lastUserMessageAt: null, requiresAttention: false, attentionReason: null, ...patch });
 const main = { id: "main", workspaceId: "w1", parentAgentId: null };
 
-async function service(timeline: Timeline) {
+async function service(timeline: Timeline, rows: Map<string, Brief> = new Map(), writes: string[] = []) {
   const dir = fileTempDir("brief-spans-");
   const calls: Record<string, NeedsYouRecord> = {};
   const directory: Directory = {
@@ -54,7 +54,7 @@ async function service(timeline: Timeline) {
   };
   let current: Brief | null = null;
   // The real delivery: BriefTimeline in front of the timeline, the agent always loaded.
-  const delivery = new BriefTimeline({ loaded: async () => ({ status: "idle", activeTurn: null }), current: async () => current, append: async (_id, b) => { timeline.push("plugin", b.id); }, sealed: (id, briefId) => inbox.sealed(id, briefId) });
+  const delivery = new BriefTimeline({ loaded: async () => ({ status: "idle", activeTurn: null }), current: async () => current, append: async (_id, b) => { timeline.push("plugin", b.id); rows.set(b.id, structuredClone(b)); writes.push(b.id); }, sealed: (id, briefId) => inbox.sealed(id, briefId) });
   const inbox: Inbox = testStore(Inbox, dir, {
     enabled: async () => ({ enable_inbox: true, enable_inbox_pr_closed: true }), directory,
     sources: { ledger: async () => [], defer: async () => false, session: async () => false, schedule: async () => false },
@@ -71,7 +71,7 @@ async function service(timeline: Timeline) {
     await inbox.turnEnded(main, end === "completed" ? { kind: "completed" } : { kind: "failed", error: { message: "Synthetic failure" } }, `t${n}`);
     await inbox.idle();
   };
-  return { inbox, turn, done: async () => { await quiesce(inbox); await rm(dir, { recursive: true, force: true }); } };
+  return { dir, inbox, turn, done: async () => { await quiesce(inbox); await rm(dir, { recursive: true, force: true }); } };
 }
 
 /** Every brief row covers only itself and what it was re-written over before the next turn started. */
@@ -142,4 +142,56 @@ test("invariant 392: sealedStep never asks to re-append a brief once a later tur
       }
     }
   }
+});
+
+/** An answer on turn 1's card; the send itself starts turn 2 (as Paseo does) and only then is confirmed, or not. */
+async function answered(send: (starts: () => Promise<void>) => Promise<void>) {
+  const timeline = new Timeline(), rows = new Map<string, Brief>(), writes: string[] = []; const s = await service(timeline, rows, writes);
+  const starts = async () => { timeline.push("user"); await s.inbox.turnStarted(main, "t2"); timeline.push("step"); };
+  const q = await testQueue(s.dir, { deliver: async target => { await send(starts); return target.recipients[0]!; }, arrived: async () => false });
+  s.inbox.attachQueue(q.queue);
+  await s.turn(1);
+  const b = (await s.inbox.brief("main"))!;
+  await s.inbox.briefAction("main", { briefId: b.id, decisionId: b.decisions[0]!.id, choice: "A", answerId: "answer-0001" });
+  await s.inbox.idle();
+  /** What the card's read says of this answer (client/brief.tsx, tests/card-says-sent.test.ts): null, it was sent. */
+  const card = async () => ({ delivery: (await s.inbox.unsent("main"))[b.id] ?? null });
+  return { ...s, ...q, timeline, rows, writes, id: b.id, card };
+}
+
+test("a-card-never-says-sending-for-good: the answer's own turn seals the row before it is confirmed sent; the card still reads sent, now and behind newer cards", async () => {
+  const s = await answered(async starts => { await starts(); });
+  assert.equal(s.delivered.length, 1, "the answer arrived");
+  assert.equal(s.rows.get(s.id)!.delivery?.state, "sending", "the row itself is sealed (invariant 392) and keeps what it had");
+  assert.equal((await s.card()).delivery, null, "sent");
+  await s.inbox.turnEnded(main, { kind: "canceled", reason: "Synthetic stop" }, "t2"); await s.inbox.idle();
+  const written = s.writes.filter(id => id === s.id).length;
+  for (let n = 3; n <= 6; n++) await s.turn(n);
+  assert.equal(s.writes.filter(id => id === s.id).length, written, "its row is never written again, whatever turns follow");
+  assert.notEqual((await s.inbox.brief("main"))!.id, s.id, "a newer card took its place");
+  assert.equal((await s.card()).delivery, null, "still sent");
+  assertNoSpan(s.timeline, "sent after its turn started");
+  await s.done();
+});
+
+test("a-card-never-says-sending-for-good: an answer that fails behind a newer card says Failed on its own card, and Retry there sends it", async () => {
+  let gone = true;
+  const s = await answered(async () => { if (gone) throw new Error("socket closed"); });
+  assert.equal((await s.card()).delivery?.state, "retrying", "not confirmed yet");
+  await s.turn(3);
+  assert.notEqual((await s.inbox.brief("main"))!.id, s.id);
+  assert.equal((await s.card()).delivery?.state, "retrying", "a newer card never makes it read as sent");
+  const item = s.queue.list().items[0]!;
+  Object.assign(item, { state: "failed", reason: "The agent's conversation is gone.", nextAt: null, gone: true });
+  assert.deepEqual({ ...(await s.card()).delivery }, { state: "failed", error: "The agent's conversation is gone." });
+  const answerId = s.rows.get(s.id)!.answerId!;
+  assert.equal(await s.inbox.resumeAnswer("main", "brief:another", answerId), false, "only the card it was given on");
+  gone = false;
+  assert.equal(await s.inbox.resumeAnswer("main", s.id, answerId), true); await s.inbox.idle();
+  assert.equal(s.delivered.length, 1, "the same answer, once");
+  assert.equal((await s.card()).delivery, null, "sent");
+  assert.equal(await s.inbox.resumeAnswer("main", s.id, answerId), true, "pressed again: it was sent, so nothing goes out"); await s.inbox.idle();
+  assert.equal(s.delivered.length, 1);
+  assertNoSpan(s.timeline, "failed behind a newer card");
+  await s.done();
 });

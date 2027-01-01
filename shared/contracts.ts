@@ -442,7 +442,9 @@ export const needsYouRpc = defineRpc({ name: "follow.needs-you", input: lazySche
 // The message queue (server/message-queue.ts): what waits to go to agents, and Retry or Cancel on one item.
 export const queueListRpc = defineRpc({ name: "follow.queue-list", input: lazySchema(() => z.strictObject({ workspaceId: idSchema.optional(), agentId: idSchema.optional() })), output: lazySchema(() => z.object({ items: z.array(queueViewSchema), recent: z.array(queueViewSchema) })) });
 export const queueActionRpc = defineRpc({ name: "follow.queue-action", input: lazySchema(() => z.strictObject({ itemId: z.string().min(1).max(400), action: z.enum(["retry", "cancel"]) })), output: lazySchema(() => z.object({ item: queueViewSchema })) });
-export const inboxBriefRpc = defineRpc({ name: "follow.inbox-brief", input: lazySchema(() => z.strictObject({ agentId: idSchema })), output: lazySchema(() => z.object({ brief: briefSchema.nullable() })) });
+export const inboxBriefRpc = defineRpc({ name: "follow.inbox-brief", input: lazySchema(() => z.strictObject({ agentId: idSchema })), output: lazySchema(() => z.object({ brief: briefSchema.nullable(),
+  /** The agent's card answers that haven't reached it, by brief id, its earlier cards' too. Absent from an older worker. */
+  unsent: z.record(z.string(), briefSchema.shape.delivery).optional() })) });
 /** Open in terminal's start script for an ask's command (a-typed-command-reports-its-end): what the new tab runs, or null for a plain one. */
 export const terminalRunRpc = defineRpc({ name: "follow.terminal-run", input: lazySchema(() => z.strictObject({ workspaceId: idSchema, command: z.string().min(1).max(2000) })), output: lazySchema(() => z.object({ start: z.object({ command: z.string(), args: z.array(z.string()) }).nullable() })) });
 /**
@@ -465,7 +467,7 @@ export const briefActionRpc = defineRpc({ name: "follow.brief-action", input: la
   answerId: z.string().regex(/^[\w-]{8,80}$/).optional(),
   /** Pasted images (shared/images.ts): they ride the answer's message. */
   images: imageUploadsSchema.optional(),
-})), output: lazySchema(() => z.object({ brief: briefSchema })) });
+})), output: lazySchema(() => z.object({ /** Null: a Retry on an earlier card, and the agent has none now. */ brief: briefSchema.nullable() })) });
 
 // Agent parity: one RPC carries every agent tool; the server runs the same path as the developer's button.
 export const agentActRpc = defineRpc({ name: "follow.agent-act", input: lazySchema(() => z.strictObject({ agentId: idSchema, tool: z.string().max(60), args: z.record(z.string(), z.unknown()).default({}) })), output: lazySchema(() => z.unknown()) });

@@ -1,0 +1,1 @@
+- A card in the chat no longer stays at "Sending…" after your answer arrived.
