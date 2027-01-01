@@ -513,8 +513,8 @@ PLAYWRIGHT_CORE=<playwright-core dir> CHROMIUM=<chromium binary> ~/paseo-harness
   window) becomes the wide one. `--wide-themes both` adds the other theme (`-light`, `-dark` suffixes) for an audit. A wide copy's
   log lines start `[shots w2000]`. Check sideways scroll with `scrollsSideways(page)`, which reads the window the page is
   drawn in; a size constant (`TAB.width`) flags every wide copy.
-- **README images and plugin media.** `npm run shots:readme` (`scripts/readme-shots.sh`) re-renders every README image,
-  the plugin page's `media` slides and the [guide](guide.md)'s phone and sidebar shots, into `docs/screenshots/`:
+- **README images and plugin media.** `npm run shots:readme` (`scripts/readme-shots.sh`) re-renders the main cover,
+  slides 2 to 7, the Home, Assistant and Catch up pictures of [features.md](features.md), and the [guide](guide.md)'s phone and sidebar shots, into `docs/screenshots/`:
   `home` and `phone` on Paseo 0.15, `sidebar` on the pinned newest Paseo CLI (`HARNESS_PASEO=newest`: agent-pins.json's `newestPaseo`), then the
   `frames` and `assistant-frame` sets on the same CLI. `assistant-frame` shoots the Assistant's chat beside Today. `frames` shoots 1600×900 light/dark pairs of the real app in context
   (`follow-up-frame-<name>-{light,dark}.png`, the README's `<picture>` pairs), Catch up on a phone
@@ -525,15 +525,21 @@ PLAYWRIGHT_CORE=<playwright-core dir> CHROMIUM=<chromium binary> ~/paseo-harness
   short feature headline, one plain line and its crop filling a sheet of one width (a tall one runs off the
   slide's bottom), to read on Paseo's 288×180 tiles. Every slide is dark: its screen in Follow-up's dark theme on a
   violet-black ground with a faint grid. `paseo-plugin.json`
-  `media` lists the slides, cover first, so they ship in the npm package; the demo video sits right after the cover as an absolute jsDelivr URL pinned to a commit, because the npm package leaves the video out (a relative path would point into it), and the README links the video's poster; nothing at runtime reads `docs/screenshots/`, and the README, the guide and the release notes load their images from GitHub, so `package.json` `files` ships the slides (`follow-up-slide-*.png`) and nothing else from that folder. Everything goes through `harness-slot` and is
-  shown as the latest stable tag. Re-run it whenever Home's rows, the panel's copy or the fixture change, then read
+  `media` lists the cover, then the five page pictures below; no video until the new film is there. Its files ship in the npm package. Nothing at runtime reads `docs/screenshots/`, and the README, the guide and the release notes load their images from GitHub, so `package.json` `files` ships the page's pictures and nothing else from that folder. Slides 2 to 7 stay in the repository, because READMEs of older versions on npm load them from `main`. Everything goes through `harness-slot` and is
+  shown as the latest stable tag. It doesn't make the five feature pictures below. Re-run it whenever Home's rows, the panel's copy or the fixture change, then read
   every image, and each slide at 288×180, before committing.
+- **The five feature pictures**, all 16:9, come in two sets: `follow-up-readme-{assistant,needs-you,review,repairs,run}.png`
+  without words, because the README's headings say it, and `follow-up-page-*.png` with the logo and one short line, for
+  the plugin page's `media`. No script makes them: each is cut from real screens with invented data and put on a plain
+  colour by hand. When one of those screens changes, make both its pictures again. The page shows `media` at 16:9, in
+  tiles 288 wide: read every page picture at that size. Before committing, check that no prompt, path or name of the
+  machine is in a terminal.
 - **Gallery.** `npm run shots:gallery` (`scripts/gallery-shots.sh`) re-shoots `docs/screenshots/gallery/`: the
   `gallery` set (Home, the decision card, the panel, the pill, the PR sheet, Catch up, Settings, Dispatch, the Assistant asked
   from Home's search, setup, and the sidebar view on 0.16+), desktop light and 390×844 dark, plus What's new, in one run
   on the global Paseo CLI. Files are named `<surface>-<desktop|phone>-<light|dark>.png`, and
   `scripts/gallery-index.mjs` rewrites `INDEX.md` (what each shows, its size and the commit it was shot at). The
-  gallery stays out of the npm package (`package.json` `files` ships only the slides). AGENTS.md has the rule for keeping it current.
+  gallery stays out of the npm package (`package.json` `files` ships only the plugin page's pictures). AGENTS.md has the rule for keeping it current.
 - **Click timing (`--only snappy`).** Times every step in `scripts/snappy/steps.mjs`, from the pointer or key event to the
   first change in the page's text or aria state, and to the step's final state (`scripts/snappy/probe.mjs`). Each pass
   delays every WebSocket frame by `SNAPPY_LATENCY` ms each way (default `0,150`: local, and a remote client over the
@@ -560,7 +566,7 @@ PLAYWRIGHT_CORE=<playwright-core dir> CHROMIUM=<chromium binary> ~/paseo-harness
   a review frame every second and `contact-sheet.png` to `video/out/`; `node stills.mjs <seconds…>` renders single
   frames, `npx remotion studio src/index.ts` previews). Needs `PLAYWRIGHT_CORE` and `CHROMIUM` (the render uses
   `CHROMIUM` too) and, for the take, `FFMPEG` (video/'s `ffmpeg-static` works). The committed copies sit in
-  `docs/screenshots/` (`follow-up-demo-v2*`, kept out of the npm package: `files` ships only the slides from that folder), review frames
+  `docs/screenshots/` (`follow-up-demo-v2*`, kept out of the npm package; READMEs before 2.12 show it), review frames
   and the contact sheet in [demo-video-v2](https://github.com/tomgrin10/paseo-follow-up/tree/b52c3434dfd5d9addcb54ed5b5b7b237a56fc4c7/docs/evidence/demo-video-v2).
 - **`--whats-new-review`** (review evidence, not README images): the sheet after a minor update (`2.0.1` to `2.1.0`,
   this repo's own section) on desktop and phone, and Settings → General's "Show What's new after updates" switch on

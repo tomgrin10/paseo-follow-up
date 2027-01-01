@@ -2,7 +2,7 @@
   "name": "paseo-follow-up",
   "private": false,
   "version": "2.12.0-beta.21",
-  "description": "Every agent, one inbox. Follows every workspace your coding agents work in until it's done: one list of what needs you.",
+  "description": "Every agent, one inbox. An Assistant that knows what all your agents are doing, one list of what needs you, pull request reviews without leaving, and failed checks sent back to the right agent.",
   "type": "module",
   "files": [
     "paseo-plugin.json",
@@ -20,7 +20,8 @@
     "CHANGELOG.md",
     "README.md",
     "THIRD_PARTY_NOTICES.md",
-    "docs/screenshots/follow-up-slide-*.png",
+    "docs/screenshots/follow-up-slide-1-cover.png",
+    "docs/screenshots/follow-up-page-*.png",
     "scripts/build.mjs",
     "scripts/atomic-write.mjs",
     "scripts/inline.mjs"

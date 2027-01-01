@@ -587,7 +587,7 @@ The developer chose (Q315, 2026-12-16): the Assistant's words go to Telegram eve
   it on or off and replaces the rules; it's the only control (Settings doesn't show the rules). Changes go one at a
   time (`changeSettings`), so two at once both land.
 - **What it is, in plain words.** The status carries `privacy` (`CLOUD_CHATS`): Telegram bot chats are
-  cloud chats, not end-to-end encrypted, and only the bot token is always cut out. The README says the same.
+  cloud chats, not end-to-end encrypted, and only the bot token is always cut out. docs/features.md says the same.
 
 ### Tests
 

@@ -1,8 +1,9 @@
 # Using Follow-up
 
-The [README](../README.md) says what Follow-up is and how to install it. This page is the rest: setup, each part of
-the app, settings, updates and a few things for specific setups. Screenshots use synthetic workspaces, people and PRs.
+The [README](../README.md) says what Follow-up is, and [Everything Follow-up does](features.md) lists all of it. This page is how to use it:
+installing, setup, each part of the app, settings, updates and a few things for specific setups. Screenshots use synthetic workspaces, people and PRs.
 
+- [Install](#install)
 - [Setup](#setup)
 - [Using it](#using-it)
 - [Updates and What's new](#updates-and-whats-new)
@@ -13,6 +14,27 @@ the app, settings, updates and a few things for specific setups. Screenshots use
 - [Data and access](#data-and-access)
 - [Memory on Linux](#memory-on-linux)
 - [Working on Follow-up](#working-on-follow-up)
+
+## Install
+
+```sh
+paseo plugin install npm:paseo-follow-up
+```
+
+Or install it from Paseo's plugin list (`paseo plugin install tomgrin10/follow-up`, or Install on its page). That copy gets
+only the versions Paseo's team has reviewed; betas and the newest releases come from npm, and **Move to npm** in Settings →
+General switches it (**Reviewed versions only** there goes back). Updating from inside 2.10 or older still moves such a copy
+to npm once. Either way Follow-up tells you when a new version is out and you install it, and it goes back if the
+new version fails. It updates on its own only once you turn on Install automatically, in setup or Settings → General.
+
+npm and Paseo's plugin list are the supported installs. A Git URL isn't: the repository doesn't hold the built files. To
+run it from source, clone it, run `npm install` in the clone, then `paseo plugin install <folder>`.
+
+You need Paseo 0.15 or later and Node 22+ on the machine Paseo runs on. A signed-in GitHub CLI (`gh`) there is optional
+and turns on PR tracking, and a signed-in GitLab CLI (`glab`) does the same for [GitLab merge requests](gitlab.md).
+Follow-up works with any agent Paseo runs.
+
+Uninstalling removes its hooks. Its data folder (`plugin-data/follow-up` in Paseo's home) stays until you delete it.
 
 ## Setup
 
@@ -54,7 +76,7 @@ environment. A project whose remote is on gitlab.com, on the host in `GITLAB_HOS
 gets its merge requests followed like PRs: pipelines, approvals, open discussions, conflicts, repairs, Merge, When
 ready (it needs a pipeline running on the latest commit), Add reviewers by username, and Wait for checks. Graphite, merge queues, deploy
 checks, PR statistics and reviewer suggestions aren't on GitLab yet, and each says so where its control would be.
-Setup doesn't check glab. The [README](../README.md#gitlab-merge-requests) has the details.
+Setup doesn't check glab. [GitLab merge requests](gitlab.md) has the details.
 
 ## Using it
 
@@ -142,8 +164,8 @@ card.
 
 The Assistant is one agent that knows every workspace. Click **Start the Assistant** on Home once. Then type in Home's
 search box and pick **Ask the Assistant**: it answers from what Follow-up knows, or passes your words to the agent that
-owns the work, and says where it sent them. It never merges, approves, archives or posts anywhere, and it starts a new
-workspace only when you ask.
+owns the work, and says where it sent them. It merges, posts or archives only when you say so, and
+otherwise shows you a card that asks. It starts a new workspace when you ask, or after you press its card.
 
 Click the Assistant's row on Home or in the sidebar to open its panel: today's message (what to do first, your main
 tasks, what changed since yesterday), what's moving right now, and your conversation with it, with a box to ask or give
