@@ -525,9 +525,13 @@ PLAYWRIGHT_CORE=<playwright-core dir> CHROMIUM=<chromium binary> ~/paseo-harness
   short feature headline, one plain line and its crop filling a sheet of one width (a tall one runs off the
   slide's bottom), to read on Paseo's 288×180 tiles. Every slide is dark: its screen in Follow-up's dark theme on a
   violet-black ground with a faint grid. `paseo-plugin.json`
-  `media` lists the slides, cover first, so they ship in the npm package; the demo video sits right after the cover as an absolute jsDelivr URL pinned to a commit, because the npm package leaves the video out (a relative path would point into it), and the README links the video's poster; nothing at runtime reads `docs/screenshots/`, and the README, the guide and the release notes load their images from GitHub, so `package.json` `files` ships the slides (`follow-up-slide-*.png`) and nothing else from that folder. Everything goes through `harness-slot` and is
+  `media` lists the cover first, then the video and the README's pictures, so they ship in the npm package; the demo video sits right after the cover as an absolute jsDelivr URL pinned to a commit, because the npm package leaves the video out (a relative path would point into it), and the README links the video's poster; nothing at runtime reads `docs/screenshots/`, and the README, the guide and the release notes load their images from GitHub, so `package.json` `files` ships the slides (`follow-up-slide-*.png`) and nothing else from that folder. Everything goes through `harness-slot` and is
   shown as the latest stable tag. Re-run it whenever Home's rows, the panel's copy or the fixture change, then read
   every image, and each slide at 288×180, before committing.
+- **The README's five pictures** (`follow-up-slide-{assistant,needs-you,review,repairs,run}.png`, all 16:9) are also the
+  plugin page's `media`, after the cover and the video. No script makes them: each is cut from real screens with invented
+  data and put on a plain colour by hand. When one of those screens changes, make its picture again. The page shows
+  `media` at 16:9. Before committing, check that no prompt, path or name of the machine is in a terminal.
 - **Gallery.** `npm run shots:gallery` (`scripts/gallery-shots.sh`) re-shoots `docs/screenshots/gallery/`: the
   `gallery` set (Home, the decision card, the panel, the pill, the PR sheet, Catch up, Settings, Dispatch, the Assistant asked
   from Home's search, setup, and the sidebar view on 0.16+), desktop light and 390×844 dark, plus What's new, in one run

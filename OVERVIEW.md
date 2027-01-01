@@ -2,30 +2,29 @@
 
 **Every agent, one inbox.**
 
-Your agents work in parallel. Your attention doesn't. Agent tools are organised around chats you visit one by one;
-Follow-up is organised around your attention instead. The work comes to you, in one place, ranked.
+With a few coding agents at work, you open chat after chat to see which one needs you. Follow-up does that for you. Ask
+its Assistant what needs you, or look at one list. Answer right there, and your agents go on.
 
 ## What it does
 
-- **Every workspace in one place.** Every project and Paseo host on one screen, each workspace with its state, a
-  summary, and the issues, threads and docs it's about. Finished ones wait to be archived, with an optional
-  weekly AI review.
-- **One inbox of what needs you, ranked by AI.** Questions, failed checks, reviews and merges in one list. Agents ask
-  for decisions as cards with lettered options and a recommendation, answered in seconds. Your other plugins can
-  ask there too. Compact and continue frees a full conversation.
-- **Automatic follow-ups, through merge, deploy and after.** Failed checks, conflicts and review comments go back to
-  the agent that made the PR. After the merge, its tasks come due when the PR deploys or on a set day.
-- **Every pull request you're on,** GitHub and GitLab, on one page sorted by what each needs from you. Approve, merge
-  and review there, or preview any PR link on hover. Merges use your merge queue, also one that takes a label.
-- **Dispatch starts new work** from a Linear issue, a link or a sentence, in a workspace with its own agent.
-- **An Assistant that knows all of it.** Ask it anything from Home, or from your phone on Slack or Telegram, set up in
-  Settings. It answers, or asks the right agent and tells you what matters. Each day it has a message for you: what
-  moved and your main tasks.
-- **Catch up** after a meeting or a morning away, one card at a time.
-- **PR statistics** show who opens, merges and reviews PRs, and how long reviews take.
-- **Any provider:** agents on Claude Code, Codex, OpenCode, Pi, Copilot, Cursor and more get every Follow-up feature.
+- **An Assistant that knows all your agents.** Ask it "What needs me?" and it tells you. Tell it what you decided and it
+  passes your words to the right agent, or opens a workspace for bigger work. Its questions come as cards: one press
+  does what the card says. Each workday it writes you what changed and what to do first. Connect Slack or Telegram to
+  talk to it from your phone.
+- **One list of what needs you.** All your workspaces, sorted by what they need: an answer, a review, a merge, or nothing
+  for now. Agents ask with a few answers to pick from and one they recommend. Catch up shows you one card after another.
+- **Reviews without leaving.** Press Review and go through every GitHub pull request that waits for you. Comment on a
+  line, suggest a change, approve, and the next one opens. Merge, add reviewers and rerun checks on the same page.
+- **Problems go back to the right agent.** Failed checks, merge conflicts and review comments go to the agent that
+  opened the pull request. What is left after the merge comes back to it when it's time.
+- **Commands on the card.** When an agent needs you to run something, press Run. It runs right there, and the agent sees
+  how it ended.
+- **New work** starts from a Linear issue, a link or a sentence, with an agent of its own.
+- **Your setup:** agents on Claude Code, Codex, OpenCode, Pi, Copilot, Cursor and more, GitHub and GitLab, one computer or
+  several.
 
-It never merges, requests reviewers, archives, answers a question for you or wakes a resting agent on its own.
+Agents ask you before they merge, comment or add reviewers, unless you allow it in Settings. Follow-up never answers a
+question for you, and never merges or archives by itself.
 
 ## Updates
 
