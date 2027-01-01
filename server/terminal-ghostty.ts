@@ -1,6 +1,7 @@
 import { dirname, join } from "node:path";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
+import { charColumns, columns } from "../shared/terminal-output";
 import { SCREEN_MAX, SCREEN_ROWS, type DrawnRow, type Run } from "../shared/terminal-screen";
 import { colour, type Drawing, type TerminalCode } from "./terminal-screens";
 
@@ -11,11 +12,6 @@ import { colour, type Drawing, type TerminalCode } from "./terminal-screens";
  */
 type Ghostty = { write(data: string): void; serializeReplay(o: { scrollbackLines: number }): Uint8Array; getTotalRows(): number; formatPlainRange(o: { startRow: number; endRow: number; unwrap: boolean }): string[]; dispose(): void };
 type GhosttyModule = { createTerminal(o: { rows: number; cols: number; scrollbackLines: number; scrollbackMaxBytes: number; palette: unknown; callbacks: unknown }): Ghostty };
-
-const WIDE = /[\u1100-\u115f\u2e80-\u303e\u3041-\ua4cf\ua960-\ua97f\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff01-\uff60\uffe0-\uffe6\u{1f1e6}-\u{1f1ff}\u{20000}-\u{3fffd}]|\p{Emoji_Presentation}/u;
-/** Columns a character takes. */
-const width = (c: string) => /[\p{Mn}\p{Me}\p{Cf}]/u.test(c) ? 0 : WIDE.test(c) ? 2 : 1;
-const columns = (t: string) => { let n = 0; for (const c of t) n += width(c); return n; };
 
 type Look = { f?: number | string; b?: number | string; s: number; inverse: boolean; hidden: boolean };
 const PLAIN: Look = { s: 0, inverse: false, hidden: false };
@@ -80,7 +76,7 @@ function drawing(term: Ghostty, height: number, cols: number): Drawing {
       let end = rows.length; while (end > cursorRow + 1 && !textOf(rows[end - 1]!)) end--;
       const wraps = (y: number) => y > 0 && !!textOf(rows[y]!) && columns(textOf(rows[y - 1]!)) >= cols - 1 && term.formatPlainRange({ startRow: before + y - 1, endRow: before + y, unwrap: true }).length === 1;
       let from = Math.max(0, end - SCREEN_MAX); while (from > 0 && wraps(from) && end - from < SCREEN_MAX + SCREEN_ROWS) from--;
-      let at = 0, x = 0; for (const ch of textOf(rows[cursorRow] ?? [])) { if (x + width(ch) >= c) break; x += width(ch); at += ch.length; }
+      let at = 0, x = 0; for (const ch of textOf(rows[cursorRow] ?? [])) { if (x + charColumns(ch) >= c) break; x += charColumns(ch); at += ch.length; }
       const line = textOf(rows[cursorRow] ?? []); if (at === line.length) at += Math.max(0, c - 1 - x);
       return { rows: rows.slice(from, end).map((runs, i): DrawnRow => ({ runs, wrap: i > 0 && wraps(from + i) })), cursor: [cursorRow - from, at] };
     },

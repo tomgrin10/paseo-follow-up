@@ -140,6 +140,15 @@ export function pollsGithub(tool, input) {
   if (GH_WATCH.test(text)) return true;
   return GH_QUERY.test(text) && LOOP.test(text);
 }
+/** `repos/<owner>/<repo>/pulls?...head=<owner>:<branch>` in a command: the repository and the branch. */
+function pullsAsked(text) {
+  for (const word of text.split(/[\s"']+/)) {
+    const at = word.search(/\brepos\//); if (at < 0) continue;
+    const path = word.slice(at), list = path.lastIndexOf("/pulls?", path.lastIndexOf("head=") - 7); if (list < 6) continue;
+    return { repo: /^repos\/([\w.-]+\/[\w.-]+)/.exec(path.slice(0, list))?.[1], branch: /^(?:[\w.-]+:)?([^&]*)/.exec(path.slice(path.indexOf("head=", list + 7) + 5))[1] };
+  }
+  return null;
+}
 /**
  * What a polling command looks for (PollAsk, shared/agent-text.d.mts): a PR that isn't there yet, a deploy, an approval, a
  * merge, else checks; and the PRs it names outright. One it names by a shell variable is the agent's to fill in, never every open PR.
@@ -156,11 +165,11 @@ export function pollFor(input) {
   if (!about.length && namesPr(text)) about.push("<the PR>");
   if (/\/deployments\b|\bgh\s+run\s+(?:list|watch|view)\b[^\n;|&]*deploy/i.test(text)) return { events: ["live"], about };
   // A PR that isn't there yet: its branch and repository, each only when the command says it outright.
-  const list = /\bgh\s+pr\s+list\b[^\n;|&]*?(?:--head|-H)[\s=]+["']?([^\s"';|&]*)/.exec(text), pulls = /\brepos\/([\w.-]+\/[\w.-]+)?[^\s"']*\/pulls\?[^\s"']*?head=(?:[\w.-]+:)?([^\s"'&]*)/.exec(text);
+  const list = /\bgh\s+pr\s+list\b[^\n;|&]*?(?:--head|-H)[\s=]+["']?([^\s"';|&]*)/.exec(text), pulls = pullsAsked(text);
   if (list || pulls) {
     const named = v => v && !v.includes("$") ? v : null;
-    const repo = pulls ? pulls[1] : /(?:-R|--repo)[\s=]+([\w.-]+\/[\w.-]+)/.exec(/\bgh\s+pr\s+list\b[^\n;|&]*/.exec(text)[0])?.[1];
-    return { events: [], about: [`${named(repo) ?? "<owner/repo>"}:${named(list ? list[1] : pulls[2]) ?? "<branch>"}`] };
+    const repo = pulls ? pulls.repo : /(?:-R|--repo)[\s=]+([\w.-]+\/[\w.-]+)/.exec(/\bgh\s+pr\s+list\b[^\n;|&]*/.exec(text)[0])?.[1];
+    return { events: [], about: [`${named(repo) ?? "<owner/repo>"}:${named(list ? list[1] : pulls.branch) ?? "<branch>"}`] };
   }
   const events = [];
   if (/\bgh\s+pr\s+checks\b|\bgh\s+run\b|check-runs|check-suites|statusCheckRollup|\/status(?:es)?\b/.test(text)) events.push("checks");

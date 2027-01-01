@@ -7,7 +7,7 @@ import type { FleetRecord, OutboxItem } from "../shared/assistant-host";
 import { modeRank, unpickedMode, type LaunchMode } from "../shared/launch-mode";
 import { ownWords, ownerRepairText } from "../shared/agent-text.mjs";
 import { forwardNote, isDelivered, isHeard, markedMessages, messageSender, partsOf, unmarked } from "../shared/message-sender";
-import { approvalCovers, linearKeys, startAsk, workAsked, type AskTurn } from "../shared/overseer";
+import { approvalCovers, linearKeys, startAsk, startsAsked, workAsked, type AskTurn } from "../shared/overseer";
 import { NO_PROJECT_ID } from "../shared/settings";
 import type { DispatchInput, DispatchPlan } from "./dispatch";
 import type { ChatTail, TailRow } from "./chat-tail";
@@ -234,7 +234,7 @@ export async function developerTurns(read: (limit: number) => Promise<ChatTail>,
       if (own ? at === null || await judgedAt(tail, i, agentId, sources) === null : await maybeTheirs(item as PromptItem, agentId, sources)) { stopped = true; break; }
       if (!own) { if (open?.proposal || sender.kind === "developer") open = null; continue; }
       // How a line marks a voice note, not a word of theirs.
-      open = { message: own.replace(/^\[voice \d+:\d\d\] /gm, ""), proposal: "" };
+      open = { message: own.replace(/^\[voice \d+:\d\d\] /gm, ""), proposal: "", at: await sentAt(entries, i, agentId, sources) };
       turns.push(open);
       seen = await seenBefore(entries, i, agentId, sources);
       // A Reply answers the row it quotes, never what the agent said last.
@@ -268,6 +268,8 @@ export type StartDeps = {
 export type StartPlan = {
   /** The developer asked for it, so it runs at once. */
   asked: boolean;
+  /** They asked, and what they asked for is started already. */
+  spent?: boolean;
   view: Record<string, unknown>;
   blockers: string[];
   run: () => Promise<Record<string, unknown>>;
@@ -306,9 +308,12 @@ export function liftedMode(caller: Pick<StartCaller, "provider" | "mode">, picke
   return enough.sort((a, b) => OPENNESS.indexOf(modeRank(a)) - OPENNESS.indexOf(modeRank(b)))[0]?.id ?? null;
 }
 
+const SENT_KEPT = 200;
 export class StartWorkspace {
   /** One start at a time per caller, so a repeated call sees the first one's record. */
   private busy = new Map<string, Promise<unknown>>();
+  /** Starts that went to another host, which has their record: kept until a restart. */
+  private sent: { by: string; ask: string | null; at: number }[] = [];
   constructor(private d: StartDeps) {}
   private now() { return this.d.now?.() ?? Date.now(); }
 
@@ -341,11 +346,15 @@ export class StartWorkspace {
     const ask = found ? textHash(turns[found.index]!.message) : null;
     const wordsHash = textHash(`${flat(words)}\n${args.title ?? ""}\n${args.project ?? ""}\n${args.host ?? ""}`);
 
-    // The same start again is the first one; an older message that was already served asks for nothing more.
+    // The same start again is the first one.
     const mine = (await this.d.dispatch.records()).filter(r => r.start && r.by === `agent:${callerId}` && !["failed", "undone", "cancelled"].includes(r.state));
     const again = mine.find(r => r.start!.words === wordsHash && this.now() - Date.parse(r.at) < SAME_START_MS);
     if (again) return { asked: true, view: {}, blockers: [], run: async () => ({ ...await this.reply(again.id), note: "You already started this one; nothing new was started." }) };
-    const asked = !!found && approvalCovers(found.approval, key) && !(found.index > 0 && mine.some(r => r.start!.ask === ask));
+    // A message starts what it asks for, and nothing more once a newer one came. The same words sent after a start are a new request.
+    const since = found ? turns[found.index]!.at : null;
+    const used = ask === null ? 0 : [...mine.map(r => ({ ask: r.start!.ask, at: Date.parse(r.at) })), ...this.sent.filter(s => s.by === callerId)].filter(s => s.ask === ask && (since == null || s.at >= since)).length;
+    const covered = !!found && approvalCovers(found.approval, key), spent = covered && used > 0 && (found.index > 0 || used >= startsAsked(turns[found.index]!, teams));
+    const asked = covered && !spent;
 
     const from = caller.title ? `another chat ("${clipText(caller.title, 80)}")` : "another chat";
     const context = [
@@ -373,9 +382,10 @@ export class StartWorkspace {
       // That host's copy may be older than `context`: it goes after the words, in the same message.
       const input = { ...base, ...(key ? { note: `${words}\n\n${context}`.slice(0, 4000) } : { source: `${words}\n\n${context}` }), ...(project ? { projectId: project } : {}) };
       return {
-        asked, blockers: this.d.fleet ? [] : ["This Follow-up can't queue for another host."], view: { host: target.label, project: project === NO_PROJECT_ID ? "No project" : project ?? null, firstMessage: input.source },
+        asked, spent, blockers: this.d.fleet ? [] : ["This Follow-up can't queue for another host."], view: { host: target.label, project: project === NO_PROJECT_ID ? "No project" : project ?? null, firstMessage: input.source },
         run: async () => {
           const item = await this.d.fleet!.queueDispatch(target, input as NonNullable<OutboxItem["dispatch"]>, clipText(flat(args.title ?? words), 200));
+          if (asked) this.sent = [...this.sent, { by: callerId, ask, at: this.now() }].slice(-SENT_KEPT);
           return { queued: true, id: item.id, host: target.label, note: `Queued for ${target.label}: it starts there the next time the app is open with both hosts online. Tell the developer in one line.` };
         },
       };
@@ -395,7 +405,7 @@ export class StartWorkspace {
     const existing = plan.existing ? { existing: { ...plan.existing, link: await this.d.link(plan.existing.workspaceId) }, note: `${plan.existing.title} already has ${key}. Give the developer its link; start a second one only if they want it.` } : {};
     return {
       // A workspace already on this issue: said first, never a second one on the request alone.
-      asked: asked && !plan.existing, blockers,
+      asked: asked && !plan.existing, spent, blockers,
       view: { title: plan.title, project: plan.where.projectName, workspace: plan.workspace, branch: plan.branch, base: plan.base?.name ?? null, agent: plan.agent, firstMessage: plan.instructions, ...existing },
       run: async () => {
         const { dispatchId } = await this.d.dispatch.dispatch({ ...input, expectHash: plan.hash }, actor);

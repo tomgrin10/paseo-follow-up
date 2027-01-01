@@ -1103,11 +1103,32 @@ export class Inbox {
     if (!agent || agent.archivedAt) return { cancel: "The agent was archived, so the answer wasn't sent." };
     return { target: { workspaceId: null, recipients: [item.ref.agentId!] } };
   }
+  /** This agent's card answers that haven't reached it, by brief id: the store keeps only its current card's (`a-card-never-says-sending-for-good`). */
+  async unsent(agentId: string): Promise<Record<string, NonNullable<Brief["delivery"]>>> {
+    const brief = (await this.store.snapshot()).entries[agentId]?.brief;
+    const out: Record<string, NonNullable<Brief["delivery"]>> = brief?.delivery ? { [brief.id]: brief.delivery } : {};
+    const { recent = [], items = [] } = this.queue?.list({ agentId }) ?? {};
+    for (const item of [...recent, ...items]) if (item.kind === "brief" && item.ref.agentId === agentId) {
+      const now = unsentState(item);
+      if (now) out[item.ref.briefId!] = now; else delete out[item.ref.briefId!];
+    }
+    return out;
+  }
+  /**
+   * Retry (or Try now) on a card a newer one replaced: its answer is on the queue, so it goes again from there. False:
+   * the card is the agent's current one (`briefAction` resumes it), or the queue has no such answer for this card.
+   */
+  async resumeAnswer(agentId: string, briefId: string, answerId: string): Promise<boolean> {
+    if ((await this.store.snapshot()).entries[agentId]?.brief?.id === briefId) return false;
+    const item = this.queue?.get(briefItemId(agentId, answerId));
+    if (item?.ref.briefId !== briefId) return false;
+    if (["failed", "queued", "uncertain"].includes(item.state)) await this.queue!.retry(item.id);
+    return true;
+  }
   /** The card's mirror of its queue item: null once sent, else the queue's state; the chat row is updated after it. */
   private async projectBrief(item: QueueItem): Promise<void> {
     const { agentId, briefId, answerId } = item.ref as { agentId: string; briefId: string; answerId: string };
-    const state = deliveryOf(item);
-    const next = state === "sent" ? null : { state, error: item.reason, ...(item.nextAt ? { nextAt: item.nextAt } : {}) };
+    const next = unsentState(item);
     const before = (await this.store.snapshot()).entries[agentId]?.brief;
     if (before?.id !== briefId || before.answerId !== answerId || JSON.stringify(before.delivery ?? null) === JSON.stringify(next)) return;
     await this.store.mutate(s => {
@@ -1910,6 +1931,11 @@ export function followUpEvents(follow: FollowState, enablePrClosed: boolean): { 
   return events;
 }
 
+/** A card answer's queue item as its card says it: null once sent. */
+const unsentState = (item: QueueItem): NonNullable<Brief["delivery"]> | null => {
+  const state = deliveryOf(item);
+  return state === "sent" ? null : { state, error: item.reason, ...(item.nextAt ? { nextAt: item.nextAt } : {}) };
+};
 /** A brief answer's queue item: one per answer, so Retry and a double click are the same item. */
 export const briefItemId = (agentId: string, answerId: string) => `brief:${agentId}:${answerId}`;
 

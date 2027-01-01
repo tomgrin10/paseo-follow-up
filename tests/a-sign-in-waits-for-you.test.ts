@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { AskWatch } from "../server/terminal-asks";
+import { AskWatch, widthOf } from "../server/terminal-asks";
 import { TerminalScreens, type Connect } from "../server/terminal-screens";
 import { SignInWait } from "../shared/terminal-asks";
 import { signInsShown, type ScreenEvent } from "../shared/terminal-screen";
@@ -62,6 +62,7 @@ test("real programs in a real terminal, and a Mac, where only the lines tell", {
     const file = join(dir, name), go = join(dir, `${name}.go`), pid = join(dir, `${name}.pid`), command = `sh ${name}`; await writeFile(file, code);
     const pty = spawn("script", ["-qec", `bash --rcfile ${join(dir, "rc")} -i`, "/dev/null"], { cwd: dir, env: { ...process.env, TERM: "xterm" }, stdio: ["pipe", "pipe", "ignore"] }); t.after(() => { pty.kill("SIGKILL"); });
     let out = ""; pty.stdout.on("data", d => { out += d; }); pty.stdin.write(`echo $$ > ${pid}; stty cols 300\r`); let shell = 0; await until(async () => !!(shell = Number(await readFile(pid, "utf8").catch(() => "0"))), name);
+    await until(async () => await widthOf(shell) === 300, `${name}: the terminal's width`);
     const watch = new AskWatch(shell, command, async () => out.replace(/\x1b\[[0-9;?]*[a-z]/gi, "").split(/\r*\n/)); pty.stdin.write(`${name === "back" ? "bash" : JSON.stringify(process.execPath)} ${file} ${go}\r`);
     await until(() => watch.look(), `${name} waits`); if (name === "back") pty.stdin.write("4/made-up\r"); else { await writeFile(go, ""); await until(() => /Signed in/.test(out), `${name} prints on`); }
     await until(async () => !await watch.look(), `${name} goes on`); let still = 0; await until(async () => { assert.equal(await watch.look(), false, name); return ++still >= 4; }, name);

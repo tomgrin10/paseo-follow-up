@@ -10,7 +10,7 @@ import { TOO_LONG, type ShellAnswer, type ShellCall } from "./pr-shell-guard";
  * Where the agents' hook asks before a shell command runs (server/pr-guard-hook.mjs). One line in: the call. Out: `step`
  * at once when the command takes one, so the hook knows to wait, and then the answer. Only this OS user can reach it.
  */
-const CALL_MAX = 2_000_000, PATH_MAX = 96;
+const CALL_MAX = 2_000_000, PATH_MAX = 96, LONG = 4_000;
 const isCall = (x: unknown): x is ShellCall => { const c = x as ShellCall | null; return !!c && typeof c.agent === "string" && typeof c.command === "string" && typeof c.cwd === "string" && (c.id === undefined || typeof c.id === "string") && (c.repo === undefined || typeof c.repo === "string"); };
 
 export class PrGuardSocket {
@@ -62,6 +62,8 @@ export class PrGuardSocket {
       asked = true;
       let call: unknown; try { call = JSON.parse(raw.slice(0, end)); } catch { /* not a call */ }
       raw = "";
+      // A long command takes a while to read: the hook waits for it, and without an answer the command stops.
+      if (isCall(call) && call.command.length > LONG) say({ step: true });
       if (!isCall(call) || !this.guard.takes(call.command)) { say({ allow: true }); socket.end(); return; }
       say({ step: true });
       void this.guard.check(call, () => socket.destroyed).then(answer => { say(answer); socket.end(); }, () => socket.destroy());

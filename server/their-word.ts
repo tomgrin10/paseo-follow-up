@@ -101,8 +101,8 @@ const ASKS_TEXT = /^(?:\S+ ){0,3}?(?:what|how|which words)\b.*\b(?:say|tell|writ
 const ASKS_WHEN = /^(?:when|how long) (?:is|are|was|were|will|does|do|did|can)\b/, DOUBTS = /^(?:or|actually|hmm+|sorry|oops)\b|\b(?:let me|i'?ll|i will|i can|myself|a (?:minute|min|sec|second|moment))\b/;
 /** A no that is only about what it names: "don't archive Login", "not #13 yet". */
 const ONLY_THAT = /^(?:(?:and|but|please|pls|also|ok|okay) )*(?:don'?t|do not|never|not|leave|skip)\b(.*)$/;
-const READY = /\s*,?\s*\b(?:when|once|as soon as|after|if) (?:(?:(?:it|they|that|everything|all)(?:'s|'re| is| are)|(?:the |all )?(?:checks?|ci|tests?)(?: is| are| have)?) ?)?(?:(?:all|pass(?:es|ed)?|green|ready|done|approved|and|goes|go|turns?)\b ?)+\s*$/;
-const TELL_ME = /\s*(?:,|\band\b)?\s*\b(?:(?:tell|ping|message|notify) me|let me know)\b(?!.*(?:,|\b(?:and|or|but|before|first|unless|until|till)\b))(.*)$/;
+const READY = /(?<!\s)\s*(?:,\s*)?\b(?:when|once|as soon as|after|if) (?:(?:(?:it|they|that|everything|all)(?:'s|'re| is| are)|(?:the |all )?(?:checks?|ci|tests?)(?: is| are| have)?) ?)?(?:(?:all|pass(?:es|ed)?|green|ready|done|approved|and|goes|go|turns?)\b ?)+\s*$/;
+const TELL_ME = /(?<!\s)\s*(?:(?:,|\band\b)\s*)?\b(?:(?:tell|ping|message|notify) me|let me know)\b(?!.*(?:,|\b(?:and|or|but|before|first|unless|until|till)\b))(.*)$/;
 const STACK = /\b(?:and|with|plus) (?:(?:its|the|that|this|whole|full|entire) )*(?:stack|downstack)\b|(?<=\b(?:merge|land) )(?:(?:the|that|this|its) )?(?:whole|full|entire) (?:stack|downstack)(?: (?:of|for|under))?\b/;
 const REASONS: readonly [RegExp, NonNullable<Act["reason"]>][] = [
   [/\bas (?:a )?duplicate(?: of)?\b/, "duplicate"], [/\bas (?:not planned|won'?t (?:fix|do)|wontfix)\b/, "not_planned"], [/\bas (?:done|completed?|fixed)\b/, "completed"],
@@ -125,7 +125,7 @@ export const saysMerging = (s: string | null | undefined): boolean => MERGES.tes
 export function speaksOfActing(text: string): boolean {
   const all = flat(text).toLowerCase().split(/[^\p{L}\p{N}'-]+/u).filter(Boolean);
   const stems = (w: string) => { const cut = w.replace(/(?:ing|ed|es|s|d)$/, ""); return [w, cut, `${cut}e`, cut.replace(/(.)\1$/, "$1")]; };
-  return saysMerging(text) || all.some((w, i) => (w === "landing" ? [] : stems(w)).some(s => ACTING.has(s)) || VERBS.some(([re, verb]) => verb !== "reply" && re.test(all.slice(i).join(" "))));
+  return saysMerging(text) || all.some((w, i) => (w === "landing" ? [] : stems(w)).some(s => ACTING.has(s)) || VERBS.some(([re, verb]) => verb !== "reply" && re.test(all.slice(i, i + 8).join(" "))));
 }
 /** How the Assistant offers to do something itself. */
 /** Somebody else's question, or an offer the Assistant itself doubts. */

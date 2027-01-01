@@ -1025,7 +1025,7 @@ export class AgentActions {
     if (done) { await this.note(caller, caller, "start_workspace"); return done; }
     const planId = plan.blockers.length ? null : this.plan(caller, "start_workspace", async () => { const out = await plan.run(); await this.note(caller, caller, "start_workspace"); return out; }, 10 * 60_000);
     return { dryRun: true, planId, blockers: plan.blockers, ...plan.view,
-      next: planId ? `Nothing started: the developer's last messages here don't clearly ask for a new workspace. If they did, call start_workspace with confirm=true and planId=${planId} within 10 minutes; if not, ask them first.` : "Blocked: resolve the blockers and call it again." };
+      next: planId ? `Nothing started: ${plan.spent ? "what the developer asked for here is already started. If they asked for this one too," : "the developer's last messages here don't clearly ask for a new workspace. If they did,"} call start_workspace with confirm=true and planId=${planId} within 10 minutes; if not, ask them first.` : "Blocked: resolve the blockers and call it again." };
   }
 
   private async planWorkspaceSnooze(caller: string, args: { workspace?: string; until?: string; bring_back?: boolean }) {

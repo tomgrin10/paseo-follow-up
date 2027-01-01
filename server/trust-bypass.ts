@@ -34,7 +34,7 @@ export function plainToolPermission(request: PermissionRequestShape): boolean {
  */
 export function redact(text: string): string {
   return text
-    .replace(/((?:--?|\b)[\w-]*(?:token|secret|password|passwd|api[_-]?key|access[_-]?key|private[_-]?key|credential)[\w-]*\s*[=:\s]\s*)("[^"]*"|'[^']*'|[^\s-]\S*)/gi, "$1•••")
+    .replace(/((?<![\w-])(?=[\w-]*?(?:token|secret|password|passwd|api[_-]?key|access[_-]?key|private[_-]?key|credential))[\w-]+(?:\s*[=:]\s*|\s+))("[^"]*"|'[^']*'|[^\s-]\S*)/gi, "$1•••")
     .replace(/\b(authorization:\s*(?:bearer|basic|token)?\s*)\S+/gi, "$1•••")
     .replace(/(\/\/[^\/\s:@]+:)[^@\s\/]+@/g, "$1•••@")
     .replace(/\b(?:sk-[\w-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|xox[abpsr]-[\w-]{10,}|AKIA[0-9A-Z]{16}|ya29\.[\w-]{20,}|eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,})/g, "•••");

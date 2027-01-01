@@ -32,7 +32,42 @@ const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
  * aren't drawn (a bot's hidden state), and an `<img>`'s `&amp;` is the `&` GitHub keeps in `data-canonical-src`.
  */
 export function bodyImageSources(body: string): string[] {
-  return [...body.replace(/<!--[\s\S]*?-->/g, "").matchAll(/!\[[^\]]*\]\(\s*<?([^)\s>]+)>?[^)]*\)|<img\b[^>]*\bsrc=["']([^"']+)["']/gi)].map(m => m[1] ?? m[2]!.replace(/&amp;/g, "&"));
+  const end = body.lastIndexOf("-->") + 3;
+  const drawn = end < 3 ? body : body.slice(0, end).replace(/<!--[\s\S]*?-->/g, "") + body.slice(end);
+  return writtenImages(drawn).map(i => i.tag ? i.src.replace(/&amp;/g, "&") : i.src);
+}
+/** Where the next `sign` stands at or behind a place. Asked from left to right, it reads the text once. */
+function ahead(text: string, sign: string): (from: number) => number {
+  let at = -1;
+  return from => { if (at < from) { at = text.indexOf(sign, from); if (at < 0) at = Infinity; } return at; };
+}
+/**
+ * Every `![alt](src)` and `<img src="...">` a text writes, in order, as written. One walk from start to end
+ * (invariant reading-takes-as-long-as-the-text).
+ */
+export function writtenImages(text: string): { src: string; /** From an `<img>`. */ tag: boolean }[] {
+  const out: { src: string; tag: boolean }[] = [];
+  const square = ahead(text, "]"), round = ahead(text, ")"), angle = ahead(text, ">");
+  const sources = [...text.matchAll(/\bsrc=["'](?=([^"']*))/gi)].map(m => ({ at: m.index, src: m[1]!, end: m.index + m[0].length + m[1]!.length + 1 })).filter(s => s.src && s.end <= text.length);
+  const opens = /!\[|<img\b/gi, link = /\s*<?([^)\s>]+)/y;
+  let next = 0;
+  for (let m = opens.exec(text); m; m = opens.exec(text)) {
+    const from = opens.lastIndex;
+    if (m[0] === "![") {
+      const to = square(from), end = round(to + 2);
+      if (text[to + 1] !== "(" || end === Infinity) continue;
+      link.lastIndex = to + 2;
+      const src = link.exec(text)?.[1]; if (!src) continue;
+      out.push({ src, tag: false }); opens.lastIndex = end + 1;
+    } else {
+      // The last `src` before the tag ends.
+      const to = angle(from);
+      while (next < sources.length && sources[next]!.at <= to) next++;
+      const s = sources[next - 1]; if (!s || s.at < from) continue;
+      out.push({ src: s.src, tag: true }); opens.lastIndex = s.end;
+    }
+  }
+  return out;
 }
 const https = (u: string) => { try { return new URL(u).protocol === "https:"; } catch { return false; } };
 

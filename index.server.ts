@@ -255,7 +255,7 @@ import { agentLink, workspaceLink } from "./shared/handoff";
 import type { ChannelId } from "./shared/channel-id";
 import type { Went } from "./server/telegram-decisions";
 import type { BundleRoute, DecisionRow } from "./server/decision-bundle";
-import { TurnsSeen } from "./server/turns-seen";
+import { assistantTurn, TurnsSeen } from "./server/turns-seen";
 import { issueWorkspaces, sourceHolder } from "./shared/issue-workspace";
 import { accountHold, jobAccount } from "./server/account-room";
 import { currentSummary } from "./shared/about";
@@ -883,9 +883,7 @@ export default function contribute(host: PluginServerContext) {
   const lineOwed = () => owedMade ??= import("./server/line-owed").then(({ LineOwed }) => {
     owedKept = new LineOwed({
       directory, scale: queue.scale, timeZone: () => deviceZone.value, log: line => console.warn(`[follow-up] ${line}`),
-      agent: async () => (await overseer?.state().catch(() => null))?.agentId ?? null,
-      // A turn from before this worker started is known only from Paseo's list, without when it began.
-      turn: id => turnsSeen.open(id) ? { at: turnStartedAt.get(id) ?? null } : !turnsSeen.known(id) && gateway.directory.cached(id)?.status === "running" ? { at: null } : null,
+      ...assistantTurn({ id: async () => (await overseer?.state().catch(() => null))?.agentId ?? null, seen: () => turnsSeen, startedAt: id => turnStartedAt.get(id), list: () => gateway.directory }),
       again: async (id, turnId, words, began) => { const items = await inboxDirectory.turnAgain!(id, turnId); return !items.length ? null : compactionOnly(items) ? "compacted" : words === null || (began ? tookUp : readInTurn)(items, words) ? "worked" : "missed"; },
       away: async line => overseer ? overseer.away(line) : null,
       send: m => handToAssistant(m.text, m.key, m.images, m.notice),
@@ -5507,7 +5505,7 @@ export default function contribute(host: PluginServerContext) {
     const item = action === "retry" ? await queue.retry(itemId) : await queue.cancel(itemId, "Cancelled; it won't be sent.");
     return { item: queueView(item) };
   });
-  handle(rpc.inboxBriefRpc, async ({ agentId }) => { await requireReady(); return { brief: await inbox.brief(agentId) }; });
+  handle(rpc.inboxBriefRpc, async ({ agentId }) => { await requireReady(); return { brief: await inbox.brief(agentId), unsent: await inbox.unsent(agentId) }; });
   handle(rpc.inboxActRpc, async (input, context) => {
     await requireReady();
     const out = await inbox.act(input, actorOf(context));
@@ -5739,6 +5737,7 @@ export default function contribute(host: PluginServerContext) {
   handle(rpc.briefActionRpc, async ({ agentId, briefId, decisionId, choice, words, choices, move, answerId, images, reply }, context) => {
     const { paseo } = context;
     await requireReady(); seen();
+    if (answerId && await inbox.resumeAnswer(agentId, briefId, answerId)) return { brief: await inbox.brief(agentId) };
     const brief = await withImages(move ? undefined : images, refs => inbox.briefAction(agentId, { briefId, decisionId, choice, words, choices, move, answerId, images: refs, ...(reply !== undefined ? { reply } : {}) }, actorOf(context)), true);
     return { brief };
   });
