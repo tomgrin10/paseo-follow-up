@@ -5505,7 +5505,7 @@ export default function contribute(host: PluginServerContext) {
     const item = action === "retry" ? await queue.retry(itemId) : await queue.cancel(itemId, "Cancelled; it won't be sent.");
     return { item: queueView(item) };
   });
-  handle(rpc.inboxBriefRpc, async ({ agentId }) => { await requireReady(); return { brief: await inbox.brief(agentId) }; });
+  handle(rpc.inboxBriefRpc, async ({ agentId }) => { await requireReady(); return { brief: await inbox.brief(agentId), unsent: await inbox.unsent(agentId) }; });
   handle(rpc.inboxActRpc, async (input, context) => {
     await requireReady();
     const out = await inbox.act(input, actorOf(context));
@@ -5737,6 +5737,7 @@ export default function contribute(host: PluginServerContext) {
   handle(rpc.briefActionRpc, async ({ agentId, briefId, decisionId, choice, words, choices, move, answerId, images, reply }, context) => {
     const { paseo } = context;
     await requireReady(); seen();
+    if (answerId && await inbox.resumeAnswer(agentId, briefId, answerId)) return { brief: await inbox.brief(agentId) };
     const brief = await withImages(move ? undefined : images, refs => inbox.briefAction(agentId, { briefId, decisionId, choice, words, choices, move, answerId, images: refs, ...(reply !== undefined ? { reply } : {}) }, actorOf(context)), true);
     return { brief };
   });
