@@ -1,0 +1,1 @@
+- With the Paseo by voice plugin you can decide aloud: ChatGPT or Claude reads out one question after the other, and your answer goes to the agent that asked. An answer by voice never allows a step such as a merge.

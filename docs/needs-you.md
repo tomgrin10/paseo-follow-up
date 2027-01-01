@@ -1196,6 +1196,33 @@ fields. Code: `shared/item-reply.ts` (who gets the words and what they read), `s
 - **Agents.** `reply_item` (planned) replies for the developer to all the same things; its replies don't mark the row
   as yours. An agent answers a permission with Paseo's `respond_to_permission`.
 
+## Deciding by voice
+
+The voice plugin (`voice`, Paseo by voice) can read out what waits for the developer and pass one answer on
+(`a-spoken-answer-allows-nothing`). Code: `shared/spoken-decisions.ts` (what may be answered aloud, the contracts' shapes),
+`server/spoken-decisions.ts` (the list and the answer).
+
+- **`follow.spoken-decisions`** gives everything that waits, in Home's order without Display's filter, the Assistant's own asks
+  first. Each says how it can be answered (`way`): `voice` carries its words, `assistant` is only named (the words go to the
+  Assistant), `computer` needs the developer's own hands (a command, a key, a permission).
+- **Only plain asks are `voice`** (`spokenWay`): an open question whose answer goes to its agent and does nothing else, and an
+  agent's own ask at the end of its turn that no stored question carries. It is a list of what is allowed: a plan, an action, a
+  text to send, a step on a pull request, another plugin's ask, or a field this list doesn't know makes it `assistant`. A new
+  field of a question doesn't compile until `QUESTION_FIELDS` says what it means here.
+- **`follow.answer-spoken`** records one answer: a letter, `later`, or own words. Nothing in the call proves who made it, so the
+  plugin is asked back (`voice.vouch`) about exactly this answer, each time anew, without the memory `voucher` has. No answer
+  means no.
+- **The mark** covers everything that was read out: title, question, options, recommendation, background and the number of links.
+  It is compared in the write that records, as is whether the ask is still open and still `voice`.
+- **The receipt** is the plugin's number for the answer. It is kept on the question (`spoken`) or on the agent's inbox entry with
+  a hash of what the answer held: the same call again gives `recorded` with `again`, and the same number with anything else in
+  it is refused (`other-content`).
+- **Recorded as `VOICE`** (shared/actor.ts), an actor that is never the developer: a step's card refuses it, no start or merge
+  takes it for their word, and the agent reads "Answered by Paseo by voice" and that it allows no step.
+- A reply to an agent's ask settles that card, as Reply on it does.
+- Known limits: nobody can prove that a person spoke, or that they heard the question whole. What the agent then does with the
+  answer isn't limited. The answer is on disk within seconds of the reply, like any other.
+
 ## Opening the PR a row names
 
 `a-row-that-names-a-pr-opens-it-in-one-click`: a row about one PR opens that PR in one click, without the PR sheet.

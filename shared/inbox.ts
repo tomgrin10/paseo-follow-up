@@ -89,6 +89,8 @@ export const entrySchema = lazySchema(() => z.object({
   lastEventAt: isoSchema.nullable().default(null),
   /** The brief card for this agent's newest flagged turn (additive; older builds ignore it). */
   brief: briefSchema.nullable().default(null),
+  /** The last answer by voice to a card of this agent (server/spoken-decisions.ts). Beside the card: its next turn replaces that. */
+  spoken: z.object({ receipt: z.string(), of: z.string() }).optional(),
   /**
    * The agent's last turn stopped at a provider's usage limit (invariant 494, a-quota-stop-waits): no flag, the row
    * waits under Waiting on others until the agent runs again. `resetsAt`: the first reset Smart Session's usage read

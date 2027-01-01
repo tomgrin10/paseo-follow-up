@@ -53,6 +53,7 @@ import { entryPatchSchema, listEntrySchema, readStampsSchema } from "./list";
 import { communicationSchema } from "./communication";
 import { taskTriggerInputSchema } from "./task-trigger";
 import { QUESTION_MODES, questionSchema } from "./questions";
+import { spokenAnswerSchema, spokenDecisionSchema, spokenResultSchema } from "./spoken-decisions";
 import { cardIdSchema, cardSchema } from "./cards";
 import { milestoneInputSchema, NOW_SOURCES } from "./now";
 import { HOME_GROUPS } from "./home";
@@ -358,6 +359,9 @@ export const answerQuestionRpc = defineRpc({ name: "follow.answer-question", inp
   askedText: z.string().max(TEXT_MAX).optional(),
   /** What the picked option said it starts (its `starts`): the developer's press on one that starts anything else, or without this, is refused (a-press-runs-its-plan). */
   starts: z.string().max(2000).optional(), /** It showed the whole message that option sends (a-press-runs-any-plan). */ whole: z.boolean().optional() })), output: lazySchema(() => z.object({ workspace: workspaceSchema, question: questionSchema })) });
+// For the voice plugin (server/spoken-decisions.ts): what can be decided aloud, and one such answer, which counts only once that plugin vouches for it.
+export const spokenDecisionsRpc = defineRpc({ name: "follow.spoken-decisions", input: lazySchema(() => z.strictObject({ v: z.literal(1) })), output: lazySchema(() => z.object({ v: z.literal(1), decisions: z.array(spokenDecisionSchema) })) });
+export const answerSpokenRpc = defineRpc({ name: "follow.answer-spoken", input: spokenAnswerSchema, output: spokenResultSchema });
 // Cards an agent shows the developer (shared/cards.ts, docs/cards.md). show is the agent's; the rest the view's, with agent parity.
 const cardOut = lazySchema(() => cardSchema.extend({ freshness: z.object({ kind: z.enum(["live", "updated", "stale", "old"]), label: z.string() }), summary: z.string(), contents: z.string(), question: z.string().nullable() }));
 export const showRpc = defineRpc({ name: "follow.show", input: lazySchema(() => z.object({ agentId: idSchema }).passthrough()), output: lazySchema(() => z.object({ workspaceId: idSchema.nullable(), id: z.string(), shown: z.boolean(), removed: z.boolean().optional(), blocks: z.number(), bytes: z.number(), notes: z.array(z.string()),

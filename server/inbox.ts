@@ -5,6 +5,7 @@ import { realPrError } from "../shared/pr-error";
 import { withLiveStatus } from "../shared/agent-load";
 import { prLink } from "../shared/presentation";
 import { DEVELOPER, ledgerBy, onBehalfLine, type Actor } from "../shared/actor";
+import type { Spoken } from "./spoken-decisions";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -961,9 +962,10 @@ export class Inbox {
    * recorded answer instead of sending it twice. The messageId is derived from it, so Paseo's own receipts also make a
    * resend a no-op.
    */
-  async briefAction(agentId: string, input: { briefId: string; decisionId?: string; choice?: string; words?: string; choices?: { decisionId: string; choice: string; words?: string }[]; move?: "retry" | "done"; answerId?: string; images?: ImageRef[]; reply?: string; /** What Follow-up saw of the command, with Done (invariant 1537). */ note?: string }, actor: Actor = DEVELOPER): Promise<Brief> {
+  async briefAction(agentId: string, input: { briefId: string; decisionId?: string; choice?: string; words?: string; choices?: { decisionId: string; choice: string; words?: string }[]; move?: "retry" | "done"; answerId?: string; images?: ImageRef[]; reply?: string; /** What Follow-up saw of the command, with Done (invariant 1537). */ note?: string }, actor: Actor = DEVELOPER, /** Said aloud (server/spoken-decisions.ts): looked at in the write that records it. */ spoken?: Spoken<Brief>): Promise<Brief> {
     const state = await this.store.snapshot();
     const b = state.entries[agentId]?.brief;
+    spoken?.fits(b ?? undefined, state.entries[agentId]?.spoken);
     // The same answer again (Retry after a lost reply, a double click): what was recorded, and delivery resumed if it had failed.
     if (input.answerId && b?.id === input.briefId && b.answerId === input.answerId) {
       const queued = this.queue?.get(briefItemId(agentId, input.answerId));
@@ -1037,8 +1039,10 @@ export class Inbox {
     const result = await this.store.mutate(s => {
       const current = s.entries[agentId]?.brief;
       // Another answer won the race between the check above and this write: refuse rather than send both.
+      spoken?.fits(current ?? undefined, s.entries[agentId]?.spoken);
       if (current?.id !== b.id || current.state !== "open") throw new Error(STALE_BRIEF.answered);
       this.step(s, agentId, event, at, appends);
+      if (spoken) s.entries[agentId]!.spoken = { receipt: spoken.receipt, of: spoken.of };
       if (compacts !== null) { const e = s.entries[agentId]!; e.compacting = { card: b.id, by: "follow-up", turnId: b.turnId, at, message: compacts, held: null }; e.needs = withoutRunState(e.needs); if (!e.needs) e.snooze = null; e.seq++; }
       const brief = s.entries[agentId]?.brief;
       if (brief?.id === b.id) {

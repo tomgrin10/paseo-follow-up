@@ -13,6 +13,11 @@ export const DEVELOPER: Actor = { kind: "developer" };
 export const agentActor = (agentId: string, title?: string | null): Actor => ({ kind: "agent", agentId, title: title?.trim() || null });
 /** Follow-up itself, for an answer nobody gave: Done when a command worked (`a-done-nobody-pressed-allows-nothing`). Signed like an agent's, so no reader takes it, or the note with it, for the developer's word. */
 export const FOLLOW_UP: Actor = agentActor("follow-up", "Follow-up");
+/**
+ * An answer the developer said aloud, recorded for the voice plugin (`a-spoken-answer-allows-nothing`). Never `DEVELOPER`: nobody can prove
+ * who spoke, so it answers the ask and is no press and no word of theirs for anything else.
+ */
+export const VOICE: Actor = agentActor("voice", "Paseo by voice");
 export function actorOf(context: unknown): Actor {
   const a = (context as { actor?: Actor } | null)?.actor;
   return a && a.kind === "agent" && typeof a.agentId === "string" ? a : DEVELOPER;
@@ -26,12 +31,16 @@ export const answeredBy = (a: { by?: "developer" | "agent"; agentId?: string }):
 /** A record's `by` string for stores that keep a free-form actor (linked items, a question's answer). */
 export const actorBy = (a: Actor): string => a.kind === "developer" ? "developer" : `agent:${a.agentId}`;
 
+/** Said to the agent under an answer by voice. */
+export const BY_VOICE = "They said it by voice. It answers this question and allows no step, such as a merge.";
 /**
  * The line an agent-sent card answer carries, so the receiving agent, its chat card and every reader know it wasn't
  * the developer's click: "Answered by Release captain (agent 5206…) for the developer."
  */
 export function onBehalfLine(a: Actor): string | null {
-  return a.kind === "agent" ? `Answered by ${a.title ?? "another agent"} (agent ${a.agentId}) for the developer.` : null;
+  if (a.kind !== "agent") return null;
+  const line = `Answered by ${a.title ?? "another agent"} (agent ${a.agentId}) for the developer.`;
+  return a.agentId === "voice" ? `${line}\n${BY_VOICE}` : line;
 }
 const ON_BEHALF = /^Answered by (.+?) \(agent ([\w-]+)\) for the developer\.$/m;
 /** The acting agent named in a card answer's text, or null when the developer sent it. */
