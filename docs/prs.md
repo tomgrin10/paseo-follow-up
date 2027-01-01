@@ -1237,7 +1237,7 @@ where every repository is GitLab's (`changeNoun`, `shared/forge.ts`).
   switch's third choice (saved as the view choice `prs_files`; `set_display` takes `prs_files_view: "all"`), as Graphite's Files page reads; List stays the default. The diffs stand
   under each other in the tree's order. From 860 px (`TREE_FROM`) the file tree stands beside them, held at the top left
   with a scroll of its own; the file in view is marked in it and kept in sight, and a press goes to a file at once. Old
-  and new stand side by side from 780 px of diff (`SPLIT_FROM`), else in one column; a new or deleted file always takes the whole width in one column, never beside an empty half; a button picks one column anywhere
+  and new stand side by side from 780 px of diff (`SPLIT_FROM`), else in one column; a new or deleted file always takes the whole width in one column, never beside an empty half, its tint to its longest line beside two sides and else to the edge (`a-new-files-tint-runs-to-the-edge`); a button picks one column anywhere
   (`prs_diff`). A file's header stays at the top while its diff scrolls and folds it on a press. Filter files narrows the
   tree and the diffs. Beside the list a 1440 window leaves one column without the tree, so a button gives Files the whole page and puts the list
   aside (`prs_files_width`, kept); Esc gives the list back for that visit without changing the choice, and the next Esc closes the PR.
