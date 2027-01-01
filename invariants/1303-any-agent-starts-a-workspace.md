@@ -8,6 +8,7 @@
    One message starts as many workspaces as it asks for (`startsAsked`): one, the number it gives, or several when it
    says so without a number, until a newer message comes. For a yes the question says how many. A start that failed or was
    undone doesn't count, the same words sent again later are a new request, and a start beyond that is a dry run.
+   A card answered with no start takes back an older yes for what that card asks about, and for nothing else.
    Anything else is a dry run ("fix the pill in a new workspace", "create a new workspace button", "but not yet"): that
    costs one call, a wrong start costs a workspace and an agent. The Assistant's check takes more than it did only for
    those plain forms. The new agent

@@ -400,3 +400,26 @@ test("how many workspaces a message asks for", () => {
   assert.equal(two("Start a new workspace for the export?", "Start a new workspace for the docs?"), 2);
   assert.equal(two("Start a new workspace for the export?", "Start the refunds column after all?"), 1, "that one is no workspace");
 });
+
+test("a card answered with no start takes back what it asks about, and nothing else", () => {
+  const ABOUT = (key: string) => `Start a new workspace for ${key}?`, card = (question: string, answer: string) => ({ message: briefAnswer("D1", question, "A", answer), proposal: "" });
+  const yes = (proposal: string) => ({ message: "yes", proposal }), EXPORT = yes("Should I start a new workspace for the export?"), NO = ["No", "Yes, once the checks pass", "Do it here"];
+  const covers = (key: string | null, ...turns: { message: string; proposal: string }[]) => { const a = startAsk(turns, ["ACME"]); return !!a && approvalCovers(a.approval, key); };
+  for (const no of NO) {
+    assert.equal(covers("ACME-12", card(ABOUT("ACME-12"), no), EXPORT), false, no);
+    assert.equal(covers(null, card(ABOUT("ACME-12"), no), EXPORT), true, `${no}: the older yes stays one to the export`);
+    assert.equal(covers("ACME-12", card(ABOUT("ACME-12"), no), yes(ABOUT("ACME-12"))), false, no);
+    assert.equal(covers("ACME-13", card(ABOUT("ACME-12"), no), yes(ABOUT("ACME-13"))), true, `${no}: another issue`);
+    // Work without an issue: nobody can tell which, so the older yes to some goes, and one to an issue stays.
+    assert.equal(covers(null, card("Start a new workspace for the docs?", no), EXPORT), false, no);
+    assert.equal(covers("ACME-13", card("Start a new workspace for the docs?", no), yes(ABOUT("ACME-13"))), true, no);
+    // A newer yes or request is a new one.
+    for (const again of [yes(ABOUT("ACME-12")), { message: "Start a new workspace for ACME-12", proposal: "" }, card(ABOUT("ACME-12"), "Yes")]) assert.equal(covers("ACME-12", again, card(ABOUT("ACME-12"), no)), true, `${no}, then ${again.message}`);
+  }
+  const both = card("Start new workspaces for ACME-12 and ACME-13?", "No"), three = yes("Should I start new workspaces for ACME-12, ACME-13 and ACME-14?");
+  assert.deepEqual(["ACME-12", "ACME-13", "ACME-14"].map(k => covers(k, both, three)), [false, false, true]);
+  const split = { message: [briefAnswer("D1", ABOUT("ACME-12"), "B", "No"), briefAnswer("D2", ABOUT("ACME-13"), "B", "No")].join(ENVELOPE_SEPARATOR), proposal: "" };
+  assert.deepEqual(["ACME-12", "ACME-13", "ACME-14"].map(k => covers(k, split, three)), [false, false, true]);
+  assert.equal(covers("ACME-12", card("Which fixture should ACME-12 use?", "The small one"), yes(ABOUT("ACME-12"))), true, "a card about something else");
+  assert.equal(covers("ACME-12", card("Archive the old workspace of ACME-12?", "No"), yes(ABOUT("ACME-12"))), true, "nor one about another workspace");
+});

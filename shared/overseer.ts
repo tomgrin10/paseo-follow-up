@@ -580,16 +580,22 @@ const TAKES_BACK = /^(?:no\b(?! (?:need to ask|problem|rush|notes))|nope|nah|nev
  * null. Stricter than the Assistant's check (startApproval), because "start it" to an agent that does the work itself
  * means do the work: a request has to be a plain one (plainlyAsks), a "yes" counts only when the agent's last question
  * offered one, and a card answer only when the card is about one. Messages since may add to
- * the request ("and use the small fixture"), so older ones are read until one asks or one takes it back.
+ * the request ("and use the small fixture"), so older ones are read until one asks or one takes it back. A card answered
+ * with no start since then takes back only what that card asks about.
  */
 export function startAsk(turns: readonly AskTurn[], teams?: Teams): { index: number; approval: StartApproval } | null {
+  const no = { keys: [] as string[], other: false };
   for (const [index, t] of turns.entries()) {
     const message = plainApostrophes(ownWords(t.message.trim()));
     const approval = startApproval(message, t.proposal, teams);
     const named = !approval ? false
       : approval.via === "card" ? cardStartsWorkspace(message, teams)
       : plainlyAsks(message) || (offersWorkspace(t.proposal) && YES.test(clauses(message)[0] ?? ""));
-    if (approval && named) return { index, approval };
+    if (approval && named) {
+      if (no.other && !approval.keys) return null;
+      return { index, approval: no.keys.length ? { ...approval, declined: [...new Set([...approval.declined, ...no.keys])] } : approval };
+    }
+    for (const keys of cardRefusals(message, teams)) if (keys.length) no.keys.push(...keys); else no.other = true;
     if (putOff(message) || notYetAYes(message)) return null;
     if (TAKES_BACK.test((clauses(message)[0] ?? "").replace(/^(?:ok(?:ay)?|actually|hmm+|oh|and|but|please)\b[\s,]*/, ""))) return null;
   }
@@ -693,6 +699,11 @@ const workspaceStart = (d: AnsweredDecision, teams?: Teams): string[] | null => 
   return SAYS_WORKSPACE.test([d.question, free ?? d.label, d.words].join(" ").toLowerCase()) && (!free || plainlyAsks(free) || INTO_NEW.test(free) || startsWork("yes", d.question, teams)) ? decisionStart(d, teams) : null;
 };
 const cardStartsWorkspace = (text: string, teams?: Teams) => !!answeredDecisions(text)?.some(d => workspaceStart(d, teams));
+
+/** What a card answer says no or not yet to: for each question about a start that got no start, its issues ([] for work without one). A card about anything else ("Which fixture for ACME-12?") says nothing. */
+const cardRefusals = (text: string, teams?: Teams): string[][] => (answeredDecisions(text) ?? [])
+  .filter(d => !decisionStart(d, teams) && (asksStart(d.question, teams) || staysHere(typedWords(d) ?? d.label ?? "")))
+  .map(d => startKeys([d.question], teams));
 
 /** A Follow-up answer from the Overseer's own card: exactly the decisions answered with a start pick. */
 function cardApproval(text: string, teams?: Teams): StartApproval | null | undefined {
