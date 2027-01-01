@@ -7,6 +7,7 @@ import { channelInput, isUnproven } from "../shared/channel";
 import { answerReport } from "../shared/answer-report";
 import { decisionReport } from "../shared/decision-report";
 import { assistantTurn, TurnsSeen } from "../server/turns-seen";
+import { PASEO_UNREACHABLE } from "../shared/queue";
 import { straightNotice } from "../shared/straight";
 import { ownWords } from "../shared/agent-text.mjs";
 import { ourSendCanceled } from "../shared/status";
@@ -679,8 +680,8 @@ test("a turn that begins while the earlier one is read again decides: nothing go
 
 /** The Assistant's turns as the server knows them: from its events, and after a restart only from Paseo's list, which isn't read yet then. */
 function restartable() {
-  const w = { seen: new TurnsSeen(), running: false, read: false, reads: 0 };
-  const list = { cached: () => w.read ? { status: w.running ? "running" : "idle" } : undefined, recent: async () => { w.reads++; w.read = true; } };
+  const w = { seen: new TurnsSeen(), running: false, read: false, reads: 0, away: false };
+  const list = { cached: () => w.read ? { status: w.running ? "running" : "idle" } : undefined, recent: async () => { w.reads++; if (w.away) throw new Error("connect ECONNREFUSED"); w.read = true; } };
   return { w, fresh: () => { w.seen = new TurnsSeen(); w.read = false; w.reads = 0; }, over: assistantTurn({ id: async () => "assistant-1", seen: () => w.seen, startedAt: () => undefined, list: () => list }) };
 }
 
@@ -702,4 +703,28 @@ test("a restart after a message became due again, while the Assistant is in a tu
   assert.deepEqual([f.sent.length, f.said.length], [0, said]);
   w.running = false; await pass(1_000); await pass(MIN);
   assert.deepEqual(f.sent.map(x => x.key), [`${m.key}:again:1`], "after it, once");
+});
+
+test("Paseo can't be reached after a restart: a message that waits for it says so, once, and goes on when it can", async t => {
+  const { w, fresh, over } = restartable(), { f, message, take, reach, pass, end, restart, kept } = await fixture(t, over);
+  const m = message(1); await take(m); f.items.set(m.key, { state: "waiting", reason: PASEO_UNREACHABLE, leftAt: null, behind: false, to: null });
+  fresh(); w.away = true; await restart(); await pass(OWED_START_MS);
+  assert.deepEqual(f.said.map(x => [x.thread, x.text.split(". ")[0]]), [[m.thread, "Follow-up can't reach Paseo right now"]]);
+  await pass(MIN); await pass(5 * MIN); assert.deepEqual([f.said.length, f.sent, await kept()], [1, [], [m.key]]); assert.ok(w.reads > 1, "the list is asked for again");
+  w.away = false; w.seen.started("assistant-1", "t1"); await reach(m.key); w.seen.ended("assistant-1", "t1"); await end("completed"); await pass(5 * MIN);
+  assert.deepEqual([f.said.length, f.sent, await kept()], [1, [], []]);
+});
+
+test("Paseo can't be reached after a restart: whether the Assistant works isn't known, so nothing is said to wait and nothing is sent until it is", async t => {
+  for (const due of [false, true]) {
+    const { w, fresh, over } = restartable(), { f, message, take, reach, pass, end, restart } = await fixture(t, over);
+    const m = message(1); await take(m); w.seen.started("assistant-1", "t1"); await reach(m.key);
+    if (due) { w.seen.ended("assistant-1", "t1"); await end("failed", "overloaded"); await pass(OWED_SETTLE_MS); await pass(1_000); }
+    const said = f.said.length; await pass(3 * MIN);
+    fresh(); w.away = true; await restart(); for (let i = 0; i < 12; i++) await pass(MIN);
+    assert.deepEqual([f.sent.length, f.said.length], [0, said], `due ${due}`);
+    w.away = false; await pass(1_000); await pass(OWED_START_MS);
+    if (due) assert.deepEqual(f.sent.map(x => x.key), [`${m.key}:again:1`], "the Assistant is free: it goes, once");
+    else assert.deepEqual(f.said.map(x => x.text.split(". ")[0]), ["The Assistant hasn't started on this yet"], "and now it is known that no turn has it");
+  }
 });
