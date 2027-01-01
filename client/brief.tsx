@@ -520,7 +520,13 @@ function BriefCardBody({ item, theme, layout, agentId, deps, embedded = false, s
   const readBrief = useRpc(inboxBriefRpc);
   const cache = useQueryClient();
   useCommandNow(deps, agentId);
-  const live = useQuery({ queryKey: liveBriefKey(agentId), queryFn: () => readBrief({ agentId }), enabled: row.state === "open" && !!agentId, refetchInterval: LIVE_BRIEF_POLL_MS, staleTime: 5_000 });
+  // a-card-never-says-sending-for-good (invariant 392): the answer starts the turn that seals this row, so "sent" never
+  // reaches it. A row still on its way reads what the worker has unsent (this card's, or nothing: it was sent), under the
+  // answer's own key, so never from a reply older than the answer, and again only while it is on its way.
+  const owed = row.state !== "open" && !!row.delivery && row.delivery.state !== "cancelled";
+  const told = (d?: { unsent?: Record<string, Brief["delivery"]> }): Brief => owed && d?.unsent ? { ...row, delivery: d.unsent[row.id] } : row;
+  const live = useQuery({ queryKey: owed ? [...liveBriefKey(agentId), row.answerId] : liveBriefKey(agentId), queryFn: () => readBrief({ agentId }), enabled: (row.state === "open" || owed) && !!agentId,
+    refetchInterval: q => !owed ? LIVE_BRIEF_POLL_MS : !!told(q.state.data).delivery && deliveryStatus(told(q.state.data).delivery!).pending && 5_000, staleTime: 5_000 });
   // an-answered-question-leaves-the-card: subscribed, so a question answered on another surface, by an agent or before
   // this page loaded (the list lands after the first frame) leaves the card without anything else redrawing it.
   useSyncExternalStore(deps.live?.subscribe ?? noLive, deps.live?.version ?? noVersion, deps.live?.version ?? noVersion);
@@ -531,7 +537,7 @@ function BriefCardBody({ item, theme, layout, agentId, deps, embedded = false, s
   // The check itself failed (or there's no agent to ask): don't leave a dead card. The server still validates every
   // action against the stored brief, and a moot refusal reconciles, so acting on the row is safe.
   const unverifiable = live.isError || !agentId;
-  const verified = row.state !== "open" ? { brief: row, actionable: false } : unverifiable && checked.brief.state === "open" ? { ...checked, actionable: true } : checked;
+  const verified = row.state !== "open" ? { brief: told(live.data), actionable: false } : unverifiable && checked.brief.state === "open" ? { ...checked, actionable: true } : checked;
   // A running agent's newer turn outlived a finish that asked nothing: it reads as the turn before, not "Finished".
   const shown = agentId && briefOutlived(verified.brief, deps.row?.(agentId)) ? { brief: { ...verified.brief, state: "superseded" as const }, actionable: false } : verified;
   const b = shown.brief;
@@ -651,7 +657,7 @@ function BriefCardBody({ item, theme, layout, agentId, deps, embedded = false, s
   const resend = () => {
     // Only a send in flight blocks it: a resolved card is never "actionable", but its undelivered answer can go again.
     if (sending || !b.answerId) return; setBusy("resend");
-    void runAction({ label: tr("home.briefCardBody.answer"), toast, run: () => act({ agentId, briefId: b.id, answerId: b.answerId! }), success: () => null, reconcile, failure: tr("home.briefCardBody.yourAnswerWasnTSentAgain") }).finally(() => setBusy(null));
+    void runAction({ label: tr("home.briefCardBody.answer"), toast, run: () => act({ agentId, briefId: b.id, answerId: b.answerId! }), success: () => null, reconcile, failure: tr("home.briefCardBody.yourAnswerWasnTSentAgain") }).finally(() => { setBusy(null); reconcile(); });
   };
   // An add-reviewers card for a PR the agent merges itself isn't an ask: gone the moment the repository flips to No
   // review, back on Undo (invariant a-no-review-repo-never-asks-for-review-or-merge).

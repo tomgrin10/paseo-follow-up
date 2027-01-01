@@ -822,8 +822,8 @@ function inQuestion(text: string): number {
   for (const head of [askedFor, upToNew]) for (const s of asked.length ? asked : all) for (const c of clausesOf(s.replace(/[.?!]+$/, ""))) { const h = head(c); if (h) return amount(c, h); }
   return 0;
 }
-/** A yes with nothing else in it, or with words for all of it, or a number. */
-const WHOLE_YES = /* @__PURE__ */ (() => new RegExp(String.raw`^(?:(?:yes|yeah|yep|yup|ya|y|sure|ok(?:ay)?|k|go(?: ahead| for it)?|do (?:it|them|so)|please(?: do)?|start(?: (?:it|them))?|sounds good|lgtm|ship it|go on|proceed|approved?|confirmed?|great|perfect|cool|thanks|thank you|of course|absolutely|definitely|now|today|recommended|(?:(?:do|start) )?(?:(?:all|each|every one)(?: of (?:them|these|those|it))?|(?:all |the |all the |all of the |these |those |them )?(?:two|${NUMBERS.join("|")})(?: of (?:them|these|those))?|(?:do |start )?(?:them|these|those) all|one each|one for each))(?:[\s,.!()\u2013\u2014-]+|$))+$`))();
+/** A yes with nothing else in it, or with words for all of it, or a number. Each text has one reading here: what is only other parts in a row ("start all", "all two") isn't listed. */
+export const WHOLE_YES = /* @__PURE__ */ (() => { const these = "th(?:em|[eo]se)"; return new RegExp(String.raw`^(?:(?:yes|yeah|yep|yup|ya|y|sure|ok(?:ay)?|k|go(?: ahead| for it| on)?|do (?:it|them|so|(?:do|start) ${these} all)|please(?: do(?! (?:it|so|them)\b)|(?! do\b(?! (?:it|so|them)\b)))|start(?: it| them|(?! them\b))|sounds good|lgtm|ship it|proceed|approved?|confirmed?|great|perfect|cool|thanks|thank you|of course|absolutely|definitely|now|today|recommended|(?:do (?!them\b))?(?:(?:all|each|every one)(?: of (?:${these}|it))?|(?:(?:all of )?the |${these} )?(?:two|${NUMBERS.join("|")})(?: of ${these})?|${these} all|one (?:for )?each))(?:[\s,.!()\u2013\u2014-]+|$))+$`); })();
 /** Of the `total` a question offers, what the words behind a yes take: the lowest number in them, and with any other words one. */
 function taken(words: string, total: number, question: string): number {
   const w = words.toLowerCase().trim();

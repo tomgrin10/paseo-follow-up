@@ -358,7 +358,8 @@ one-group filter, keyboard walk, Display's filters, search, phones), but its num
 ([workspaces.md](workspaces.md#the-message-queue)). Recording is the ledger entry and the collapsed brief (`answerId`,
 `delivery: { state: "sending" }`), then a queue item (`brief:<agent>:<answerId>`). The reply calls no Paseo: the
 item's partition comes from the inbox's cached directory. The card shows the queue's state as it changes (Sending,
-Queued with when it retries, Retrying, Failed with **Retry**, Not sent) and clears `delivery` once sent.
+Queued with when it retries, Retrying, Failed with **Retry**, Not sent) and clears `delivery` once sent. `Inbox.unsent`
+says the same for an earlier card of the agent, whose brief is no longer stored.
 
 - **Why after.** Sending to a dormant agent makes Paseo resume it and wait for its run to start (up to 60 s; 86 s on
   2026-11-11), longer than the 30 s a plugin RPC gets. Awaiting it made the card say "Your answer wasn't sent" for
@@ -375,7 +376,8 @@ Queued with when it retries, Retrying, Failed with **Retry**, Not sent) and clea
   brief changes (best-effort), and only until a later turn starts: then the brief is sealed (an id the Inbox keeps
   in memory, not a brief field) and its row is never written again (invariant 392, `a-brief-row-never-spans-turns`), since Paseo keeps a re-appended row at its first
   position and the row would cover that turn in Paseo's paging. `shownBrief` (`shared/brief.ts`) decides what a card shows from `follow.inbox-brief`
-  (one query per agent, `liveBriefKey`, only while a row still looks open). A card is actionable only when the live
+  (one query per agent, `liveBriefKey`, only while a row still looks open; an answered row still on its way reads
+  `unsent` from it, under its answer's own key, every 5 s until the answer has arrived or failed). A card is actionable only when the live
   brief is that exact brief and open. A row whose brief moved on shows its recorded answer (from the questions it
   points at), "Replaced by a newer card" or "No longer needed · the agent moved on". A resolved card drops a status
   prefix the agent wrote into its ask (`pastAsk`: "Still open: Q35, …"). A card shows a stored question's live, full text; `decisionOf` never

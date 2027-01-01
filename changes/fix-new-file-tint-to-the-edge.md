@@ -1,0 +1,1 @@
+- In a pull request's new or deleted files, the green or red behind the lines now runs to the edge, like in the files around them.

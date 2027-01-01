@@ -80,7 +80,7 @@ function scrollerOf(el: Dom): Dom {
 /** Where the query cache keeps a file's whole patch: what is put there is drawn with no read (a page that reads ahead). */
 export const patchAllKey = (s: { key: string; headSha?: string | null; base?: string | undefined }, path: string) => ["follow-up", "pr-patch-all", s.key, s.headSha, s.base, path] as const;
 
-type Drawn = { path: string; patch: PrPatch; layout: DiffLayout; /** A new or deleted file: one side, one number. */ sole: boolean; /** How far its lines' tint runs (px): to its longest line, at least half way. */ tint: number; cols: number; lineH: number; /** The code's font size. */ size: number; width: number; digits: number; open: OpenLines; lines: PatchLine[]; rows: DiffRow[]; heights: number[]; gutter: number; cut: number };
+type Drawn = { path: string; patch: PrPatch; /** What files with two sides stand in now. */ sides: DiffLayout; layout: DiffLayout; /** A new or deleted file: one side, one number. */ sole: boolean; /** How far its lines' tint runs (px) beside files in two sides: to its longest line, at least half way. 0: to the edge. */ tint: number; cols: number; lineH: number; /** The code's font size. */ size: number; width: number; digits: number; open: OpenLines; lines: PatchLine[]; rows: DiffRow[]; heights: number[]; gutter: number; cut: number };
 /** A file's threads (invariant `threads-stand-on-their-line`): by the chunk and row they stand under, and those at its top, as tall as they last measured. */
 type Talk = { d: Drawn | null; list: readonly ReviewThread[]; chunks: Map<number, Map<number, Hung>>; about: Map<number, number>; top: readonly ReviewThread[]; topH: number };
 /** Draws a thread that stands in the code: `hidden` when its line isn't shown, `top` at the head of its file. */
@@ -155,7 +155,7 @@ export function FilesAll({ ctx, s, files, tree, filter, layout: wanted, width, c
     const sole = oneSided(f), layout = sole ? "one" : sides;
     const patch = patchOf(f.path); if (!patch?.patch) return null;
     const was = drawn.current.get(f.path);
-    if (was && was.patch === patch && was.layout === layout && was.lineH === lineH && was.width === diffW) return was;
+    if (was && was.patch === patch && was.sides === sides && was.lineH === lineH && was.width === diffW) return was;
     // With lines opened it is drawn whole: the worker bounds what an ask adds.
     const max = patch.open ? Infinity : ALL_PATCH_LINES, cut = Math.max(0, patch.patch.split("\n").length - max);
     const lines = was?.patch === patch ? was.lines : patchLines(patch.patch, max);
@@ -163,8 +163,8 @@ export function FilesAll({ ctx, s, files, tree, filter, layout: wanted, width, c
     const gutter = Math.ceil((layout === "one" && !compact && !sole ? 2 * digits + 1 : digits) * colW) + 34;
     const cols = Math.floor(((layout === "split" ? diffW / 2 : diffW) - gutter - PAD_END) / colW);
     const rows = diffRows(lines, layout, sole || cut ? undefined : patch.total ?? null);
-    const tint = sole ? Math.max(diffW / 2, gutter + PAD_END + colW * lines.reduce((n, l) => Math.max(n, l.text.length + 3 * (l.text.split("\t").length - 1)), 0)) : 0;
-    const next: Drawn = { path: f.path, tint, open: (from, to) => openLines(f.path, from, to), patch, layout, sole, cols, lineH, size: scaleSize(12, ratio), width: diffW, digits, lines, rows, gutter, heights: chunkHeights(rows, lines, cols, hangCap(cols)).map(h => h * lineH / LINE_H), cut };
+    const tint = sole && sides === "split" ? Math.max(diffW / 2, gutter + PAD_END + colW * lines.reduce((n, l) => Math.max(n, l.text.length + 3 * (l.text.split("\t").length - 1)), 0)) : 0;
+    const next: Drawn = { path: f.path, sides, tint, open: (from, to) => openLines(f.path, from, to), patch, layout, sole, cols, lineH, size: scaleSize(12, ratio), width: diffW, digits, lines, rows, gutter, heights: chunkHeights(rows, lines, cols, hangCap(cols)).map(h => h * lineH / LINE_H), cut };
     drawn.current.set(f.path, next);
     return next;
   };
@@ -524,7 +524,7 @@ const Chunk = memo(function Chunk({ c, d, talk, index, compact }: { c: Colors; d
     const paint = linePainter(l.text, d.patch.marks?.[i], d.patch.changed?.[i], palette, tone ? withAlpha(tone, light ? 0.3 : 0.42) : null);
     const number = side === "both" ? compact || d.sole ? `${l.new ?? l.old}` : `${pad(l.old, d)} ${pad(l.new, d)}` : `${side === "old" ? l.old : l.new}`;
     const said = `${number} ${l.kind === "add" ? "+" : l.kind === "del" ? "−" : " "}`, num = { width: d.gutter, paddingRight: 10, textAlign: "right", color: tone ?? c.foregroundMuted } as const;
-    return createElement(WEB ? "div" : View as never, { key: side, ...(WEB ? { "data-ln": `${side} ${i}` } : write ? touch(() => write.open(pickLines(d.path, d.lines, side === "both" ? sideOf(d.lines, i) : side, i))) : {}), style: { ...SIDE, ...(!tone ? {} : WEB && d.sole ? { background: `linear-gradient(${wash(tone)}, ${wash(tone)}) 0 0 / ${d.tint}px 100% no-repeat` } : { backgroundColor: wash(tone) }) } } as never,
+    return createElement(WEB ? "div" : View as never, { key: side, ...(WEB ? { "data-ln": `${side} ${i}` } : write ? touch(() => write.open(pickLines(d.path, d.lines, side === "both" ? sideOf(d.lines, i) : side, i))) : {}), style: { ...SIDE, ...(!tone ? {} : WEB && d.tint ? { background: `linear-gradient(90deg, ${wash(tone)} ${d.tint}px, #0000 0)` } : { backgroundColor: wash(tone) }) } } as never,
       WEB ? createElement("div", { key: "n", "data-no": "", "aria-hidden": true, style: { ...num, fontFamily: MONO, flexShrink: 0, boxSizing: "border-box", whiteSpace: "pre", userSelect: "none" } } as never, said)
         : <Text key="n" accessibilityElementsHidden importantForAccessibility="no" style={{ ...num, ...code }}>{said}</Text>,
       WEB ? webCode(l.text, cap, paint) : <CodeText key="code" text={l.text} code cap={cap} color={c.foreground} paint={paint} />,
