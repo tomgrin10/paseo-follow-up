@@ -453,15 +453,15 @@ const STAYS_HERE = /* @__PURE__ */ (() => {
     String.raw`\b(?:re)?use (?:this|your|the (?:same|current|existing|old)) (?:workspace|worktree)\b`,
   ].join("|"), "i");
 })();
-/** "I'll stay here", "don't do it here": about themselves, or against staying. */
-const NOT_THE_WORK = /\b(?:i['\u2019]?(?:ll|m)|i will|i am) (?:just |still )?(?:keep|keeping|stay|staying|continue|continuing|go on|working|wait)\b[^,;.!?\n]{0,60} here\b|\b(?:don['\u2019]?t|do not) (?:do|start|continue|run|keep|stay|go on)(?: (?:it|this|that|them|working))? (?:in )?here\b/gi;
+/** "I'll stay here", "don't do it here", "post it here": about themselves, against staying, or about what comes back. */
+const NOT_THE_WORK = /\b(?:post|send|tell|report|show|list|share|ping)\b(?:(?! (?:and|to|then|how)\b)[^,;.!?\n]){0,60} here\b|\bin this chat (?=(?:tell|post|send|say|report|show|ping|let me)\b)|\bhere in the (?!same|current|existing|old|other|main|(?:[\w-]+ )?(?:chat|workspace|worktree|repo|checkout|branch)\b)|\b(?:i['\u2019]?(?:ll|m)|i will|i am) (?:just |still )?(?:keep|keeping|stay|staying|continue|continuing|go on|working|wait)\b[^,;.!?\n]{0,60} here\b|\b(?:don['\u2019]?t|do not) (?:do|start|continue|run|keep|stay|go on)(?: (?:it|this|that|them|working))? (?:in )?here\b/gi;
 const staysHere = (words: string) => STAYS_HERE.test(words.replace(NOT_THE_WORK, ""));
 
 // a yes that isn't one: with a condition on the start itself, with another answer behind it, or a question. Each of these
 // is a part of the message that is that and nothing else. All the rest behind a yes leaves it a yes, as what isn't known here does.
 const AND = String.raw`(?:(?:and|but|so|please|just|only|maybe|perhaps|first)\s+)*`;
 /** The yes and what it is for, in front of a condition: "go ahead with ACME-12 once ...", "start it when ...". */
-const YES_HEAD = /^(?:(?:yes|yeah|yep|yup|ya|y|sure|ok(?:ay)?|k|go(?: ahead| for it)?|do|start|begin|proceed|please|just|then|with (?:\S*\d\S*|it|this|that|them|both|all)|it|this|that|them|both|all|(?:a|the) new (?:workspace|one)|the workspace)\s+)+/;
+const YES_HEAD = /^(?:(?:yes|yeah|yep|yup|ya|y|sure|ok(?:ay)?|k|go(?: ahead| for it)?|do|start|begin|proceed|please|just|then|with (?:\S*\d\S*|it|this|that|them|both|all)|it|this(?! (?:afternoon|evening|weekend)\b)|that|them|both|all|(?:a|the) new (?:workspace|one)|the workspace)\s+)+/;
 /** Something outside that has to happen: "the checks pass", "Dana is back", "CI is green". Never "it's up" or "you think it's right". */
 const COMES_TRUE = /* @__PURE__ */ (() => {
   const state = "green|red|back|merged|approved|released|deployed|landed|shipped|published|reviewed|signed off|fixed|closed|out|in|over|done|finished|ready|through|here|online|free|away";
@@ -473,27 +473,34 @@ const COMES_TRUE = /* @__PURE__ */ (() => {
  * a deadline and politeness do ("once it's up send me the link", "before the release", "if you think it's right").
  */
 const CONDITION = /* @__PURE__ */ (() => new RegExp(String.raw`^${AND}(?:${[
-  String.raw`(?:if|once|when|as soon as|unless|provided|assuming|after) ${COMES_TRUE}`,
+  String.raw`(?:if|once|when|whenever|as soon as|(?:as|so) long as|in case|on (?:the )?condition that|by the time|unless|provided(?: that)?|assuming|after) ${COMES_TRUE}`,
+  String.raw`(?:subject to|pending) (?:the |your |my |an? |[\w-]+['\u2019]s )?[\w-]+`,
+  String.raw`(?:on|next) (?:mon|tues|wednes|thurs|fri|satur|sun)day|next (?:month|sprint)|this (?:afternoon|evening|weekend)|in the (?:morning|afternoon|evening)|in (?:an?|a few|a couple of|\d+|two|three) (?:minute|hour|day|week|month)s?`,
+  "let me (?:think(?: about it)?|check(?: first)?|look first)", String.raw`(?:finish|complete) (?:this|that) first`, "probably",
   String.raw`after (?:lunch|the weekend|(?:the|this|that|my|your|our|next|[\w-]+['\u2019]s) (?!is\b|are\b)[\w-]+)`,
   String.raw`not (?:until|till|before) [^,]{1,60}`, "not (?:today|now|yet)",
   String.raw`(?:later|tomorrow|tonight|next week)(?: (?:today|on|morning|evening|is (?:fine|better|ok(?:ay)?)))*`,
   String.raw`wait(?: (?:for|until|till)(?: [^\s,]+){1,3})?`,
-].join("|")})(?: please| thanks)?$|^(?:but )?(?:maybe|perhaps)$`))();
+].join("|")})(?: please| thanks)?$|^(?:but )?(?:maybe|perhaps)$|^(?:but )?ask [^\s,]+ first$`))();
+/** "Yes, why?", "yes, is that needed?", "yes or no?": asks back. */
+const ASKS_BACK = /^(?:but )?(?:why|what for|are you sure|(?:is|was) (?:it|this|that) (?:really )?(?:needed|necessary|worth it)|(?:yes )?or no)\s*\?+$/;
+/** What a label says behind "New workspace". */
+const labelRest = (label: string) => label.toLowerCase().replace(/^(?:(?:yes|in|a),? )*new (?:workspace|worktree)[\s,]+/, "");
 /** What may stand behind it: that it is the start that waits, or how the work is to go. A thing to do once it holds may not. */
 const GOES_ON = /^(?:(?:(?:and|but) )?(?:use|with)\b|otherwise\b|(?:thanks|thank you|please|ok(?:ay)?)$|(?:then |you can |please )*(?:start|begin|go ahead|go for it|do it)(?: (?:it|this|that))?$)/;
 /** Whether the part at `n` of a sentence puts a condition on the start. */
 const conditional = (said: readonly string[], n: number) => CONDITION.test(said[n]!.replace(YES_HEAD, "")) && (n + 1 >= said.length || GOES_ON.test(said[n + 1]!));
 /** What may open a condition. Too much for a yes in the chat, where a wrong hit loses it. */
-const MAY_WAIT = /^(?:(?:but|so|please|just|maybe|perhaps|and(?= (?:only|wait|hold|not)\b)|only)\s+)*(?:if|once|when(?:ever)?|(?:as|so) (?:soon|long) as|unless|provided|providing|assuming|given|pending|subject to|on condition|the (?:moment|minute|day)|after(?! all\b)|until|till|in case|not (?:until|till|before|now|yet|today)|(?:for )?(?:later|tomorrow|tonight)|next (?:week|month|sprint)|(?:on|next) (?:mon|tues|wednes|thurs|fri|satur|sun)day|in (?:an?|\d+|a few|two) (?:minutes?|hours?|days?|weeks?)|at \d+|hold|(?:first,? )?wait)\b/;
+const MAY_WAIT = /^(?:(?:but|so|please|just|maybe|perhaps|and(?= (?:only|wait|hold|not|don't$)\b)|only)\s+)*(?:if|once|when(?:ever)?|(?:as|so) (?:soon|long) as|unless|provided|providing|assuming|given|pending|subject to|on condition|the (?:moment|minute|day)|after(?! all\b)|until|till|in case|not (?:until|till|before|now|yet|today)|(?:for )?(?:later|tomorrow|tonight)|next (?:week|month|sprint)|(?:on|next) (?:mon|tues|wednes|thurs|fri|satur|sun)day|in (?:an?|\d+|a few|two) (?:minutes?|hours?|days?|weeks?)|at \d+|hold|(?:first,? )?wait|don't$)\b/;
 /** What comes later and is no start: "and send me the link once it's up", "then merge it once the checks pass". */
-const LATER_STEP = /(?:^| )(?:(?:and|then) )*(?:send|show|ping|post|merge|let (?:me|us) know|tell(?! (?:it|them|him|her)\b))\b(?!.* (?:start|begin)\b)/;
-/** Whether a typed answer may put a condition on the start: "yes unless Dana objects". Only for a question without options, where a card is what there was. */
+const LATER_STEP = /(?:^| )(?:(?:and|then) )*(?:send|show|ping|post|merge|let (?:me|us) know|tell(?! (?:it|them|him|her)\b))\b(?!.* (?:start|begin|go|open (?:an?|the|one|it))\b)/;
+/** Whether a typed answer may put a condition on the start: "yes unless Dana objects". "The pending status" is a thing. Only for a question without options, where a card is what there was. */
 const waits = (message: string) => message.toLowerCase().split(/[.!?]\s+|\n+|[,;(\u2013\u2014]+|\s-\s|\s(?=but\s)/).map(p => p.replace(/[.!)]+$/, "").trim()).some(p => CONDITION.test(p)
-  || [0, ...[...p.matchAll(/(?<!\b(?:before|by|from|for|not|don['\u2019]t|and|then)) /g)].map(m => m.index + 1)].some(at => MAY_WAIT.test(p.slice(at)) && !LATER_STEP.test(p.slice(0, at))));
+  || [0, ...[...p.matchAll(/(?<!\b(?:before|by|from|for|not|don['\u2019]t|and|then|the|an?|my|our|its)) /g)].map(m => m.index + 1)].some(at => MAY_WAIT.test(p.slice(at)) && !LATER_STEP.test(p.slice(0, at))));
 /** Any word that refuses something. Where `waits` is asked too, and for the same reason: too much for a yes in the chat. */
-const REFUSES = /\b(?:no|nope|not|cannot|never|without|instead|rather)\b|n['\u2019]t\b/i;
+const REFUSES = /\b(?:no|nope|none|not|cannot|never|without|instead|rather)\b|n['\u2019]t\b/i;
 /** "All set", "go with the old one", "go to the docs first": opens like a yes and is another answer. "Go with ACME-12" is a yes. */
-const OTHER_YES = /^(?:all (?:set|done|clear)\b|go (?:to|back|over|through(?! with)|without|with (?!(?:it|this|that|these|those|them|both|all|your|a new|the (?:new|recommended))\b))\b)/;
+const OTHER_YES = /^(?:all (?:set|done|clear)\b|go (?:(?:to|back|over|through(?! with)|without)\b|with (?!(?:it|this|that|these|those|them|both|all|your|a new|the (?:new|recommended))\b)(?=\S))|go (?:home|away|elsewhere|nowhere|(?:another|the other) way)$|go (?:ask|check with|talk to) [^\s,]+(?: first)?$|go look at the (?:old|other|existing|current) one$|go read (?:the |my |your )?[\w-]+ first$)/;
 /** One word that names an issue or a pull request, as typed or in lower case. */
 const namesOne = (word: string) => linearKeyMatches(word, { anyCase: true }).length > 0 || refsIn(word).length > 0;
 const otherYes = (part: string) => OTHER_YES.test(part) && !namesOne(/^go with (\S+)/.exec(part)?.[1] ?? "");
@@ -506,7 +513,7 @@ const PART_STAYS = /* @__PURE__ */ (() => {
     String.raw`(?:(?:do|start|run|handle|fix|finish|keep|leave|make) (?:it|this|that|them) |(?:stay|continue|carry on|go on|keep (?:going|working)|work) )?(?:right )?(?:(?:in )?here|in ${old} (?:workspace|worktree|chat))${end}`,
     // With how it is to be done behind it: "do it here with the small fixture". "Continue here with the review" is about the rest.
     String.raw`(?:(?:do|start|run|handle|fix|make|build) (?:it|this|that|them) (?:right )?(?:(?:in )?here|in ${old} (?:workspace|worktree|chat))|(?:right )?(?:(?:in )?here|in ${old} (?:workspace|worktree|chat)) (?:with|using|on|from|as|and|then))\b.*$`,
-    String.raw`(?:(?:go with|(?:re)?use|stay (?:in|with)|stick with|keep) ${old} (?:workspace|worktree|chat)|(?:go with|(?:re)?use|in|into|stay (?:in|with)|stick with) (?:the|that|your|my) (?:old|existing|current|same|other) one)${end}`,
+    String.raw`(?:(?:go with|(?:re)?use|stay (?:in|with)|stick with|keep) ${old} (?:workspace|worktree|chat)|(?:go with|(?:re)?use|in|into|stay (?:in|with)|stick with) (?:the|that|your|my) (?:old|existing|current|same|other) one|(?:the )?same (?:workspace|worktree|chat)|reuse (?:it|this|that)|the (?:old|existing|current|same|other) one)${end}`,
     String.raw`(?:(?:i|we) )?(?:don['\u2019]?t|do not) (?:start|open|create|make|need|want) (?:(?:an?|any|its own) )?(?:${NEW_WORD} )+workspaces?(?! name)\b.*$`,
     String.raw`(?:with )?(?:no|not|not in|no need for|without|instead of|rather than|(?:(?:i|we) )?(?:don['\u2019]?t|do not) (?:start|open|create|make|use|need|want))(?: (?:an?|any|the|its own))? (?:(?:${NEW_WORD} )*(?:workspace|worktree)|(?:${NEW_WORD} )+(?:agent|one))(?: (?:for (?:it|this|that|these|now)|needed|necessary))?${end}`,
   ].map(r => `^(?:(?:but|just|please|only|yes|ok|sure|and(?! (?:(?:just|please|then) )*(?:stay|continue|carry|go|keep|leave|work|finish) )) )*${r}`).join("|"));
@@ -525,13 +532,13 @@ function notYetAYes(message: string): boolean {
   const m = message.toLowerCase().trim(), parts = clauses(m), yes = !!parts[0] && (YES.test(parts[0]) || YES.test(opening(parts)));
   if (plainlyAsks(m) || !yes && !parts.some(requests)) return false;
   if (yes && allBut(m)) return true;
-  const sentences = m.split(/(?<=[.!?])\s+|\n+/).map(text => ({ text, said: text.split(/[,;(\u2013\u2014]+|\s-\s|\s(?=but\s)/).map(p => p.replace(/[.!)]+$/, "").trim()).filter(Boolean) }));
+  const sentences = m.split(/(?<=[.!?])\s+|\n+/).map(text => ({ text, said: text.split(/[,;(\u2013\u2014]+|\s-\s|\s(?=but\s)/).map(p => p.replace(/["'`\u2018-\u201f\u00ab\u00bb]+(?=\s|$)|(?<=^|\s)["'`\u2018-\u201f\u00ab\u00bb]+/g, "").replace(/[.!)]+$/, "").trim()).filter(Boolean) }));
   const plainYes = sentences.some(({ said }) => said.some(p => YES.test(p) && !otherYes(p)));
   return sentences.some(({ text, said }, i) => {
     // "Yes?" asks back.
     if (/^(?:yes|yeah|yep|yup|ya|y|sure|ok(?:ay)?|k|go(?: ahead)?|really)\s*\?+$/.test(text)) return true;
     const says = !!said[0] && (YES.test(said[0]) || YES.test(opening(said)));
-    return said.some((p, n) => DROPS.test(p) || PART_STAYS.test(p) || !plainYes && otherYes(p)
+    return said.some((p, n) => DROPS.test(p) || PART_STAYS.test(p) || !plainYes && otherYes(p) || ASKS_BACK.test(p)
       || (says ? n > 0 || YES.test(p) : i > 0 && yes && n === 0) && conditional(said, n));
   });
 }
@@ -619,7 +626,7 @@ const asksStart = (question: string, teams?: Teams) => {
 /** "Go ahead with ACME-13 in a new workspace". */
 const INTO_NEW = /* @__PURE__ */ (() => new RegExp(String.raw`\bin(?:to)? (?:an?|its own) (?:${NEW_WORD} )*(?:workspace|worktree)\b`, "i"))();
 /** A card decision's pick that starts a workspace: "New workspace", or a yes to a question that asks for the start (a label that asks for it itself is one too). */
-const startsWork = (label: string | null, question: string, teams?: Teams) => !!label && !staysHere(label) && !notYetAYes(label) && (/\bnew (workspace|worktree|agent)s?\b/i.test(label)
+const startsWork = (label: string | null, question: string, teams?: Teams) => !!label && !staysHere(label) && !notYetAYes(label) && !putOff(label) && !CONDITION.test(labelRest(label)) && (/\bnew (workspace|worktree|agent)s?\b/i.test(label)
   || (/^(yes|start|go|do it)\b/i.test(label) && /\b(start|new|workspace|worktree)\b/i.test(question) && (asksStart(question, teams) || (startKeys([label], teams).length > 0 && requests(label.toLowerCase())))));
 /** "New workspace for the docs cleanup": says what the workspace is for, and names no issue, so it isn't for the question's. */
 const forOther = (label: string | null | undefined, teams?: Teams) => !!label && !startKeys([label], teams).length
@@ -700,10 +707,18 @@ const workspaceStart = (d: AnsweredDecision, teams?: Teams): string[] | null => 
 };
 const cardStartsWorkspace = (text: string, teams?: Teams) => !!answeredDecisions(text)?.some(d => workspaceStart(d, teams));
 
-/** What a card answer says no or not yet to: for each question about a start that got no start, its issues ([] for work without one). A card about anything else ("Which fixture for ACME-12?") says nothing. */
-const cardRefusals = (text: string, teams?: Teams): string[][] => (answeredDecisions(text) ?? [])
-  .filter(d => !decisionStart(d, teams) && (asksStart(d.question, teams) || staysHere(typedWords(d) ?? d.label ?? "")))
-  .map(d => startKeys([d.question], teams));
+/** "No", "Not now", "Skip", "Yes, once the checks pass", "Do it here"; never a pick between ways to do it ("Opus", "main"). */
+const saysNo = (answer: string) => /^(?:no|nope|nah|not|don['\u2019]?t|do not|skip|never|forget|drop|cancel|stop|leave|wait|hold)\b(?! (?:problem|rush|worries))/i.test(answer.trim()) || staysHere(answer) || putOff(answer) || notYetAYes(answer) || CONDITION.test(answer.toLowerCase().trim()) || CONDITION.test(labelRest(answer));
+/** "Shall I go on with ACME-12 in a new workspace?", "Is ACME-12 worth a workspace?": about one that isn't there yet. */
+const A_WORKSPACE = /* @__PURE__ */ (() => new RegExp(String.raw`\b(?:an?|its own|their own) (?:${NEW_WORD} )*workspaces?\b`, "i"))();
+/** "With Opus or Sonnet?", "on which host?": asks how, so a pick is no answer to whether. */
+const BETWEEN = /\b(?:or|which|what|where|how|when|who)\b/i;
+/** What a card answer says no or not yet to: the issues of each question about a start ([] for a workspace without one). A question left open counts as not yet, and one about anything else ("Which fixture for ACME-12?", "Start the slow tests too?") says nothing. */
+const cardRefusals = (text: string, teams?: Teams): string[][] => (answeredDecisions(text) ?? []).flatMap(d => {
+  const keys = startKeys([d.question], teams), answer = typedWords(d) ?? d.label;
+  const about = A_WORKSPACE.test(d.question) || asksStart(d.question, teams) && (keys.length > 0 || SAYS_WORKSPACE.test(d.question.toLowerCase())) || !!answer && staysHere(answer);
+  return about && !decisionStart(d, teams) && (!answer || saysNo(answer) || !BETWEEN.test(d.question) || !!freeWords(d) && (waits(answer) || REFUSES.test(answer))) ? [keys] : [];
+});
 
 /** A Follow-up answer from the Overseer's own card: exactly the decisions answered with a start pick. */
 function cardApproval(text: string, teams?: Teams): StartApproval | null | undefined {
@@ -771,7 +786,16 @@ const askedFor = (c: string) => [STARTS_WORKSPACE, WORK_IN_PLACE, WORK_TO_PLACE]
 /** "... and another one for the docs", "and start a separate workspace for the docs". A "for loop" is none. */
 const ONE_MORE = /* @__PURE__ */ (() => new RegExp(String.raw`(?:\b(?:and|plus|also) (?:(?:also|then|please) )*(?:(?:start|open|create|make|(?:spin|set) up) )?(?:(?:another|one)(?: more)?(?: one)?(?= for\b)|an? (?:${NEW_WORD} )+one(?= for\b)|(?:another|an?|one) (?:${NEW_WORD} )*workspace${PLACE_AFTER})|\banother(?: one)?(?= for\b))(?: for (?:the |an? |my |our )?([\w-]+))?`, "g"))();
 /** Those for something `named` doesn't say yet: "yes, and one for the export" to a question about the export is no second one. */
-const more = (c: string, named: string) => [...c.matchAll(ONE_MORE)].filter(m => !m[1] || !/^(?:it|this|that|these|those|them|loops?)$/.test(m[1]) && !named.includes(m[1])).length;
+function more(c: string, named: string): number {
+  let n = 0, at = 0;
+  for (const m of c.matchAll(ONE_MORE)) {
+    // Only right behind the ask, or behind the one before it: "..., write a test for the import and one for the parser" is about tests.
+    if (!/^[\s,]*(?:(?:for|to) (?!.*\b(?:and|then|plus|but)\b)[^,]*)?[\s,]*$/.test(c.slice(at, m.index))) break;
+    if (!m[1] || !/^(?:it|this|that|these|those|them|all|me|us|you|loops?)$/.test(m[1]) && !named.includes(m[1])) n++;
+    at = m.index + m[0].length;
+  }
+  return n;
+}
 /** The workspaces asked for in `c`, whose first part `head` ends at the one that is meant. Infinity: several, without a number. */
 function amount(c: string, head: string): number {
   const after = c.slice(head.length), several = head.endsWith("s");
@@ -799,11 +823,11 @@ function inQuestion(text: string): number {
   return 0;
 }
 /** A yes with nothing else in it, or with words for all of it; the number it gives. */
-const WHOLE_YES = /* @__PURE__ */ (() => new RegExp(String.raw`^(?:(?:yes|yeah|yep|yup|ya|y|sure|ok(?:ay)?|k|go(?: ahead| for it)?|do (?:it|them|so)|please(?: do)?|start(?: (?:it|them))?|sounds good|lgtm|ship it|go on|proceed|approved?|confirmed?|great|perfect|cool|thanks|thank you|of course|absolutely|definitely|now|today|recommended|(?:(?:do|start) )?(?:(?:all|each|every one)(?: of (?:them|these|those|it))?|(?:all |the |all the |all of the |these |those |them )?${NUMBER}(?: of (?:them|these|those))?|(?:do |start )?(?:them|these|those) all|one each|one for each))(?:[\s,.!()\u2013\u2014-]+|$))+$`))();
+const WHOLE_YES = /* @__PURE__ */ (() => new RegExp(String.raw`^(?:(?:yes|yeah|yep|yup|ya|y|sure|ok(?:ay)?|k|go(?: ahead| for it)?|do (?:it|them|so)|please(?: do)?|start(?: (?:it|them))?|sounds good|lgtm|ship it|go on|proceed|approved?|confirmed?|great|perfect|cool|thanks|thank you|of course|absolutely|definitely|now|today|recommended|(?:(?:do|start) )?(?:(?:all|each|every one)(?: of (?:them|these|those|it))?|(?:all |the |all the |all of the |these |those |them )?(two|${NUMBERS.join("|")})(?: of (?:them|these|those))?|(?:do |start )?(?:them|these|those) all|one each|one for each))(?:[\s,.!()\u2013\u2014-]+|$))+$`))();
 /** Of the `total` a question offers, what the words behind a yes take: with any others, one. */
 function taken(words: string, total: number, question: string): number {
   const w = words.toLowerCase().trim(), n = WHOLE_YES.exec(w)?.[1];
-  return !WHOLE_YES.test(w) ? 1 + more(w, question.toLowerCase()) : n ? Math.min(numberOf(n), total) : total;
+  return !WHOLE_YES.test(w) ? 1 + more(w.replace(/^(?:(?:yes|yeah|yep|yup|sure|ok(?:ay)?|go ahead|please)\b[\s,.!]*)+/, ""), question.toLowerCase()) : n ? Math.min(numberOf(n), total) : total;
 }
 /** How many workspaces the developer's message asks for, when it asks for one (startAsk): what they wrote, else what the question they said yes to offers. Several without a number are as many as the issues named. */
 export function startsAsked(turn: AskTurn, teams?: Teams): number {
