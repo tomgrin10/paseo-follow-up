@@ -1,6 +1,7 @@
 // --only compass-readers: moved from scripts/screenshots.mjs (one file per scene, AGENTS.md "Screenshots and the gallery").
 import * as fs from "node:fs/promises";
 import { join } from "node:path";
+import { settingsClip } from "../settings-page.mjs";
 
 /** The screenshot script's helpers and run state (scripts/screenshots.mjs `kit`), set before the scene runs. */
 let kit;
@@ -44,10 +45,7 @@ async function compassReadersShots({ shoot, call, home }) {
         if (at !== "Connected") await page.getByText(at).last().evaluate(e => e.scrollIntoView({ block: "center" }));
         await head.evaluate(e => { for (let n = e.parentElement; n; n = n.parentElement) n.scrollLeft = 0; });
         await page.waitForTimeout(300);
-        if (viewport.width < 768) return undefined;
-        const back = await page.getByText(/Back to plugins/).first().boundingBox().catch(() => null);
-        const x = back ? Math.max(0, Math.floor(back.x) - 32) : 400;
-        return { x, y: 0, width: viewport.width - x, height: viewport.height };
+        return settingsClip(page, viewport);
       });
     }
   };

@@ -23,6 +23,7 @@ import { harnessEnv, harnessConfig } from "./harness-env.mjs";
 import { assertNoRealNames } from "./real-names.mjs";
 import { launchBrowser } from "./harness-browser.mjs";
 import { openHome } from "./ui-home.mjs";
+import { settingsPageUrl } from "./settings-page.mjs";
 await harness();
 
 const exec = promisify(execFile);
@@ -109,7 +110,7 @@ try {
   const turnOn = page => page.getByTestId("follow-up-turn-on").filter({ visible: true }).first();
   const inNotice = async page => { const n = await homeNotice(page); await turnOn(page).waitFor(); return n; };
   const inCard = async page => { const c = await openChat(page); await c.getByTestId("follow-up-turn-on").waitFor(); return c; };
-  const settingsUrl = `${ORIGIN}/settings/hosts/${SERVER_ID}/plugins/follow-up/agents`;
+  const settingsUrl = settingsPageUrl(ORIGIN, SERVER_ID, "agents");
   const inSettings = async page => {
     await page.getByText("Follow-up", { exact: true }).first().waitFor({ state: "attached" }).catch(() => {});
     for (let i = 0; i < 3; i++) { await page.goto(settingsUrl); if (await turnOn(page).waitFor({ timeout: 15_000 }).then(() => true, () => false)) break; }

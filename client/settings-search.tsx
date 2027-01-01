@@ -17,6 +17,7 @@ import { closestCategory, groupSettingHits, searchSettings, type SettingHit } fr
 import { excerpt } from "../shared/search";
 import { hoverTitle } from "./hover-title";
 import { settingsIndex } from "./settings-hints";
+import type { SearchParts } from "./settings-page";
 
 /**
  * Settings search (invariant 268, docs/settings.md#search): one field on top of every settings category that searches
@@ -24,14 +25,14 @@ import { settingsIndex } from "./settings-hints";
  *
  * While the field has words, the open category stays mounted but hidden (so clearing returns to it exactly as it was,
  * folds and scroll included) and the results show in its place, grouped by category. Picking one opens its folds,
- * switches to its category (Paseo's own tab on 0.16, Follow-up's on 0.15) and, on web, scrolls the setting into view
+ * switches to its page and, on web, scrolls the setting into view
  * and marks it for a moment (`revealPending`, client/settings-reveal.ts).
  */
 
 type KeyDown = { key: string; isComposing?: boolean; repeat?: boolean; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; target: unknown; preventDefault(): void; stopPropagation(): void };
 
 /** The category screen that shows a picked setting reveals it once its rows are drawn (web; client/settings-reveal.ts). */
-function useReveal(category: SettingsCategory | null, colors: Theme["colors"], tick: number) {
+function useReveal(category: SettingsCategory | null, colors: Theme["colors"], tick: string) {
   useEffect(() => {
     if (Platform.OS !== "web") { const p = pendingFor(category); if (p) clearPending(p); return; }
     return revealPending(category, (globalThis as { document?: Doc }).document, colors);
@@ -41,11 +42,11 @@ function useReveal(category: SettingsCategory | null, colors: Theme["colors"], t
 const iconOf = new Map<string, string>(SETTINGS_CATEGORIES.map(c => [c.id, c.icon]));
 
 /**
- * The field and, while it has words, the results in place of the category. `open` switches to a category: Paseo's
- * own tab on 0.16, Follow-up's own on 0.15 and phones.
+ * The field and, while it has words, the results in place of the open page; `frame` places them (client/settings-page.tsx).
  */
-export function SettingsSearch({ theme, compact, category, open, children }: {
+export function SettingsSearch({ theme, compact, category, open, fresh, frame, children }: {
   theme: Theme; compact: boolean; /** The category on screen; null on the phone's category list. */ category: SettingsCategory | null; open: (category: SettingsCategory) => void; children: ReactNode;
+  /** The link that just opened this page, if one did: the words typed before it go. */ fresh?: string | null; frame: (parts: SearchParts) => ReactNode;
 }) {
   const tr = useText();
   const c = theme.colors; const t = text(c, compact);
@@ -62,14 +63,16 @@ export function SettingsSearch({ theme, compact, category, open, children }: {
   const groups = useMemo(() => groupSettingHits(hits), [hits]);
   // Rows in the order drawn, so the arrows walk what's on screen.
   const flat = useMemo(() => groups.flatMap(g => g.hits), [groups]);
-  const searching = query.trim().length > 0;
-  useReveal(category, c, tick);
+  // A phone's page has no field: the search is on its list.
+  const searching = query.trim().length > 0 && !(compact && category);
+  useReveal(category, c, `${fresh}|${tick}`);
+  useEffect(() => { if (fresh) setQuery(""); }, [fresh]);
   useEffect(() => { setActive(0); }, [query]);
 
-  const pick = (hit: SettingHit | undefined) => {
+  const pick = (hit: SettingHit | undefined, keys = false) => {
     if (!hit) return;
     setQuery(""); field.current?.blur?.();
-    pickSetting(hit.entry, id => { if (id === category) setTick(n => n + 1); else open(id); }, openFold);
+    pickSetting(hit.entry, id => { if (id === category) setTick(n => n + 1); else open(id); }, openFold, keys);
   };
 
   // Keys (web): / or ⌘F/Ctrl+F focus the field while this screen is up; the field walks its results.
@@ -102,25 +105,25 @@ export function SettingsSearch({ theme, compact, category, open, children }: {
 
   const near = searching && !hits.length ? closestCategory(query, index) : null;
   const height = compact ? 44 : 34;
-  return <View style={{ gap: 12 }}>
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: height, paddingHorizontal: 10, borderRadius: 8, borderWidth: 1, borderColor: c.border, backgroundColor: c.surface1 }}>
+  const box = <View style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: height, paddingHorizontal: 10, borderRadius: 8, borderWidth: 1, borderColor: c.border, backgroundColor: c.surface1 }}>
       <Icon name="Search" size={compact ? 16 : 14} color={c.foregroundMuted} />
       <Field ref={field} accessibilityLabel={tr("settings.search.searchAllSettings")} value={query} onChangeText={setQuery} onLayoutQuery={onLayoutQuery}
-        placeholder={compact ? [tr("settings.search.searchAllSettings"), tr("settings.search.searchSettings")] : [tr("settings.search.searchWithShortcut"), tr("settings.search.searchAllSettings"), tr("settings.search.searchSettings")]}
+        placeholder={[tr("settings.search.searchAllSettings"), tr("settings.search.searchSettings")]}
         placeholderTextColor={c.foregroundMuted} autoCapitalize="none" autoCorrect={false} returnKeyType="go" blurOnSubmit={false}
-        onSubmitEditing={() => pick(flat[active])} onKeyPress={onFieldKey as never}
+        onSubmitEditing={() => pick(flat[active], true)} onKeyPress={onFieldKey as never}
         style={{ flex: 1, minWidth: 0, minHeight: height - 2, color: c.foreground, fontSize: compact ? 16 : 13, paddingVertical: 0, outlineStyle: "none" } as never} />
       {searching && <Pressable {...hoverTitle(tr("settings.search.clearSearch"))} accessibilityRole="button" accessibilityLabel={tr("settings.search.clearSearch")} hitSlop={8} onPress={() => { setQuery(""); field.current?.focus?.(); }}
         style={{ width: compact ? 36 : 24, height: compact ? 36 : 24, alignItems: "center", justifyContent: "center", marginRight: -4 }}>
         <Icon name="X" size={14} color={c.foregroundMuted} />
       </Pressable>}
-    </View>
-    {searching && <LayoutNotice theme={theme} query={hint} dense={compact} />}
-    {searching && <View accessibilityRole="list" accessibilityLabel={hits.length ? tr("settings.search.matchingSettings", { matchTotal: hits.length }) : tr("settings.search.noSettingsMatch")} style={{ gap: 14 }}>
+    </View>;
+  const results = searching && <View style={{ gap: 12 }}>
+    <LayoutNotice theme={theme} query={hint} dense={compact} />
+    <View accessibilityRole="list" accessibilityLabel={hits.length ? tr("settings.search.matchingSettings", { matchTotal: hits.length }) : tr("settings.search.noSettingsMatch")} style={{ gap: 14 }}>
       {hits.length ? groups.map(g => <View key={g.category} style={{ gap: 4 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 4 }}>
           <Icon name={iconOf.get(g.category) ?? "Settings2"} size={13} color={c.foregroundMuted} />
-          <Text accessibilityRole="header" style={t.section}>{g.title}</Text>
+          <Text accessibilityRole="header" style={t.meta}>{g.title}</Text>
         </View>
         <View style={{ borderRadius: 10, borderWidth: 1, borderColor: c.border, backgroundColor: c.surface1, overflow: "hidden" }}>
           {g.hits.map((hit, i) => <SettingHitRow key={hit.entry.id} hit={hit} first={i === 0} active={!compact && flat[active] === hit} theme={theme} compact={compact}
@@ -135,10 +138,10 @@ export function SettingsSearch({ theme, compact, category, open, children }: {
           </Pressable> : <Text style={t.meta}>{tr("settings.search.tryAnotherWordLikeKeyboardModelOr")}</Text>}
         </View>}
       {!compact && hits.length > 0 && <Text style={[t.small, { paddingHorizontal: 4 }]}>{tr("settings.search.toMoveEnterToOpenEscTo")}</Text>}
-    </View>}
-    {/* Hidden, not unmounted, while searching: clearing returns to the category exactly as it was. */}
-    <View testID={ROOT_ID} style={searching ? { display: "none" } : { gap: 24 }}>{children}</View>
+    </View>
   </View>;
+  // Hidden, not unmounted, while searching: clearing returns to the category exactly as it was.
+  return <>{frame({ searching, field: box, results, body: <View testID={ROOT_ID} style={searching ? { display: "none" } : { gap: 24 }}>{children}</View> })}</>;
 }
 
 function SettingHitRow({ hit, first, active, theme, compact, onPress, onHover }: { hit: SettingHit; first: boolean; active: boolean; theme: Theme; compact: boolean; onPress: () => void; onHover: () => void }) {

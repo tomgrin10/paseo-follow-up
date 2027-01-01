@@ -85,7 +85,8 @@ test("no flash: surfaces read view state on every render, not from per-mount sta
   const fold = await readFile(join(root, "client/fold.tsx"), "utf8");
   const settings = await readFile(join(root, "client/settings.tsx"), "utf8");
   assert.match(fold, /useViewVersion\(\);\s*const open = id === null \? true : readOpen\(id, defaultOpen\);/);
-  assert.match(settings, /useViewSync\(\); useViewVersion\(\);\s*const category = only \?\? readCategory\(\);/);
+  assert.match(settings, /useViewSync\(\); useViewVersion\(\);\s*const \{ category,[^}]*\} = useSettingsPage\(/);
+  assert.match(await readFile(join(root, "client/settings-visit.ts"), "utf8"), /category: now\.page \?\? readCategory\(\)/);
   assert.doesNotMatch(settings, /useState<SettingsCategory>/);
   for (const [file, mark] of [["client/home.tsx", "<ViewSync />"], ["client/panel.tsx", "<ViewSync />"], ["client/live.tsx", "<ViewSync />"]]) {
     assert.ok((await readFile(join(root, file), "utf8")).includes(mark), `${file} mounts the device document sync`);

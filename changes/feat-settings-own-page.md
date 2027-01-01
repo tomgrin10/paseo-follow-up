@@ -1,0 +1,1 @@
+- Settings have a page of their own: search and every page on the left, the open one on the right, on any Paseo version. Links and old addresses still land on the right row, and Paseo's plugin page has a button there.

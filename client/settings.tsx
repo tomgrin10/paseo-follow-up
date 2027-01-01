@@ -1,7 +1,7 @@
 import { english, type Tr } from "../shared/i18n";
 import { useText } from "./i18n";
 import { useFeatureOn } from "./features";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useViewSync, useViewVersion } from "./view-store";
 import { View } from "react-native";
 import { Text } from "./text";
@@ -11,10 +11,9 @@ import { SettingsAction, SettingsCard, SettingsRow, SettingsSelect, useToast } f
 import { openLink } from "./open-link";
 import { GithubSignInLink } from "./github-signin";
 import { DATA_ACCESS_URL } from "../shared/github-setup";
-import { ScrollView } from "./keyboard";
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { reportDestinationRpc, setReportDestinationRpc } from "../shared/contracts";
-import { Button, bottomInset, space, text, type Theme } from "./kit";
+import { Button, text, type Theme } from "./kit";
 import { useOptimisticSetting } from "./optimistic-setting";
 import { DisplaySections, LanguageAndKeys } from "./display";
 import { ConnectionsCategory } from "./connections";
@@ -34,14 +33,16 @@ import { newWorkSummary, type SettingsView as NewSettingsView } from "../shared/
 import type { DispatchAction } from "../shared/dispatch";
 import { UpdatesSections, useUpdates } from "./updates";
 import { generalSummary } from "../shared/updates";
-import { BackHeader, CategoryList, CategoryTabs } from "./settings-shell";
+import { BackHeader, CategoryList } from "./settings-shell";
 import { useOnboarding } from "./onboarding";
 import { setupEntry, type SetupEntry } from "../shared/onboarding";
-import { categoryTitle, followingSummary, hasSavedCategory, readCategory, writeCategory, type SettingsCategory } from "../shared/settings-nav";
+import { categoryOf, categoryTitle, followingSummary, type SettingsCategory } from "../shared/settings-nav";
 import type { AgentSettingsView } from "../shared/agent-settings";
 import { jobRow, jobsHeader } from "../shared/job-rows";
 import { SettingsSearch } from "./settings-search";
 import { SettingsHostBar } from "./settings-host";
+import { SettingsFrame } from "./settings-page";
+import { useSettingsPage } from "./settings-visit";
 
 function PullRequestsCategory({ theme, compact, openConnections }: { theme: Theme; compact: boolean; openConnections: () => void }) {
   const tr = useText();
@@ -163,83 +164,40 @@ function useSummaries(): Partial<Record<SettingsCategory, string | null>> & { fo
 }
 
 /**
- * Follow-up's settings, in six categories. Desktop: tabs under the host's own settings nav, the last one remembered
- * on this device. Phone: the category list, drilling in with a back row. Only the open category mounts, so only its
- * data loads.
+ * Follow-up's settings, in six pages (client/settings-page.tsx draws around them, client/settings-visit.ts knows which
+ * is open). Only the open one mounts, so only its data loads.
  */
-
-/** Settings → General → Help → Report an issue. */
-
-export function FollowSettings({ theme, layout, host, openSetup, openReport, openSettings, openUsage, settingsCopy, category: only }: PluginSurfaceProps & { openSetup?: (resume?: boolean) => void; openReport?: () => void; openSettings?: (category: SettingsCategory) => void; openUsage?: () => void;
+export function FollowSettings({ theme, layout, host, openSetup, openReport, openUsage, settingsCopy, page, visit }: PluginSurfaceProps & { openSetup?: (resume?: boolean) => void; openReport?: () => void; openUsage?: () => void;
   /** This copy's key in the settings registry (client/settings-host.tsx): names the host with two hosts or more. */
   settingsCopy?: string;
-  /** Paseo 0.16: this screen is one category, and Paseo's own tabs switch between them (client/settings-screens.ts). */
-  category?: SettingsCategory }) {
+  /** What a link's address says: the page it opens, and which press it was (client/settings-screens.ts). */
+  page?: string; visit?: string }) {
   const compact = layout.compact;
-  const c = theme.colors; const t = text(c, compact);
   // The category comes from device storage on every render, so the first paint is the localStorage cache and the
   // device document takes over when it loads, never the default in between.
   useViewSync(); useViewVersion();
-  const category = only ?? readCategory();
-  // A category screen remembers itself, so "Follow-up: settings" and the gear reopen the tab last shown on this device.
-  useEffect(() => { if (only && readCategory() !== only) writeCategory(only); }, [only]);
-  // The phone reopens in the last category, like desktop; before any pick it starts on the list. Until the developer
-  // drills in or out, that follows storage too (the phone's document loads after the first paint).
-  const [chosen, setDrilled] = useState<boolean | null>(null);
-  const drilled = chosen ?? hasSavedCategory();
+  const { category, list, fresh, pick, toList } = useSettingsPage(categoryOf(page), visit);
   const summaries = useSummaries();
-  const pick = (id: SettingsCategory) => writeCategory(id);
   // "Set up Follow-up again" leads General, the first category: what it says depends on where setup stands.
   const onboarding = useOnboarding();
   const entry = setupEntry(onboarding.data);
   const setup = openSetup ? { entry, open: () => openSetup(entry.resume) } : undefined;
-  // settings-link-lands-on-its-category: under Paseo's tabs a link opens the other page's screen; on 0.15 it picks the tab.
-  const go = (id: SettingsCategory) => openSettings ? openSettings(id) : pick(id);
   const content = category === "general" ? <GeneralCategory theme={theme} compact={compact} setup={setup} openReport={openReport} hostLabel={host ? host.label.trim() || host.id : undefined} />
     // Pull requests (the id is Reviewers' from before 2.9): the PR page, how PRs ship, reviewer lists and stats.
-    : category === "reviewers" ? <PullRequestsCategory theme={theme} compact={compact} openConnections={() => go("brief")} />
+    : category === "reviewers" ? <PullRequestsCategory theme={theme} compact={compact} openConnections={() => pick("brief")} />
     : category === "agents" ? <AgentsCategory theme={theme} compact={compact} openUsage={openUsage} />
     : category === "brief" ? <ConnectionsCategory theme={theme} compact={compact} />
     : category === "new" ? <NewWorkCategory theme={theme} compact={compact} />
     : <DisplaySections theme={theme} compact={compact} />;
-  // Phones: the shared gutter and the bottom inset (the gesture bar), like every other Follow-up surface.
-  const page = { padding: compact ? space(true).gutter : 24, gap: 18, maxWidth: 720, width: "100%" as const, alignSelf: "center" as const, paddingBottom: 40 };
-  // Agents' card header says its half already; that half, and General's line, are for the phone list.
+  // Agents' card header says its half already; that half, and General's and Connections' lines, are for the phone's list.
   const line = category === "agents" ? summaries.follow : summaries[category];
-  // Connections' line is for the phone list too: on the page each row says its own.
-  const lead = line && category !== "general" && category !== "brief" ? <Text style={[t.meta, !only && !compact ? { marginTop: -6 } : null]}>{line}</Text> : null;
-  // One category under Paseo's own tabs: no tabs, list or back row of Follow-up's own, and no column or gutter of its
-  // own either. Paseo's plugin page scrolls and sets the width, so the category lines up with its tabs. The line sits
-  // on the section titles' rail at a readable measure, and a section's worth of space parts the last card from
-  // Paseo's own Details below.
-  // Settings search (client/settings-search.tsx): one field on every category, searching all of them. Under Paseo's
-  // tabs a pick opens the other category's own screen; with Follow-up's own tabs it picks the tab (and drills in on a phone).
-  const openCategory = (id: SettingsCategory) => { if (only && openSettings) openSettings(id); else { pick(id); setDrilled(true); } };
-  // settings-name-their-host (invariant 453): with two hosts or more, which host these settings are, and the others'.
-  const hostBar = settingsCopy !== undefined ? <SettingsHostBar own={settingsCopy} host={host} category={only ?? (compact && !drilled ? null : category)} theme={theme} compact={compact} /> : null;
-  if (only) return <View style={{ paddingTop: 12, paddingBottom: 40 }}>
-    {hostBar && <View style={{ marginBottom: 14 }}>{hostBar}</View>}
-    <SettingsSearch theme={theme} compact={compact} category={category} open={openCategory}>
-      {lead && <View style={{ maxWidth: 680 }}>{lead}</View>}
-      {content}
-    </SettingsSearch>
-  </View>;
-  // The host's header sits right above: no extra top space on a phone.
-  if (compact) return <ScrollView style={{ flex: 1, backgroundColor: c.surface0 }} contentContainerStyle={{ ...page, paddingTop: 4, ...bottomInset(true, 28) }}>
+  const open = compact && list ? null : category;
+  // settings-name-their-host (invariant 453): with two hosts or more, General's hosts, and on every page what differs.
+  const hostBar = settingsCopy !== undefined ? <SettingsHostBar own={settingsCopy} host={host} category={open} theme={theme} compact={compact} /> : null;
+  return <SettingsSearch theme={theme} compact={compact} category={open} open={pick} fresh={fresh}
+    frame={parts => <SettingsFrame {...parts} theme={theme} compact={compact} category={category} list={list} line={line && category !== "general" && category !== "brief" ? line : null} onPick={pick} />}>
+    {compact && !list && <BackHeader title={categoryTitle(category)} onBack={toList} theme={theme} />}
     {hostBar}
-    <SettingsSearch theme={theme} compact={compact} category={drilled ? category : null} open={openCategory}>
-      {drilled ? <>
-        <BackHeader title={categoryTitle(category)} onBack={() => setDrilled(false)} theme={theme} />
-        {content}
-      </> : <CategoryList summaries={summaries} theme={theme} onOpen={id => { pick(id); setDrilled(true); }} />}
-    </SettingsSearch>
-  </ScrollView>;
-  return <ScrollView style={{ flex: 1, backgroundColor: c.surface0 }} stickyHeaderIndices={[0]} contentContainerStyle={{ ...page, paddingTop: 0 }}>
-    <View style={{ paddingTop: 24, backgroundColor: c.surface0 }}><CategoryTabs value={category} onChange={pick} theme={theme} /></View>
-    {hostBar}
-    <SettingsSearch theme={theme} compact={compact} category={category} open={openCategory}>
-      {lead}
-      {content}
-    </SettingsSearch>
-  </ScrollView>;
+    {open ? content : <CategoryList summaries={summaries} theme={theme} onOpen={pick} />}
+  </SettingsSearch>;
 }

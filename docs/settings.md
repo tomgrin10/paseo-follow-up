@@ -208,23 +208,28 @@
   field an agent can set, the row that sets it, or why it has none, and for each row no agent field sets, why.
   `tests/settings-places.test.ts` reads both sides from the product, so a new setting without a place fails.
 - **Settings name their host** (invariant 453, `settings-name-their-host`). Settings are per host: each host's copy of
-  Follow-up keeps its own, and Paseo opens them under Settings → Hosts → <host> → Plugins. When two hosts or more on
-  the page have Follow-up, every settings screen starts with "Settings for <host>" and a link per other host ("Open
-  settings for laptop", "(offline)" when Paseo can't reach it) that opens that host's settings on the same category,
-  through that host's own copy (`client/settings-host.tsx`: every copy registers on `globalThis` with its workspace
-  ids and its `open`; `followUpHosts` in `shared/settings-hosts.ts` places them). One host draws nothing. Once two
-  copies or more keep settings the same, the line says so instead ([below](#the-same-on-every-host)).
-- **The settings screen.** `client/settings.tsx` (categories), `client/settings-shell.tsx` (collapsible blocks) and
-  `shared/settings-nav.ts` (categories, summaries, saved view state). `client/settings-screens.ts` registers them
-  with Paseo (`settings-link-lands-on-its-category`):
-  - **Paseo 0.16 and later:** one settings screen per category, in the same order. Paseo draws them as tabs on
-    Follow-up's plugin page, so Follow-up draws no tabs of its own. General keeps the old screen id `projects`.
-  - **Paseo 0.15:** one screen, `projects` ("Follow-up"), with Follow-up's own tabs (a phone gets the category list),
-    because 0.15 would list every settings screen as its own row in the plugin's ••• menu.
+  Follow-up keeps its own, and Paseo's header on the settings page names the host and switches it. When two hosts or
+  more on the page have Follow-up, General lists them all. The other pages say something only when the hosts aren't the
+  same: their settings differ (the card that asks which to keep), one is on an older Follow-up (a link opens its
+  settings on the same page, through that host's own copy), or settings are not kept the same. `client/settings-host.tsx`: every copy
+  registers on `globalThis` with its workspace ids and its `open`; `followUpHosts` in `shared/settings-hosts.ts` places
+  them. One host draws nothing.
+- **Navigation** <a id="navigation"></a>(`settings-link-lands-on-its-category`). Settings are a page of their own, the Paseo screen
+  `follow-up-settings` (`client/settings-screens.ts`), on every Paseo version. `client/settings.tsx` picks the page's
+  content and `client/settings-page.tsx` draws the frame: a computer has search and the six pages on the left
+  and the open one on the right; a phone has the list with search on top, then a page under a row back to the list.
+  - Paseo's plugin page keeps one settings screen of ours, `projects`: a button that opens the page.
   - Every link into settings calls `openSettings(category)` (Home, the panel, the header, setup, the version mark,
-    ⌘K), which remembers the category and opens the screen that shows it; without a category it reopens the last one
-    this device showed. Nothing writes the category and then opens settings. Legacy screen ids still open the
-    one-screen page. Guarded by `tests/settings-screens.test.ts`.
+    ⌘K), which remembers the category and opens the page on it (`param.page`); without a category it reopens the last
+    one this device showed. Nothing writes the category and then opens settings.
+  - A link counts once (`client/settings-visit.ts`): what was picked after it stays when the host is switched in
+    Paseo's header and after a reload, though the address still names the link's page.
+  - An address from before 2.13, when Paseo drew a tab per category (`…/plugins/follow-up/agents`, 0.23's
+    `/plugins/hosts/<host>/follow-up/agents`), forwards to the page when the app is loaded at it. Two limits: opened
+    while the app already runs, Paseo says that screen is unavailable; and until the next load Paseo's plugin page shows
+    two tabs, both the button.
+  - Guarded by `tests/settings-screens.test.ts` and `scripts/screenshots.mjs --only settings-tabs`, which also walks
+    the page with the keyboard alone.
 
 ## Feature switches
 
@@ -361,10 +366,9 @@ category, not only the open tab (invariant 268, `every-setting-is-findable`).
   the words are each somewhere (`closestCategory`).
 - **Keys** (web): `/` or ⌘F / Ctrl+F focus the field while a settings screen is up (never inside a dialog); ↑↓ move,
   Enter opens, Escape clears, then leaves the field.
-- **A pick** (`pickSetting`, `client/settings-reveal.ts`) opens the setting's folds, switches to its category through
-  `openSettings(category)` (0.16; Follow-up's own tab on 0.15 and phones) and leaves the setting for that screen, which
-  finds its row in the page (`revealPending`, `findSettingRow`: only a root on screen, never a hidden copy of the previous tab; its label, widened to the row but never to a card holding another
-  setting), scrolls it to the middle and marks it for about three seconds. Native has no page to search, so there the pick
+- **A pick** (`pickSetting`, `client/settings-reveal.ts`) opens the setting's folds, opens its page and leaves the setting for it, which
+  finds its row (`revealPending`, `findSettingRow`: only a root on screen, never a hidden copy of the previous page; its label, widened to the row but never to a card holding another
+  setting), scrolls it to the middle and marks it for about three seconds; picked with Enter, the keyboard goes on from that row's control. Native has no page to search, so there the pick
   opens the category and the folds only.
 - **Agents**: `find_action` with a query adds `settings` (where each matching setting lives, `settingsForAgent`), from
   the same index, so an agent points the developer at a setting or picks the tool for its screen. Home's search stays
@@ -372,7 +376,7 @@ category, not only the open tab (invariant 268, `every-setting-is-findable`).
 - **Renders**: `scripts/screenshots.mjs --only settings-search` (through `harness-slot`, `HARNESS_PASEO=newest` or
   0.15.4) shoots the field empty and focused with `/`, a query reaching several categories, a typo, no match, and a
   pick from General landing in Agents with the row in view, desktop and 390 px, light and dark, plus Escape
-  restoring the tab; it writes `settings-search.json` and fails on any failed check.
+  restoring the page; it writes `settings-search.json` and fails on any failed check.
 
 ## Adding a setting
 

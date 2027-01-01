@@ -79,37 +79,33 @@ test("a scene that opens Paseo's sidebar view is refused below Paseo 0.16, or sk
   assert.deepEqual(missing, [], "add `paseo: 16` to the scene's export (or skip its sidebar shots unless kit.paseo016)");
 });
 
+/** openSettingsAt out of the script, with where it goes recorded instead of loaded. */
+const opener = (titles: Record<string, string>, went: { category: string; width: number }[]) =>
+  runInNewContext(`${source.slice(source.indexOf("async function openSettingsAt("), source.indexOf("/** Opens a row of a settings page in place"))}; openSettingsAt`, {
+    ORIGIN: "http://x", SERVER_ID: "s", SETTINGS_TITLES: titles, gotoSettingsPage: async (page: any, to: any) => { went.push({ category: to.category, width: page.viewportSize().width }); } });
+
 // openSettingsAt(page, category, PHONE) on a page that opened at desktop width (every shot does: capture): it narrows
-// to the phone first. 2026-12-16: it didn't, so on 0.15 the phone's Sources button was never drawn (a 30 s click
-// timeout) and on 0.16+ the "phone" shot was a desktop frame.
+// to the phone first. 2026-12-16: it didn't, so the "phone" shot was a desktop frame.
 test("openSettingsAt narrows a desktop-sized page to the phone size it's given", async () => {
-  const fn = source.slice(source.indexOf("async function openSettingsAt("), source.indexOf("/** The sidebar shot's window"));
-  for (const native of [true, false]) {
-    let size = { width: 1440, height: 900 };
-    const calls: string[] = [];
-    const locator: any = { filter: () => locator, first: () => locator, waitFor: async () => { calls.push(`wait@${size.width}`); }, click: async () => { calls.push(`click@${size.width}`); } };
-    const page = { viewportSize: () => size, setViewportSize: async (vp: any) => { size = vp; calls.push(`size ${vp.width}`); }, goto: async () => { calls.push(`goto@${size.width}`); },
-      locator: () => locator, getByRole: (role: string) => { calls.push(role); return locator; } };
-    const open = runInNewContext(`${fn}; openSettingsAt`, { nativeSettingsTabs: native, ORIGIN: "http://x", SERVER_ID: "s", SETTINGS_SCREENS: { brief: "brief" }, SETTINGS_TITLES: { brief: "Sources" } });
-    await open(page, "brief", { width: 390, height: 844 });
-    assert.equal(size.width, 390, `native tabs ${native}: ${calls.join(", ")}`);
-    if (!native) assert.ok(calls.includes("button") && calls.includes("click@390"), calls.join(", "));
-    // A desktop caller's page is left as it is.
-    size = { width: 1440, height: 900 }; calls.length = 0;
-    await open(page, "brief", { width: 1440, height: 900 });
-    assert.ok(!calls.some(c => c.startsWith("size")), calls.join(", "));
-  }
+  let size = { width: 1440, height: 900 }, sized = 0;
+  const went: { category: string; width: number }[] = [];
+  const page = { viewportSize: () => size, setViewportSize: async (vp: any) => { size = vp; sized++; } };
+  const open = opener({ brief: "Connections" }, went);
+  await open(page, "brief", { width: 390, height: 844 });
+  assert.deepEqual(went.pop(), { category: "brief", width: 390 });
+  // A desktop caller's page is left as it is.
+  size = { width: 1440, height: 900 }; sized = 0;
+  await open(page, "brief", { width: 1440, height: 900 });
+  assert.equal(sized, 0);
 });
 
 // 2026-12-17 (scene class 3): the PR settings moved to Pull requests (id "reviewers"); scenes name it "prs". A category
-// that doesn't exist fails at once, naming the ones that do, instead of loading .../undefined and timing out.
+// that doesn't exist fails at once, naming the ones that do, instead of waiting for a page that never opens.
 test("openSettingsAt takes \"prs\" for the Pull requests page and refuses an unknown category", async () => {
-  const fn = source.slice(source.indexOf("async function openSettingsAt("), source.indexOf("/** The sidebar shot's window"));
-  const went: string[] = [];
-  const locator: any = { filter: () => locator, first: () => locator, waitFor: async () => undefined, click: async () => undefined };
-  const page = { viewportSize: () => ({ width: 1440, height: 2048 }), setViewportSize: async () => undefined, goto: async (url: string) => { went.push(url); }, locator: () => locator, getByRole: () => locator };
-  const open = runInNewContext(`${fn}; openSettingsAt`, { nativeSettingsTabs: true, ORIGIN: "http://x", SERVER_ID: "s", SETTINGS_SCREENS: { reviewers: "reviewers", following: "following" }, SETTINGS_TITLES: {} });
+  const went: { category: string; width: number }[] = [];
+  const page = { viewportSize: () => ({ width: 1440, height: 2048 }), setViewportSize: async () => undefined };
+  const open = opener({ reviewers: "Pull requests", display: "Display" }, went);
   await open(page, "prs");
-  assert.deepEqual(went, ["http://x/settings/hosts/s/plugins/follow-up/reviewers"]);
-  await assert.rejects(open(page, "shipping"), /no settings category "shipping"; there are reviewers, following, prs/);
+  assert.deepEqual(went.map(w => w.category), ["reviewers"]);
+  await assert.rejects(open(page, "shipping"), /no settings category "shipping"; there are reviewers, display, prs/);
 });

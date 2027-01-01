@@ -75,7 +75,7 @@ export function useFollowUpHosts(own: { key: string; hostId: string }) {
   return followUpHosts(hosts, all, claims, own);
 }
 
-/** The line on top of every settings screen with two hosts or more: "Settings for dev-box", and the other hosts' links. */
+/** On top of every settings page with two hosts or more: General's hosts card, and on the others the line "Settings for dev-box" with the other hosts' links while the hosts aren't the same. */
 export function SettingsHostBar({ own, host, category, theme, compact }: { own: string; host: { id: string; label: string } | undefined; category: SettingsCategory | null; theme: Theme; compact: boolean }) {
   const hosts = useFollowUpHosts({ key: own, hostId: host?.id ?? "" });
   const line = host ? settingsHostLine({ serverId: host.id, label: host.label }, hosts) : null;
@@ -127,6 +127,8 @@ export function SettingsHostBar({ own, host, category, theme, compact }: { own: 
     </View>;
   }
   if (!line) return null;
+  // Paseo's header names the host and General lists them all, so the other pages speak up only when hosts aren't the same.
+  if (synced && !meeting && !links.length && !notice) return null;
   return <View style={{ gap: 10 }}>
   <View testID="follow-up-settings-host" style={{ gap: 2, maxWidth: 680 }}>
     <Text accessibilityRole="header" style={t.label}>{synced ? synced.title : line.title}</Text>

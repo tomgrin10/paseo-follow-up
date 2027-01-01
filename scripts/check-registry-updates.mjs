@@ -39,6 +39,7 @@ import { harness, spawnDaemon } from "./harness.mjs";
 import { harnessEnv, harnessConfig } from "./harness-env.mjs";
 import { launchBrowser } from "./harness-browser.mjs";
 import { openHome } from "./ui-home.mjs";
+import { settingsDoor } from "./settings-page.mjs";
 await harness();
 
 const exec = promisify(execFile);
@@ -137,7 +138,9 @@ async function renderGeneral(name, act = null) {
       await page.goto(`http://127.0.0.1:${port}/settings/hosts/${serverId}/plugins/${ID}/projects`);
       // Desktop says "Back to plugins"; a phone shows only an arrow over Follow-up's category list.
       await page.getByText("Back to plugins", { exact: true }).filter({ visible: true }).or(page.getByRole("button", { name: "General", exact: true }).filter({ visible: true })).first().waitFor({ timeout: 60_000 });
-      // Phones open Follow-up's screen on its category list: General is its first row, after "Back to plugins".
+      // From 2.13 the plugin page holds a button to the settings page; the versions before it draw their settings here.
+      if (await settingsDoor(page).or(general(page)).first().waitFor({ timeout: 10_000 }).then(() => settingsDoor(page).isVisible(), () => false)) await settingsDoor(page).click();
+      // Phones open Follow-up's settings on the list of pages: General is its first row.
       if (!(await general(page).isVisible().catch(() => false))) {
         await page.waitForTimeout(2_000);
         // The General row's summary ("Follow-up 9.0.0 · …") opens it; try a few times while the list settles.

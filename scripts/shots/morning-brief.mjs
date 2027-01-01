@@ -2,6 +2,7 @@
 import * as fs from "node:fs/promises";
 import { join } from "node:path";
 import { homeUrl } from "../ui-home.mjs";
+import { settingsClip } from "../settings-page.mjs";
 
 /** The screenshot script's helpers and run state (scripts/screenshots.mjs `kit`), set before the scene runs. */
 let kit;
@@ -34,11 +35,7 @@ async function morningBriefShots({ shoot, call, home }) {
         if (!top) await plan.evaluate(e => e.scrollIntoView({ block: "start" }));
         await drive?.(page);
         await page.waitForTimeout(300);
-        // Desktop: only Follow-up's pane, from "Back to plugins" (the host's settings sidebar beside it isn't ours).
-        if (viewport.width < 768) return undefined;
-        const back = await page.getByText(/Back to plugins/).first().boundingBox().catch(() => null);
-        const x = back ? Math.max(0, Math.floor(back.x) - 32) : 400;
-        return { x, y: 0, width: viewport.width - x, height: viewport.height };
+        return settingsClip(page, viewport);
       });
     }
   };

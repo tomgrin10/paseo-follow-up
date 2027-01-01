@@ -19,9 +19,9 @@ export default {
 const ROOT = '[data-testid="follow-up-settings-body"]';
 
 async function settingsHelpShots({ shoot, out }) {
-  const { SETTINGS_SCREENS, openSettingsAt } = kit;
+  const { SETTINGS_TITLES, openSettingsAt } = kit;
   const sizes = [["desktop", { width: 1440, height: 5200 }, "light"], ["phone", { width: 390, height: 9000 }, "dark"]];
-  for (const [size, vp, theme] of sizes) for (const category of Object.keys(SETTINGS_SCREENS)) {
+  for (const [size, vp, theme] of sizes) for (const category of Object.keys(SETTINGS_TITLES)) {
     await shoot(`shp-${category}-${size}-${theme}`, vp, theme, async page => {
       await page.setViewportSize(vp);
       await openSettingsAt(page, category, vp);

@@ -75,7 +75,8 @@ import { contributeToolsOffCard } from "./client/tools-off";
 import { registerOpenAssistant } from "./client/source-setup";
 import { clientDropRpc, clientTimeZoneRpc, setOnboardingRpc } from "./shared/contracts";
 import { setDropSender } from "./client/drop-report";
-import { createSettings } from "./client/settings-screens";
+import { createSettings, OWN_SCREEN } from "./client/settings-screens";
+import { SettingsDoor } from "./client/settings-page";
 import { registerSettingsCopy, useHostCopies } from "./client/settings-host";
 import { useAssistantHostId } from "./client/assistant-host";
 import { createOpenAssistant, layoutOf } from "./client/open-assistant";
@@ -165,9 +166,9 @@ export default function contribute(host: PluginClientContext) {
   setReportError((message, at) => openReportSheet({ kind: "bug", error: message, at }));
   // Every navigable surface registers the host's browser for loopback links (client/open-link.ts).
   const reportHost = (props: PluginSurfaceProps | PluginWorkspacePanelProps) => <><KeptHost id={props.host?.id} paseo={paseoWorkspaces} /><LinkBrowser navigation={props.navigation} serverId={props.host?.id} /><ReportSheetHost theme={props.theme} layout={props.layout} openAgent={props.navigation ? agentId => props.navigation!.openAgent({ agentId }) : undefined} /><RenameHost theme={props.theme} compact={props.layout.compact} /></>;
-  const Settings = (props: PluginSurfaceProps & { category?: SettingsCategory }) => <KeyboardRoom compact={props.layout.compact} theme={props.theme}><FollowSettings {...props} openUsage={() => openUsage()} openSetup={openSetup} openReport={() => openReportSheet()} openSettings={category => openSettings(category)} settingsCopy={settingsCopy.key} />{reportHost(props)}</KeyboardRoom>;
-  // Paseo 0.16: one settings screen per category (its own tabs); 0.15: one screen with Follow-up's tabs (client/settings-screens.ts).
-  const settings = createSettings(client, Settings);
+  const Settings = (props: PluginScreenProps) => <KeyboardRoom compact={props.layout.compact} theme={props.theme}><FollowSettings {...props} page={props.params?.page} visit={props.params?.n} openUsage={() => openUsage()} openSetup={openSetup} openReport={() => openReportSheet()} settingsCopy={settingsCopy.key} />{reportHost(props)}</KeyboardRoom>;
+  // Paseo's plugin page has the way there; every link opens the page itself (client/settings-screens.ts).
+  const settings = createSettings(client, props => <SettingsDoor {...props} open={() => openSettings()} />);
   const openSettings = settings.open;
   const store = createLiveStore(client);
   const inbox = createInboxStore(host);
@@ -282,7 +283,7 @@ export default function contribute(host: PluginClientContext) {
     client.addScreen({ id: CARD_SCREEN, title: params => { const w = store.get(params.workspaceId ?? ""); return (w && "shownCards" in w ? w.shownCards?.find(x => x.id === params.card)?.title : null) ?? textNow()("app.index.followUp"); }, Component: CardLarge }),
     () => bindOpenLarge(null),
     () => bindOpenPrPage(null),
-    ...LEGACY_SETTINGS_SCREENS.map(id => client.addScreen({ id, title: textNow()("app.index.followUpSettings"), Component: Settings })),
+    ...[OWN_SCREEN, ...LEGACY_SETTINGS_SCREENS].map(id => client.addScreen({ id, title: textNow()("app.index.followUpSettings"), Component: Settings })),
     settings.remove, settingsCopy.remove,
     client.addWorkspacePanel({ id: PANEL, title: textNow()("app.index.followUpSidePanel"), icon: FOLLOW_UP_ICON, locations: ["explorer", "workspace"], Component: Panel }),
     client.addWorkspacePanel({ id: VIEW, title: textNow()("app.index.followUp"), icon: FOLLOW_UP_ICON, locations: ["workspace"], Component: ViewTab }),

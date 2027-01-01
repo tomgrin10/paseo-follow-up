@@ -64,6 +64,7 @@ import { numberedLine } from "./numbered-line.mjs";
 import { linkRuntimeDeps } from "./plugin-deps.mjs";
 import { packLock } from "./pack-lock.mjs";
 import { composer, composerSettled } from "./composer.mjs";
+import { gotoSettingsPage } from "./settings-page.mjs";
 const exec = promisify(execFile);
 const argv = process.argv.slice(2);
 const arg = (name, fallback) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : fallback; };
@@ -3335,21 +3336,16 @@ const DESKTOP = { ...BASE_DESKTOP };
 const WIDE = (arg("--wide", "2000x1050") === "none" ? [] : arg("--wide", "2000x1050").split(",")).map(s => { const [width, height] = s.split("x").map(Number); if (!(width >= 768 && width !== BASE_DESKTOP.width && height > 0)) throw new Error(`--wide: bad size ${s}`); return { width, height }; });
 const WIDE_THEMES = arg("--wide-themes", "same");
 const PHONE = { width: 390, height: 844 };
-/** Paseo 0.16+ draws Follow-up's settings categories as its own tabs, one screen each (client/settings-screens.ts). */
-const nativeSettingsTabs = paseoAtLeast(paseoVersion, 0, 16);
 /**
  * The categories, their titles and order, read from the code that draws them (shared/settings-nav.ts), so a renamed or
- * added tab can't leave the checks expecting the old set. Screen ids follow client/settings-screens.ts: General keeps
- * the old "projects" id, every other category is its own id.
+ * added one can't leave the checks expecting the old set.
  */
 const { SETTINGS_CATEGORIES } = await tsImport("../shared/settings-nav.ts", import.meta.url);
 const { NEW_NAME } = await tsImport("../shared/new-name.ts", import.meta.url);
 // The dock's move names (Read, Read & next, Later) from the one text layer, so a rename can't leave a drive waiting on a
 // button that's gone (2026-12-06 "Read replaces Sign off": every phone decision-card shot timed out on "Sign off").
 const MOVES = (await tsImport("../shared/i18n.ts", import.meta.url)).englishText().moves;
-const SETTINGS_SCREENS = Object.fromEntries(SETTINGS_CATEGORIES.map(c => [c.id, c.id === "general" ? "projects" : c.id]));
 const SETTINGS_TITLES = Object.fromEntries(SETTINGS_CATEGORIES.map(c => [c.id, c.title]));
-/** Settings → Follow-up → a category, on either host: 0.16+ opens its screen; 0.15 picks Follow-up's own tab (phone: its row). */
 /**
  * activity's failure links (invariant 440, `a-failure-links-to-its-story`): the link's box, kept in
  * activity-link-boxes.json beside the shots (merged, so each scene adds its own), for the review's red boxes.
@@ -3364,6 +3360,7 @@ async function activityLinkBox(page, key, testId) {
   all[`${key}@${page.viewportSize().width}`] = { viewport: page.viewportSize(), boxes: b ? [[Math.round(b.x - 4), Math.round(b.y - 4), Math.round(b.width + 8), Math.round(b.height + 8)]] : [] };
   await fs.writeFile(file, JSON.stringify(all, null, 2));
 }
+/** Follow-up's settings page, open on a category (scripts/settings-page.mjs). */
 async function openSettingsAt(page, category, vp = page.viewportSize()) {
   // Names a scene may use besides a category's id. "prs" is the Pull requests page (its id is still Reviewers' from
   // before 2.9): the PR switch, Shipping PRs (workflows, deploy checks), reviewer lists and PR statistics moved there
@@ -3371,19 +3368,12 @@ async function openSettingsAt(page, category, vp = page.viewportSize()) {
   // sections lead Agents and Sources is Connections since 2.11.
   const SETTINGS_ALIASES = { prs: "reviewers", following: "agents", connections: "brief" };
   category = SETTINGS_ALIASES[category] ?? category;
-  if (!(category in SETTINGS_SCREENS)) throw new Error(`openSettingsAt: no settings category "${category}"; there are ${[...Object.keys(SETTINGS_SCREENS), ...Object.keys(SETTINGS_ALIASES)].join(", ")}`);
+  if (!(category in SETTINGS_TITLES)) throw new Error(`openSettingsAt: no settings category "${category}"; there are ${[...Object.keys(SETTINGS_TITLES), ...Object.keys(SETTINGS_ALIASES)].join(", ")}`);
   // A shot's page opens at desktop width (capture): a phone caller passes PHONE, so narrow to it here, or the "phone" shot
-  // is a desktop frame (and on 0.15 the phone-only Sources button below is never drawn, so the click times out).
+  // is a desktop frame.
   const now = page.viewportSize();
   if (vp.width < 768 && now?.width !== vp.width) await page.setViewportSize(vp);
-  if (nativeSettingsTabs) {
-    await page.goto(`${ORIGIN}/settings/hosts/${SERVER_ID}/plugins/follow-up/${SETTINGS_SCREENS[category]}`);
-    await page.locator(`[data-testid="plugin-settings-tab-${SETTINGS_SCREENS[category]}"]`).filter({ visible: true }).first().waitFor();
-    return;
-  }
-  await page.goto(`${ORIGIN}/settings/hosts/${SERVER_ID}/plugins/follow-up/projects`);
-  const title = SETTINGS_TITLES[category];
-  await (vp.width >= 768 ? page.getByRole("tab", { name: new RegExp(`^${title}`) }) : page.getByRole("button", { name: title, exact: true })).filter({ visible: true }).first().click();
+  await gotoSettingsPage(page, { origin: ORIGIN, serverId: SERVER_ID, category });
 }
 /** Opens a row of a settings page in place (client/settings-rows.tsx) by its chevron; left alone when it's open already. */
 async function openSettingsRow(page, name) {
@@ -5047,15 +5037,9 @@ async function shootAll({ shoot, seeded, plugin, home, cli, call }) {
        */
       const PENDING = (() => { const [major, minor] = WHATS_NEW_TO.split(".").map(Number); return `${major}.${minor + 1}.0`; })();
       const pendingAt = phone => async page => {
-        // Settings → Plugins → Follow-up → General → Updates → Release notes, See all (as --notes-review's releaseNotesAt).
-        if (phone) await page.setViewportSize(PHONE);
-        await page.goto(`${ORIGIN}/settings/hosts/${SERVER_ID}/plugins/follow-up/projects`);
-        // The phone lists Follow-up's settings tabs first: open General, whose card holds Release notes.
+        // Settings → General → Updates → Release notes, See all (as --notes-review's releaseNotesAt).
+        await openSettingsAt(page, "general", phone ? PHONE : undefined);
         const seeAll = page.getByRole("button", { name: "See all" }).filter({ visible: true }).first();
-        const general = page.getByText("General", { exact: true }).filter({ visible: true }).last();
-        const fold = page.getByRole("button", { name: / versions · / }).filter({ visible: true }).first();
-        await fold.or(general).first().waitFor({ state: "visible" });
-        if (phone && !(await fold.isVisible())) await general.click();
         await openSettingsFold(page, / versions · /); await seeAll.click();
         await header(PENDING)(page).waitFor();
         if (/installed/.test(await header(PENDING)(page).getAttribute("aria-label") ?? "")) throw new Error(`${PENDING} is pending, not installed`);
@@ -5084,13 +5068,8 @@ async function shootAll({ shoot, seeded, plugin, home, cli, call }) {
         }, offset);
         /** The phone's way in: Settings → General → Updates → Release notes, See all (as pendingAt, with no update out). */
         const phoneNotes = async page => {
-          await page.setViewportSize(PHONE);
-          await page.goto(`${ORIGIN}/settings/hosts/${SERVER_ID}/plugins/follow-up/projects`);
+          await openSettingsAt(page, "general", PHONE);
           const more = page.getByRole("button", { name: "See all" }).filter({ visible: true }).first();
-          const general = page.getByText("General", { exact: true }).filter({ visible: true }).last();
-          const fold = page.getByRole("button", { name: / versions · / }).filter({ visible: true }).first();
-          await fold.or(general).first().waitFor({ state: "visible" });
-          if (!(await fold.isVisible())) await general.click();
           await openSettingsFold(page, / versions · /); await more.click();
           await header(WHATS_NEW_TO)(page).waitFor();
           await page.waitForFunction(() => [...document.images].every(i => i.complete), null, { timeout: 30000 });
@@ -5178,10 +5157,10 @@ async function shootAll({ shoot, seeded, plugin, home, cli, call }) {
           await page.getByText("What's new in Follow-up", { exact: true }).last().waitFor();
           await images(page);
         };
-        /** Settings → Plugins → Follow-up → General → Updates → Release notes, See all. */
+        /** Settings → General → Updates → Release notes, See all. */
         const releaseNotesAt = vp => async page => {
           await page.setViewportSize(vp);
-          await page.goto(`${ORIGIN}/settings/hosts/${SERVER_ID}/plugins/follow-up/projects`);
+          await openSettingsAt(page, "general", vp);
           await openSettingsFold(page, / versions · /); await page.getByRole("button", { name: "See all" }).first().click();
           await page.getByText("What's new in Follow-up", { exact: true }).last().waitFor();
           await images(page);
@@ -8507,7 +8486,6 @@ const kit = {
   MERGE_CLICK_STATES,
   MOVES,
   msg,
-  nativeSettingsTabs,
   NEEDS_YOU_ROWS_BACKLOG,
   NEEDS_YOU_ROWS_STATES,
   NEEDS_YOU_STATES,
@@ -8584,7 +8562,6 @@ const kit = {
   SENDING_STATES,
   get SERVER_ID() { return SERVER_ID; }, set SERVER_ID(v) { SERVER_ID = v; },
   setDaemonClock,
-  SETTINGS_SCREENS,
   SETTINGS_TITLES,
   settle,
   SI_STATES,
