@@ -1,6 +1,7 @@
 import { clipText } from "./clip-text";
 import { z } from "zod";
-import { PRIORITY_SOURCES, priorityNote, prioritySourceSchema, type Priority } from "./priorities";
+import { linearKeysIn } from "./about";
+import { PRIORITY_SOURCES, priorityNote, prioritySourceSchema, type Priority, type PrioritySourceKind } from "./priorities";
 import type { WorkstreamRow } from "./overseer";
 import { SCALE, truncated } from "./scale";
 import { zoned, type Clock } from "./linear-queue";
@@ -95,9 +96,10 @@ export function stableInputs(inputs: RankInputs): string {
 export const RANK_STRICT = `\nCheck before replying: every object in "priorities" has a "reason" of at least three words. An empty reason, "", "-" or "n/a" is invalid. Reply with the JSON only.`;
 
 export const RANK_SYSTEM = `You rank a developer's workstreams (Paseo workspaces) by what matters most today. Reply with one JSON object only, no prose or code fence:
-{"priorities":[{"workspace":"<workspace id>","score":0-100,"reason":"<one line, at most 60 characters, never empty>","sources":[{"kind":"linear|slack|github|planning|calendar|mail|compass|other|paseo","label":"<short>","url":"<only a url given in the material>"}]}]}
+{"priorities":[{"workspace":"<workspace id>","score":0-100,"reason":"<one line, at most 60 characters, never empty>","sources":[{"kind":"linear|slack|github|planning|calendar|mail|compass|other|paseo","label":"<short>"}]}]}
 Rules:
 - Rank only workspace ids from WORKSTREAMS. Give every non-resting workstream a score; leave resting ones out unless an input names them.
+- A source's label is the issue key for linear ("ACME-2468") and repo#number for github, else a short name.
 - The reason is the concrete fact, at most 60 characters, fact first: "ACME-2468 · Urgent · due today", "This week's checkout milestone", "Dana asked twice, demo tomorrow", "Review requested by Avi". Never start it with the source's name ("Slack:", "Plan:", "Linear:"): the list shows the source beside it. Never "important" or "high priority" alone.
 - Every ranked workstream has a non-empty reason. When no outside input (Linear, Slack, GitHub, plan) names it, the reason is its strongest Paseo fact (its open ask, PR state or checks, "agent stopped") with sources [{"kind":"paseo","label":"Paseo"}]. Never filler like "no outside signal".
 - Direct asks to the developer weigh at least as much as this week's plan milestones: a Slack DM or mention waiting on them, a GitHub review requested from them, a workstream waiting on their decision (group needs with an open ask). Never rank a plan item above a direct ask of similar urgency; a direct ask from a person with a deadline ranks above any plan item.
@@ -108,21 +110,29 @@ Rules:
 - COMPASS, when present, is what the people the developer chose said about their priorities, as notes (source · role · strength · until · what · workspace · who · quote). A priorities or self note: high with an until within two workdays ranks with an Urgent Linear issue, normal with a High issue or a review request, low with a plan item. A customer note ranks one level lower unless it has a date; a deadlines note lends its date to the work it names. A red PR the developer must repair today still outranks a note, unless the note's until is today. The reason quotes the fact, not the source ("Dana's client call Tue"), with sources [{"kind":"compass","label":"<the note's source>"}]. Notes that disagree are all facts: weigh each, never pick a person.
 - Use only facts in the material. Never invent a key, a person, a date or a url.`;
 
+const PR_DONE = /^\S+ (merged|closed)\b/;
+/** A row's PRs as the prompt lists them: the open ones, and only how many are merged or closed. */
+function prCell(prs: readonly string[]): string {
+  const done = { merged: 0, closed: 0 };
+  for (const p of prs) { const m = PR_DONE.exec(p); if (m) done[m[1] as "merged" | "closed"]++; }
+  return [...prs.filter(p => !PR_DONE.test(p)), ...(["merged", "closed"] as const).filter(k => done[k]).map(k => `${done[k]} ${k}`)].join(", ") || "-";
+}
+
 /** The material for one run, bounded: each list is cut to its limit before the prompt is built, never after. */
 export function rankPrompt(inputs: RankInputs, today: string, maxChars: number, previous: readonly { id: string; score: number }[] = [], timeZone = "UTC"): string {
   const L = RANK_LIMITS;
   const sections: [string, string[]][] = [
-    ["WORKSTREAMS (id · title · group · branch · PRs · keys · open ask)", inputs.workstreams.slice(0, L.workstreams).map(w =>
-      [w.id, w.title, w.dormant ? "resting" : w.group, w.branch ?? "-", w.prs.join(", ") || "-", w.keys.join(" ") || "-", w.ask ?? "-"].join(" · "))],
-    ["LINEAR (the developer's queue: key · priority · status · due · project / milestone · title · url · change since the last workday)", inputs.linear.slice(0, L.issues).map(i =>
-      [i.key, i.priority ?? "-", i.status ?? "-", i.due ?? "-", [i.project, i.milestone].filter(Boolean).join(" / ") || "-", clip(i.title, L.titleChars), i.url ?? "-", i.change || "-"].join(" · "))],
+    ["WORKSTREAMS (id · title · group · branch · PRs: the open ones, then how many are merged or closed · keys · open ask)", inputs.workstreams.slice(0, L.workstreams).map(w =>
+      [w.id, w.title, w.dormant ? "resting" : w.group, w.branch ?? "-", prCell(w.prs), w.keys.join(" ") || "-", w.ask ?? "-"].join(" · "))],
+    ["LINEAR (the developer's queue: key · priority · status · due · project / milestone · title · change since the last workday)", inputs.linear.slice(0, L.issues).map(i =>
+      [i.key, i.priority ?? "-", i.status ?? "-", i.due ?? "-", [i.project, i.milestone].filter(Boolean).join(" / ") || "-", clip(i.title, L.titleChars), i.change || "-"].join(" · "))],
     [`SLACK (DMs and mentions, last ${inputs.chatHours ?? 48} h: where · who · text · when)`, inputs.slack.slice(0, L.messages).map(m => [m.where, m.who ?? "-", clip(m.text, L.textChars), m.at ?? "-"].join(" · "))],
-    ["GITHUB (review requested from the developer: repo#number · title · author · url)", inputs.github.slice(0, L.reviews).map(r => [fullRefOf(r.repo, r.number), clip(r.title, L.titleChars), r.author ?? "-", r.url ?? "-"].join(" · "))],
+    ["GITHUB (review requested from the developer: repo#number · title · author)", inputs.github.slice(0, L.reviews).map(r => [fullRefOf(r.repo, r.number), clip(r.title, L.titleChars), r.author ?? "-"].join(" · "))],
     ["PLAN (the CPO's weekly plan: level · title · keys)", (inputs.planning?.items ?? []).slice(0, L.planItems).map(i => [i.level, clip(i.title, L.titleChars), i.keys.join(" ") || "-"].join(" · "))],
-    ...(inputs.calendar?.length ? [["CALENDAR (the developer's meetings today: start · title · url)", inputs.calendar.slice(0, L.events).map(e => [e.start ?? "-", clip(e.title, L.titleChars), e.url ?? "-"].join(" · "))] as [string, string[]]] : []),
+    ...(inputs.calendar?.length ? [["CALENDAR (the developer's meetings today: start · title)", inputs.calendar.slice(0, L.events).map(e => [e.start ?? "-", clip(e.title, L.titleChars)].join(" · "))] as [string, string[]]] : []),
     ...(inputs.mail?.length ? [["MAIL (unread mail to the developer: who · subject · when)", inputs.mail.slice(0, L.messages).map(m => [m.who ?? "-", clip(m.text, L.textChars), m.at ?? "-"].join(" · "))] as [string, string[]]] : []),
     ...(inputs.compass?.length ? [["COMPASS (notes from the developer's chosen sources: source · role · strength · until · what · workspace · who · quote)", inputs.compass.slice(0, 20).map(n => [n.source, n.role, n.strength, n.until ?? "-", clip(n.what, L.titleChars), n.workspace ?? "unplaced", n.by, clip(n.quote, 160)].join(" · "))] as [string, string[]]] : []),
-    ...(inputs.asks?.length ? [["OTHER SOURCES (asked this morning: source · title · why · due · url)", inputs.asks.flatMap(a => a.items.map(i => [a.source, clip(i.title, L.titleChars), clip(i.why, L.textChars), i.due ?? "-", i.url ?? "-"].join(" · "))).slice(0, L.asked)] as [string, string[]]] : []),
+    ...(inputs.asks?.length ? [["OTHER SOURCES (asked this morning: source · title · why · due)", inputs.asks.flatMap(a => a.items.map(i => [a.source, clip(i.title, L.titleChars), clip(i.why, L.textChars), i.due ?? "-"].join(" · "))).slice(0, L.asked)] as [string, string[]]] : []),
     ...(previous.length ? [["PREVIOUS RANKING (id · score)", previous.filter(p => inputs.workstreams.some(w => w.id === p.id)).map(p => `${p.id} · ${p.score}`)] as [string, string[]]] : []),
   ];
   const head = `Today is ${today} (${timeZone}).\n`;
@@ -136,7 +146,7 @@ export function rankPrompt(inputs: RankInputs, today: string, maxChars: number, 
   return head + body;
 }
 
-const sourceOut = lazySchema(() => z.object({ kind: z.enum(PRIORITY_SOURCES), label: z.string().trim().min(1).max(60), url: z.string().url().max(2000).optional().catch(undefined) }));
+const sourceOut = lazySchema(() => z.object({ kind: z.enum(PRIORITY_SOURCES), label: z.string().trim().min(1).max(60) }));
 /**
  * One ranked workspace. The required fields are the id and a score: a number, or a number written as text, held to
  * 0-100. Everything else is lenient (a bad reason reads as empty and gets the reasons retry; bad sources are dropped).
@@ -167,9 +177,10 @@ export function emptyReasons(reply: RankReply, inputs: RankInputs): string[] {
 }
 const meaningful = (reason: string) => { const r = reason.replace(SOURCE_PREFIX, "").trim(); return r.length >= 3 && !/^(-+|n\/?a|none|tbd|\.+)$/i.test(r); };
 export const REASON_SYSTEM = `You write the one-line reason for workstreams that were already ranked. Reply with one JSON object only, no prose or code fence:
-{"reasons":[{"workspace":"<workspace id>","reason":"<one line, at most 60 characters, never empty>","sources":[{"kind":"linear|slack|github|planning|calendar|mail|compass|other|paseo","label":"<short>","url":"<only a url given in the material>"}]}]}
+{"reasons":[{"workspace":"<workspace id>","reason":"<one line, at most 60 characters, never empty>","sources":[{"kind":"linear|slack|github|planning|calendar|mail|compass|other|paseo","label":"<short>"}]}]}
 Rules:
 - One entry for every workspace id in WORKSTREAMS, and no others.
+- A source's label is the issue key for linear and repo#number for github, else a short name.
 - The reason is the concrete fact, fact first: "ACME-2468 · Urgent · due today", "Dana asked twice, demo tomorrow", "Review requested by Avi". Never start it with the source's name.
 - When no outside input names it, use its strongest Paseo fact (its open ask, PR state or checks, "agent stopped") with sources [{"kind":"paseo","label":"Paseo"}].
 - Use only facts in the material. An empty reason is invalid.`;
@@ -216,13 +227,28 @@ export function paseoReason(w: RankWorkstream): string {
 const SOURCE_PREFIX = /^(slack|plan|planning|linear|github|paseo)\s*[:\u00b7-]\s*/i;
 export type NotStarted = { key: string; title: string; url: string | null; reason: string };
 
+/** A source's link, from the issue or PR its label names. The prompt has no urls, so a reply can't bring one. */
+function sourceLinks(inputs: RankInputs): (s: { kind: PrioritySourceKind; label: string }) => { url?: string } {
+  const issues = new Map(inputs.linear.map(i => [i.key.toUpperCase(), i.url]));
+  return s => {
+    let url: string | null | undefined = null;
+    if (s.kind === "linear") url = linearKeysIn([s.label]).map(k => issues.get(k.toUpperCase())).find(Boolean);
+    else if (s.kind === "github") {
+      const label = s.label.toLowerCase(), is = (r: RankReview, ref: string) => label === ref.toLowerCase();
+      const full = inputs.github.filter(r => is(r, fullRefOf(r.repo, r.number))), short = inputs.github.filter(r => is(r, refOf(r.repo, r.number)));
+      url = (full[0] ?? (short.length === 1 ? short[0] : null))?.url; // a bare number two repositories share names neither
+    }
+    return url ? { url } : {};
+  };
+}
+
 /**
  * The reply as priorities Home can show: known workspace ids only, one per workspace (the first), reasons cut to one
  * line, urls only when the material had them. Blocking asks need no floor: Home lists Needs you first whatever the score.
  */
 export function toPriorities(reply: RankReply, inputs: RankInputs, at: string): { priorities: Priority[]; notStarted: NotStarted[]; dropped: string[] } {
   const by = new Map(inputs.workstreams.map(w => [w.id, w]));
-  const urls = new Set<string>([...inputs.linear.map(i => i.url), ...inputs.github.map(r => r.url), inputs.planning?.url ?? null].filter((u): u is string => !!u));
+  const link = sourceLinks(inputs);
   const seen = new Set<string>(); const dropped: string[] = [];
   const priorities: Priority[] = [];
   for (const p of reply.priorities) {
@@ -230,7 +256,7 @@ export function toPriorities(reply: RankReply, inputs: RankInputs, at: string): 
     if (!w) { dropped.push(p.workspace); continue; }
     if (seen.has(w.id)) continue;
     seen.add(w.id);
-    const sources = p.sources.map(s => ({ kind: s.kind, label: clip(s.label, 60), ...(s.url && urls.has(s.url) ? { url: s.url } : {}) })).filter(s => prioritySourceSchema.safeParse(s).success);
+    const sources = p.sources.map(s => ({ kind: s.kind, label: clip(s.label, 60), ...link(s) })).filter(s => prioritySourceSchema.safeParse(s).success);
     const given = clip(p.reason.split(/\r?\n/)[0].replace(SOURCE_PREFIX, ""), 140);
     // Every ranked row has a reason: the model's, or (after the retry still failed) the workspace's own fact.
     const reason = meaningful(given) ? given : paseoReason(w);

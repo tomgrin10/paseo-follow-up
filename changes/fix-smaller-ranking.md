@@ -1,0 +1,1 @@
+- AI priority uses far fewer tokens: it no longer rereads every merged pull request each hour, so summaries and source reads wait less.

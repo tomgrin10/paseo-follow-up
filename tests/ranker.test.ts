@@ -71,7 +71,7 @@ test("ranker: set_priorities from the ranker stores its ranking, replacing the l
   const moss = stored.find(p => p.workspaceId === "moss")!;
   assert.equal(moss.reason, "ACME-2468 · Urgent · due today", "one line");
   assert.equal(moss.by, "ranker");
-  assert.equal(stored.find(p => p.workspaceId === "export")!.sources[0].url, undefined, "a url the material didn't have is dropped");
+  assert.equal(stored.find(p => p.workspaceId === "export")!.sources[0].url, "https://github.com/acme/app/pull/45", "the material's own link for the PR it names, never the reply's");
   assert.equal(moss.sources[0].url, "https://linear.app/x/issue/ACME-2468");
   assert.deepEqual(r.notStarted.map(n => n.key), ["ACME-7500"], "read from the queue, not the model: raised to High, no workstream (the model's invented and covered keys are ignored)");
   assert.deepEqual(r.dropped, ["ghost"]);
@@ -461,4 +461,28 @@ test("ranker: the queue and the chat reads carry about 100 items", async () => {
   const { ROLE_DEFAULTS } = await import("../shared/agent-settings");
   assert.equal(RANKER_ROLE_DEFAULT.maxPromptChars, 120_000);
   assert.equal(ROLE_DEFAULTS.ranker.maxPromptChars, 120_000);
+});
+
+const pr = (n: number, state: string, checks = "passed") => ({ key: `acme/app#${n}`, number: n, state, checks, threads: 0, url: null }) as WorkstreamRow["prs"][number];
+const material = (rows: WorkstreamRow[], over: Partial<RankInputs> = {}): RankInputs => ({ workstreams: rows.map(rankWorkstream), linear: LINEAR, slack: [], github: [], planning: null, ...over });
+
+test("ranking-reads-what-it-needs: merged and closed PRs are counts, and no link is in the prompt", () => {
+  const rows = [ws("moss", { title: "Fern moss sync", branch: "tom/moss", prs: [pr(5001, "OPEN", "failed"), ...Array.from({ length: 300 }, (_, i) => pr(1000 + i, "MERGED")), pr(4001, "CLOSED")] }), ws("rest", { title: "Old spike", branch: null, dormant: true, group: "quiet", keys: ["ACME-7"], prs: [pr(3001, "MERGED")] })];
+  const inputs = material(rows, { github: [{ repo: "acme/app", number: 45, title: "Parcel export", url: "https://github.com/acme/app/pull/45", author: "avi" }],
+    calendar: [{ title: "Garden sync", start: "10:00", url: "https://calendar.example/e/1" }], asks: [{ source: "acme-db", items: [{ title: "Orders", why: "new rows", url: "https://db.example/1", due: null }] }] });
+  const prompt = rankPrompt(inputs, "2026-11-10", 120_000, [{ id: "moss", score: 70 }]);
+  assert.ok(prompt.includes("#5001 open checks failed, 300 merged, 1 closed"), "the open PR in full, the rest counted");
+  assert.ok(prompt.includes("rest · Old spike · resting · - · 1 merged · ACME-7 · -"), "a resting workspace keeps its row");
+  assert.doesNotMatch(prompt, /#1000|#4001|https?:/);
+  assert.ok(prompt.length < 2_000, `${prompt.length}: a long history of merged PRs costs nothing`);
+});
+
+test("ranking-reads-what-it-needs: links come from the material, never from the reply", () => {
+  const review = (repo: string, number: number) => ({ repo, number, title: "x", url: `https://github.com/${repo}/pull/${number}`, author: null });
+  const inputs = material([ws("a"), ws("b"), ws("c"), ws("d")], { github: [review("acme/app", 7), review("acme/site", 7), review("acme/app", 45)] });
+  const item = (workspace: string, kind: "linear" | "github", label: string) => ({ workspace, score: 50, reason: "Dana asked twice", sources: [{ kind, label }] });
+  const { priorities } = toPriorities({ priorities: [item("a", "linear", "ACME-2468"), item("b", "github", "acme/app#7"), item("c", "github", "#7"), item("d", "github", "#45")] } as Parameters<typeof toPriorities>[0], inputs, new Date(NOW).toISOString());
+  assert.deepEqual(priorities.map(p => p.sources[0]), [
+    { kind: "linear", label: "ACME-2468", url: "https://linear.app/x/issue/ACME-2468" }, { kind: "github", label: "acme/app#7", url: "https://github.com/acme/app/pull/7" },
+    { kind: "github", label: "#7" }, { kind: "github", label: "#45", url: "https://github.com/acme/app/pull/45" }], "a bare number two repositories share links to neither");
 });
