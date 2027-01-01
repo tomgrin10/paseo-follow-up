@@ -70,12 +70,12 @@ test("the file is private, goes after a day, and at once with its workspace", as
 });
 
 const b64 = (s: string) => Buffer.from(s).toString("base64"), ask = { workspaceId: "ws-1", command: "make deploy", cols: 80 };
-async function worker(t: { after(f: () => unknown): void }) {
+async function worker(t: { after(f: () => unknown): void }, width: (shell: number) => Promise<number | undefined> = async () => undefined) {
   const root = await tempDir(t as never, "command-output-"), said: string[] = [], kept: boolean[] = [], out = new TerminalOutput(join(root, "terminal-output")); let made = "", reads = 0;
   const at = { lines: [P] as string[] };
   const terminals: RunTerminals = { async create(o) { made = o.args[1]!; await writeFile(join(made, "events"), "ready 1 42\n"); return { id: "t1" }; },
     ref: () => ({ write: async d => d.length, async kill() {}, async capture() { reads++; return { lines: at.lines }; } }) };
-  const runs = new TerminalRuns(join(root, "terminal-runs"), { shell: () => "/bin/bash", asked: async () => true, now: () => 200_000, alive: () => true, terminals: () => terminals,
+  const runs = new TerminalRuns(join(root, "terminal-runs"), { shell: () => "/bin/bash", asked: async () => true, now: () => 200_000, alive: () => true, width, terminals: () => terminals,
     save: (r, e, o) => out.save(r.workspaceId, String(e.endedAt), o), worked: async (_r, _e, o) => { said.push(o ? await readFile(o.path, "utf8") : "nothing"); }, failed: async (r, _e, o) => { kept.push(!!r.signIn); said.push(o ? o.text : "nothing"); } });
   t.after(() => { runs.stop(); out.stop(); });
   return { runs, said, kept, at, reads: () => reads, saved: () => readdir(join(root, "terminal-output")).catch(() => []),
@@ -101,6 +101,8 @@ test("nothing is read when it isn't shared, and nothing kept of a sign-in or onc
   assert.deepEqual([late.said, late.kept, await late.saved()], [["nothing"], [true], []]);
   const token = await worker(t); await token.runs.run({ ...ask, share: true }); await token.ends(1, [`${P} make deploy`, "DEPLOY_TOKEN=hunter2hunter2", "failed", P]);
   assert.deepEqual([token.said, token.kept], [["DEPLOY_TOKEN=<secret>\nfailed"], [false]]);
+  const wraps = await worker(t, async shell => shell === 42 ? 24 : undefined); await wraps.runs.run({ ...ask, share: true }); await wraps.ends(1, [`${P} make deploy`, "DEPLOY_TOKEN=k7Qz2mX9pL4", "wR8 is set", P]);
+  assert.deepEqual(wraps.said, ["DEPLOY_TOKEN=<secret>\n<secret> is set"], "the width is that terminal's own");
   const other = await worker(t); await other.runs.run({ ...ask, share: true }); await other.ends(1, [`${P} make deploy`, "x", `${P} cat notes`, "theirs", P], "other 101500\n");
   assert.deepEqual([other.said, await other.saved()], [["nothing"], []]);
 });

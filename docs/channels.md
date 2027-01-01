@@ -361,6 +361,8 @@ itself, without AI (`a-line-message-is-kept-until-answered`, `server/line-owed.t
   plain line says so and to write again. A stop by Session Guard, or by Follow-up's own next message, doesn't count.
 - **Is it in a turn?** Only its turn events say so (`server/turns-seen.ts`), in any order: turns that fail at once can have
   their ends told before their starts, and an Assistant that looked busy for good would leave every message waiting.
+  A turn from before a restart is known only from Paseo's list of agents, so that list is read before anything is said
+  or sent (`assistantTurn`).
 - **First after a start.** Nothing else has to happen in Paseo first: the hand-over uses the worker's own connection until
   an event brings Paseo's API.
 - **Said once.** One plain line per outage on each line, in the message's thread: why (out of usage, stopped, an error,

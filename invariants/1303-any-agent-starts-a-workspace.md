@@ -2,7 +2,13 @@
    the agent they're talking to for a new or separate workspace, that agent's `start_workspace` starts it, with no second
    tool and no plan to confirm: the developer's recent message in that chat is the go-ahead (`startAsk`, read by
    the server from the chat, never from what the agent claims). Only a plain request counts: a start verb whose object is
-   the workspace, or work sent to a separate, dedicated or top-level workspace or its own, or a yes to the agent's offer.
+   the workspace, or work sent to a separate, dedicated or top-level workspace or its own, or a yes to the agent's offer. A yes with a condition ("yes, once the
+   checks pass") or with another answer behind it isn't one (`notYetAYes`, `shared/overseer.ts`). Only a
+   condition on the start itself counts: an instruction or a deadline behind a yes leaves it a yes, and so does what isn't clear.
+   One message starts as many workspaces as it asks for (`startsAsked`): one, the number it gives, or several when it
+   says so without a number, until a newer message comes. For a yes the question says how many. A start that failed or was
+   undone doesn't count, the same words sent again later are a new request, and a start beyond that is a dry run.
+   A card answered with no start takes back an older yes for what that card asks about, and for nothing else.
    Anything else is a dry run ("fix the pill in a new workspace", "create a new workspace button", "but not yet"): that
    costs one call, a wrong start costs a workspace and an agent. The Assistant's check takes more than it did only for
    those plain forms. The new agent

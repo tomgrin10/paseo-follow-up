@@ -4,13 +4,13 @@ import { basename, dirname, join } from "node:path";
 import { isTheCommand, leadWords, shellReports, terminalEnds, terminalEvents, type TerminalEnd, type TerminalEvent } from "../shared/terminal-run";
 import { checkedCommand, commandKey, terminalName } from "../shared/terminal-command";
 import { endsAt, isSignIn, SCREEN_ROWS, siteName } from "../shared/terminal-screen";
-import { outputOf, promptOf, withoutSecrets, type RunFrom, type SavedOutput } from "../shared/terminal-output";
+import { outputOf, promptOf, withoutSecretsInTurns, type RunFrom, type SavedOutput } from "../shared/terminal-output";
 import { CANT_RUN, type LastingApi } from "./lasting-api";
 import { SHELL_FILES } from "./terminal-shell";
 import { psFacts } from "./store";
 import { cacheAge } from "../shared/cache-age";
 import { keepsRunning, SignInWait } from "../shared/terminal-asks";
-import { AskWatch } from "./terminal-asks";
+import { AskWatch, widthOf } from "./terminal-asks";
 
 /**
  * Open in terminal reports the end (invariant 1537, `a-typed-command-reports-its-end`). The app opens the tab with the
@@ -46,6 +46,7 @@ export interface TerminalRunsDeps {
   still?(run: TerminalRun, startedAt: number, output: SavedOutput | null): Promise<void>;
   /** A sign-in there was finished, or the command went on without it. */ signInOver?(terminal: string): void;
   watch?(shell: number, command: string, lines: () => Promise<readonly string[] | null>, signIn: SignInWait): Pick<AskWatch, "look" | "quiet">;
+  /** The width of this shell's terminal. */ width?(shell: number): Promise<number | undefined>;
   terminals?(): RunTerminals | null;
   now?(): number;
   alive?(pid: number): boolean;
@@ -177,12 +178,13 @@ export class TerminalRuns {
   /** One read of the tab, once the command ended, and none when anything else was typed there since. */
   private async output(id: string, run: TerminalRun, end: TerminalEnd): Promise<SavedOutput | null> {
     if (!run.share || !run.terminal || run.signIn || isSignIn(end.command) || !this.o.save) return null;
-    const lines = await this.lines(run), last = (await this.events(id))?.at(-1);
+    const lines = await this.lines(run), events = await this.events(id), last = events?.at(-1);
     if (!lines || last?.kind !== "end" || last.at !== end.endedAt) return null;
     const out = outputOf(lines, run.from, end.command);
     if (!out) { run.signIn = true; await this.save(id, run); return null; }
-    return out.text ? this.o.save(run, end, { ...out, text: withoutSecrets(out.text) }).catch(() => null) : null;
+    return out.text ? this.o.save(run, end, { ...out, text: await withoutSecretsInTurns(out.text, await this.width(events!.find(e => e.kind === "ready")?.pid)) }).catch(() => null) : null;
   }
+  private async width(shell: number | undefined): Promise<number | undefined> { return shell ? (this.o.width ?? widthOf)(shell).catch(() => undefined) : undefined; }
   /** Its sign-in came back: it waits for nobody, also when the command prints nothing about it, unless it printed another one since. */
   async answered(terminal: string, printed: string): Promise<void> {
     for (const [id, run] of this.runs) if (run.terminal === terminal) { const s = this.signIns.get(id) ?? new SignInWait(run.command, run.over); this.signIns.set(id, s); s.over(printed); run.over = !s.open; await this.save(id, run); this.o.signInOver?.(terminal); }
@@ -290,7 +292,7 @@ export class TerminalRuns {
     if (run.still || asks || isSignIn(run.command) || run.signIn || !(keepsRunning(run.command) ? watch.quiet && ms >= STARTED_MS || ms >= STARTED_AT_LATEST_MS : ms >= STILL_MS)) return;
     const lines = run.share && this.o.save ? await this.lines(run) : null, out = lines && outputOf(lines, run.from, run.command);
     if (lines && !out) { run.signIn = true; return this.save(id, run); }
-    if (await this.o.asked(run)) await this.o.still?.(run, start.at, out?.text ? await this.o.save!(run, { command: start.command, startedAt: start.at, endedAt: start.at, code: 0 }, { ...out, text: withoutSecrets(out.text) }).catch(() => null) : null);
+    if (await this.o.asked(run)) await this.o.still?.(run, start.at, out?.text ? await this.o.save!(run, { command: start.command, startedAt: start.at, endedAt: start.at, code: 0 }, { ...out, text: await withoutSecretsInTurns(out.text, await this.width(ready.pid)) }).catch(() => null) : null);
     run.still = true; await this.save(id, run);
   }
   /** Whether the tab's shell is still there: that process, not another one with its number. Compared once a worker, since a number is only given again after it ended. */

@@ -52,7 +52,7 @@ import { TASK_DONE, closeAsk, deferredNow, DEFAULT_QUESTION_MODE, QUESTION_DEDUP
 import { cardDecisions, CardActs, CardWorkers } from "./server/card-runner";
 import { isStepCard, ON_A_CARD, type CardWorld } from "./server/card-acts";
 import { AskedStarts } from "./server/open-requests";
-import { HeldPlans, arrival, leaving, withoutPlans } from "./server/held-plans";
+import { HeldPlans, arrival, leavingFrom, withoutPlans } from "./server/held-plans";
 import { answerRecipients, askQuestion, coverNote, explainsNote, mergedDecisionsNote, stillOpenNote, needsYouLinks, needsYouQuestions, recordAnswer, settleAsks, syncTaskQuestions, turnQuestionsRecord, undoDismiss, withdrawQuestion } from "./server/questions";
 import { dismissItem, dismissedNeeds, undoDismissItem } from "./server/dismiss";
 import { developerSetSpec } from "./server/spec";
@@ -255,7 +255,7 @@ import { agentLink, workspaceLink } from "./shared/handoff";
 import type { ChannelId } from "./shared/channel-id";
 import type { Went } from "./server/telegram-decisions";
 import type { BundleRoute, DecisionRow } from "./server/decision-bundle";
-import { TurnsSeen } from "./server/turns-seen";
+import { assistantTurn, TurnsSeen } from "./server/turns-seen";
 import { issueWorkspaces, sourceHolder } from "./shared/issue-workspace";
 import { accountHold, jobAccount } from "./server/account-room";
 import { currentSummary } from "./shared/about";
@@ -425,8 +425,8 @@ export default function contribute(host: PluginServerContext) {
     }) as typeof handler : handler;
     // A schema error inside a handler (an internal cap, a stored record that no longer fits) reaches the caller as one
     // plain sentence, its issues logged; never as the validator's JSON (invariant pr-scale-lists-batch-not-throw).
-    // The app and an agent get a card without what it holds (a-card-is-sent-as-it-can-be-pressed).
-    const plain = async (input: unknown, context: RpcContext) => { try { return leaving(await (run as (i: unknown, c: RpcContext) => unknown)(input, context)); } catch (error) { throw plainError(error); } };
+    // The app and an agent get a card without what it holds (a-card-is-sent-as-it-can-be-pressed), and never a draft (an-answer-is-plain-data).
+    const plain = async (input: unknown, context: RpcContext) => { try { return leavingFrom(contract.name, await (run as (i: unknown, c: RpcContext) => unknown)(input, context)); } catch (error) { throw plainError(error); } };
     // Invariant 439: a client RPC is the developer's click, one with an agentId (the stdio bridge) an agent's tool;
     // GitHub's budget serves clicks first, then agents, then Follow-up's own background reads.
     // a-developer-write-never-waits-on-a-tick, an-agent-write-never-waits-on-a-tick: neither's store writes are held
@@ -883,9 +883,7 @@ export default function contribute(host: PluginServerContext) {
   const lineOwed = () => owedMade ??= import("./server/line-owed").then(({ LineOwed }) => {
     owedKept = new LineOwed({
       directory, scale: queue.scale, timeZone: () => deviceZone.value, log: line => console.warn(`[follow-up] ${line}`),
-      agent: async () => (await overseer?.state().catch(() => null))?.agentId ?? null,
-      // A turn from before this worker started is known only from Paseo's list, without when it began.
-      turn: id => turnsSeen.open(id) ? { at: turnStartedAt.get(id) ?? null } : !turnsSeen.known(id) && gateway.directory.cached(id)?.status === "running" ? { at: null } : null,
+      ...assistantTurn({ id: async () => (await overseer?.state().catch(() => null))?.agentId ?? null, seen: () => turnsSeen, startedAt: id => turnStartedAt.get(id), list: () => gateway.directory }),
       again: async (id, turnId, words, began) => { const items = await inboxDirectory.turnAgain!(id, turnId); return !items.length ? null : compactionOnly(items) ? "compacted" : words === null || (began ? tookUp : readInTurn)(items, words) ? "worked" : "missed"; },
       away: async line => overseer ? overseer.away(line) : null,
       send: m => handToAssistant(m.text, m.key, m.images, m.notice),
@@ -5103,7 +5101,7 @@ export default function contribute(host: PluginServerContext) {
     workflow: async repo => workflowFor(await prWorkflow.read(), repo, reviewRules().logins).workflow,
     mine: minePr,
     allows: async (caller, key) => startAllows(caller, key, await dispatcher.allowedFor(caller)),
-    word: (caller, act, work, as) => theirWord.run(caller, act, work, as), answers: prAnswers,
+    word: (caller, act, work, as) => theirWord.run(caller, act, work, as), saidNo: (...a) => theirWord.saidNo(...a), answers: prAnswers,
     freeze: (workspaceId, args) => (workspaceId === ASSISTANT_KEY ? cardActs! : stepCards!.of(workspaceId)).freeze(randomUUID(), "pr_step", args),
     asked: (caller, workspaceId, question) => { void decisionsOpened(caller, workspaceId, [question]).catch(() => undefined); feeds.home(); },
   });
@@ -5607,7 +5605,7 @@ export default function contribute(host: PluginServerContext) {
   // before 0.21, which ignore the return value.
   const serve = <I extends ZodType, E extends ZodType>(contract: PluginSubscriptionContract<I, E>, run: (input: zOutput<I>, push: (event: unknown) => Promise<void>) => Cleanup) => {
     const handler = subscription(run);
-    try { server.handle(contract, (input, context) => handler(input, { push: event => (context.push as (event: unknown) => Promise<void>)(leaving(event)), signal: context.signal })); } catch { /* A 0.15 host: no subscriptions. */ }
+    try { server.handle(contract, (input, context) => handler(input, { push: event => (context.push as (event: unknown) => Promise<void>)(leavingFrom(contract.name, event)), signal: context.signal })); } catch { /* A 0.15 host: no subscriptions. */ }
   };
   serve(rpc.workspacesFeed, (input, push) => workspacesFeed.serve(input.since, push, { patch: input.patch, maps: input.maps }));
   serve(rpc.inboxFeed, (_input, push) => inboxFeed.serve(push));
