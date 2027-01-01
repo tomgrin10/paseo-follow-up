@@ -5,6 +5,7 @@ import { useCallback, useMemo, useEffect, useReducer, useSyncExternalStore } fro
 import { View } from "react-native";
 import { Pressable, Text } from "./text";
 import { focusRing, text, type Theme } from "./kit";
+import { COLUMN } from "./settings-columns";
 import { followUpHosts, otherHostLink, settingsHostLine } from "../shared/settings-hosts";
 import type { SidebarHost } from "../shared/sidebar-hosts";
 import type { SettingsCategory } from "../shared/settings-nav";
@@ -126,7 +127,7 @@ export function SettingsHostBar({ own, host, category, theme, compact }: { own: 
   if (!line) return null;
   // Paseo's header names the host and General lists them all, so the other pages speak up only when hosts aren't the same.
   if (synced && !meeting && !links.length && !notice) return null;
-  return <View style={{ gap: 10 }}>
+  return <View style={{ gap: 10, maxWidth: COLUMN }}>
   <View testID="follow-up-settings-host" style={{ gap: 2, maxWidth: 680 }}>
     <Text accessibilityRole="header" style={t.label}>{synced ? synced.title : line.title}</Text>
     <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 12 }}>

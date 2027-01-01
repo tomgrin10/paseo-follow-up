@@ -1,5 +1,6 @@
 import { SettingsSkeleton } from "./settings-skeleton";
 import { useText } from "./i18n";
+import { Halves } from "./settings-columns";
 import { FeatureSwitch, useFeatureOn } from "./features";
 import { AddRow, Lined, MoreRow, OpenRow, Row, RowsCard, SettingsSection, SubBody, SubRow } from "./settings-rows";
 import { RepoAdd } from "./repo-add";
@@ -38,7 +39,7 @@ export function NewWorkCategory({ theme, compact }: { theme: Theme; compact: boo
   const look = { theme, compact }; const on = useFeatureOn("dispatch");
   return <>
     <RowsCard theme={theme}><FeatureSwitch id="dispatch" look={{ ...look, lead: true }} /></RowsCard>
-    {on && <><ActionsSection {...look} /><WhereSection {...look} /><BasesSection {...look} /></>}
+    {on && <Halves><ActionsSection {...look} /><><WhereSection {...look} /><BasesSection {...look} /></></Halves>}
   </>;
 }
 

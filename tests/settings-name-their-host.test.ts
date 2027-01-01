@@ -101,7 +101,8 @@ test("the settings page draws the bar on every page and on the phone's list", ()
   const src = readFileSync(new URL("../client/settings.tsx", import.meta.url), "utf8");
   const body = src.slice(src.indexOf("export function FollowSettings"));
   assert.equal(body.split(/\n  return </).length - 1, 1, "one layout");
-  assert.match(body, /\n    \{hostBar\}\n    \{open \? content/, "above the page or the list");
+  assert.match(body, /\n    \{open !== "general" && hostBar\}\n    \{open \? content/, "above the page or the list");
+  assert.match(body, /<GeneralCategory [^>]*hosts=\{hostBar\}/, "General leads its first column with the hosts");
   const entry = readFileSync(new URL("../index.client.tsx", import.meta.url), "utf8");
   assert.match(entry, /settingsCopy=\{settingsCopy\.key\}/, "the settings page gets this copy's key");
   assert.match(entry, /registerSettingsCopy\(/);

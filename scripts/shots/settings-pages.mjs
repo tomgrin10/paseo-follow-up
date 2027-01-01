@@ -1,5 +1,5 @@
 // --only settings-pages: Settings' six pages (docs/settings.md), each whole in one frame: 1440 and the phone, light and
-// dark, on a computer that has one host and (`-two`) one that knows a second, made-up one without Follow-up: Paseo 0.23
+// dark, and 2560, where a page's groups stand in two columns, on a computer that has one host and (`-two`) one that knows a second, made-up one without Follow-up: Paseo 0.23
 // draws a plugin's settings inside a card per host then. `-open`: every row and fold opened. Checks: every page draws, no
 // sideways scroll, and every row begins and ends on the same rail (one-rail-for-every-row). Writes settings-pages.json.
 import * as fs from "node:fs/promises";
@@ -20,7 +20,9 @@ export default {
 };
 
 /** What one row's content stands at from its card's edges, and one under another row (client/settings-rows.tsx). */
-const RAIL = { 1440: { own: 16, under: 56 }, phone: { own: 16, under: 24 } };
+const RAIL = { 1440: { own: 16, under: 56 }, 2560: { own: 16, under: 56 }, phone: { own: 16, under: 24 } };
+/** Where a page's cards may begin: one column, or two. */
+const COLUMNS = { 1440: 1, 2560: 2, phone: 1 };
 /** The app's host list gets a second host nobody answers for, once the app wrote its own: the page's next load has both. */
 const SECOND = [REGISTRY_KEY, hostProfile({ serverId: "srv_made_up_workshop", label: "workshop", port: 1 })];
 const addHost = ([key, host]) => { try { const all = JSON.parse(localStorage.getItem(key) ?? "[]"); if (all.length === 1) localStorage.setItem(key, JSON.stringify([...all, host])); } catch { /* the check below says so */ } };
@@ -28,7 +30,7 @@ const addHost = ([key, host]) => { try { const all = JSON.parse(localStorage.get
 async function settingsPages({ shoot, out }) {
   const { DESKTOP, PHONE, openSettingsAt } = kit;
   const results = [];
-  for (const [name, last] of PAGES) for (const hosts of ["", "-two"]) for (const open of ["", "-open"]) for (const [device, vp] of [["1440", DESKTOP], ["phone", PHONE]]) for (const theme of ["light", "dark"]) {
+  for (const [name, last] of PAGES) for (const hosts of ["", "-two"]) for (const open of ["", "-open"]) for (const [device, vp, themes] of [["1440", DESKTOP, ["light", "dark"]], ["2560", { width: 2560, height: 1440 }, ["dark"]], ["phone", PHONE, ["light", "dark"]]]) for (const theme of themes) {
     const shot = `settings-pages-${name}${hosts}${open}-${device}-${theme}`;
     await shoot(shot, vp, theme, async page => {
       if (hosts) {
@@ -58,11 +60,12 @@ async function settingsPages({ shoot, out }) {
       await page.setViewportSize({ width: vp.width, height: Math.min(vp.height + tall + 40, 7000) });
       await page.waitForTimeout(600);
       const cards = await page.evaluate(rowsOnPage), off = offRail(cards, RAIL[device]);
-      results.push({ shot, tall, sideways: await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1), cards: [...new Set(cards.map(c => c.left))], rows: cards.flatMap(c => c.rows).length, off });
+      results.push({ shot, columns: COLUMNS[device], tall, sideways: await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1), cards: [...new Set(cards.map(c => c.left))], rows: cards.flatMap(c => c.rows).length, off });
     }, { noWide: true });
   }
   // A group's tip, open: its words lie over the rows below it, whole, and over the next group where its own card is short.
-  for (const [short, category, group] of [["", "general", "Keys"], ["-short", "connections", "Connected"]]) for (const hosts of ["", "-two"]) for (const [device, vp] of [["1440", DESKTOP], ["phone", PHONE]]) for (const theme of ["light", "dark"]) {
+  // `-half`: Keys is the last group of its half (client/settings-columns.tsx), so what lies under it is the other half's.
+  for (const [short, category, group] of [["", "general", "Keys"], ["-short", "connections", "Connected"], ["-half", "general", "Keys"]]) for (const hosts of ["", "-two"]) for (const [device, vp] of [["1440", DESKTOP], ["phone", PHONE]]) for (const theme of ["light", "dark"]) {
     const shot = `settings-pages-tip${short}${hosts}-${device}-${theme}`;
     await shoot(shot, vp, theme, async page => {
       if (hosts) {
@@ -89,7 +92,7 @@ async function settingsPages({ shoot, out }) {
     }, { noWide: true });
   }
   await fs.writeFile(join(out, "settings-pages.json"), JSON.stringify(results, null, 2));
-  const bad = results.filter(r => r.sideways || r.off.length || r.cards.length > 1 || !r.rows);
+  const bad = results.filter(r => r.sideways || r.off.length || r.cards.length !== r.columns || !r.rows);
   for (const r of bad) console.error(`[shots] ${r.shot}: ${r.sideways ? "scrolls sideways; " : ""}cards at ${r.cards.join(", ")}; ${r.rows} rows, off the rail: ${r.off.map(o => `"${o.words}" ${o.inset}/${o.end}`).join(", ") || "none"}`);
   if (bad.length) throw new Error(`settings-pages: ${bad.length} of ${results.length} pages have rows off the rail (settings-pages.json)`);
 }
