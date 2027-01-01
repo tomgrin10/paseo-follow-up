@@ -6,6 +6,7 @@ import { OWED_AGAIN_MS, againText, AGAIN_LINE, chatOfKey, LineOwed, OWED_FILE, O
 import { channelInput, isUnproven } from "../shared/channel";
 import { answerReport } from "../shared/answer-report";
 import { decisionReport } from "../shared/decision-report";
+import { assistantTurn, TurnsSeen } from "../server/turns-seen";
 import { straightNotice } from "../shared/straight";
 import { ownWords } from "../shared/agent-text.mjs";
 import { ourSendCanceled } from "../shared/status";
@@ -674,4 +675,31 @@ test("a turn that begins while the earlier one is read again decides: nothing go
     await pass(OWED_START_MS); await pass(1_000);
     assert.deepEqual([f.sent.map(x => x.key), f.said], [had === "worked" ? [] : [`${m.key}:again:1`], []], `${read}, ${had}`);
   }
+});
+
+/** The Assistant's turns as the server knows them: from its events, and after a restart only from Paseo's list, which isn't read yet then. */
+function restartable() {
+  const w = { seen: new TurnsSeen(), running: false, read: false, reads: 0 };
+  const list = { cached: () => w.read ? { status: w.running ? "running" : "idle" } : undefined, recent: async () => { w.reads++; w.read = true; } };
+  return { w, fresh: () => { w.seen = new TurnsSeen(); w.read = false; w.reads = 0; }, over: assistantTurn({ id: async () => "assistant-1", seen: () => w.seen, startedAt: () => undefined, list: () => list }) };
+}
+
+test("a restart while the Assistant has worked on a message for minutes: nothing is said, nothing is sent, and it is answered once", async t => {
+  const { w, fresh, over } = restartable(), { f, message, take, reach, pass, end, restart, kept } = await fixture(t, over);
+  const m = message(1); await take(m); w.seen.started("assistant-1", "t1"); w.running = true; await reach(m.key); await pass(3 * MIN);
+  fresh(); await restart(); await pass(1_000); await pass(5 * MIN);
+  assert.deepEqual([f.said, f.sent, await kept(), w.reads], [[], [], [m.key], 1], "the list is read once, before anything is decided");
+  w.running = false; await end("completed"); await pass(5 * MIN);
+  assert.deepEqual([f.said, f.sent, await kept()], [[], [], []]);
+});
+
+test("a restart after a message became due again, while the Assistant is in a turn: it isn't sent into that turn", async t => {
+  const { w, fresh, over } = restartable(), { f, message, take, reach, pass, end, restart } = await fixture(t, over);
+  const m = message(1); await take(m); w.seen.started("assistant-1", "t1"); await reach(m.key);
+  w.seen.ended("assistant-1", "t1"); await end("failed", "overloaded"); await pass(OWED_SETTLE_MS); await pass(1_000);
+  w.seen.started("assistant-1", "t2"); w.running = true; await pass(6 * MIN);
+  const said = f.said.length; fresh(); await restart(); await pass(1_000); await pass(MIN);
+  assert.deepEqual([f.sent.length, f.said.length], [0, said]);
+  w.running = false; await pass(1_000); await pass(MIN);
+  assert.deepEqual(f.sent.map(x => x.key), [`${m.key}:again:1`], "after it, once");
 });
