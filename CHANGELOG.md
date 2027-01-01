@@ -14,6 +14,8 @@ Follow-up has a new review page: every pull request that waits for you, one afte
 - Undo takes a review back for 8 seconds, also after the next one opened.
 - When someone pushes while you read, one button shows you just the new commits.
 
+![The review page: the pull requests waiting for you on the left, the open one with its files and diff, a comment on a line of code, and Comment, Request changes and Approve at the top.](https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/a1b0dbbd8321f3ba989bb86f5b47811016eabfa3/docs/screenshots/follow-up-notes-2120-review.png#900x538)
+
 ### Run a command right on its card
 
 - When an agent asks you to run something, press **Run**. The terminal opens on the card: you can type in it, open sign-in links and stop it.
